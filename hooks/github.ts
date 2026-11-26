@@ -23,6 +23,11 @@ const CHECKS: readonly string[] = ['SUCCESS', 'FAILURE', 'ERROR', 'PENDING', 'EX
 // click that names a longer one is not taken.
 export const MAX_TAG = 200
 
+// What is asked of a commit about its checks: GitHub's sum of the checks
+// it lists, and the check suites (one per workflow run) that say whether a
+// run has ended; see `commitChecks`.
+const COMMIT_CHECKS = 'statusCheckRollup { state } checkSuites(first: 20) { nodes { status app { slug } } }'
+
 const REPO_FIELDS = `
     visibility
     viewerDefaultMergeMethod
@@ -31,12 +36,12 @@ const REPO_FIELDS = `
       nodes {
         number title state headRefName mergedAt createdAt isDraft mergeable
         headRefOid isCrossRepository author { login }
-        commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
+        commits(last: 1) { nodes { commit { ${COMMIT_CHECKS} } } }
       }
     }
     refs(refPrefix: "refs/heads/", first: 100) { nodes { name } }
     releases(first: 20, orderBy: {field: CREATED_AT, direction: DESC}) {
-      nodes { tagName publishedAt isDraft isLatest tagCommit { oid statusCheckRollup { state } } }
+      nodes { tagName publishedAt isDraft isLatest tagCommit { oid ${COMMIT_CHECKS} } }
     }`
 
 // One aliased block per repo (r0, r1, ...), so one request covers them all.
@@ -73,9 +78,22 @@ const text = (value: unknown): string => (typeof value === 'string' ? value : ''
 const textOrNull = (value: unknown): string | null =>
   typeof value === 'string' ? value : null
 
-const checksOf = (node: Loose): Checks => {
-  const commit = nodesOf(node.commits)[0]?.commit
-  const rollup = isObject(commit) ? commit.statusCheckRollup : null
+// The checks of a commit, as everything here reads them: the wake-up, the
+// ready line and its Merge button, the card, and Publish. GitHub's sum
+// covers only the jobs it lists, and a job that waits for others is not
+// listed until they end, so the sum can read SUCCESS while a run goes on.
+// So while any run of GitHub Actions on the commit has not completed, the
+// checks are still running, whatever the sum says. Other apps' suites can
+// stay queued for ever and count for nothing; a commit with no suites reads
+// as its sum alone.
+const commitChecks = (commit: unknown): Checks => {
+  if (!isObject(commit)) return null
+
+  const isRunning = nodesOf(commit.checkSuites).some(
+    one => isObject(one.app) && one.app.slug === 'github-actions' && one.status !== 'COMPLETED',
+  )
+  if (isRunning) return 'PENDING'
+  const rollup = commit.statusCheckRollup
   const state = isObject(rollup) ? rollup.state : null
 
   return typeof state === 'string' && CHECKS.includes(state) ? (state as Checks) : null
@@ -89,7 +107,7 @@ const prOf = (node: Loose): Pr => ({
   mergedAt: textOrNull(node.mergedAt),
   createdAt: text(node.createdAt),
   isDraft: node.isDraft === true,
-  checks: checksOf(node),
+  checks: commitChecks(nodesOf(node.commits)[0]?.commit),
   // GitHub answers UNKNOWN while it is still working it out; that is not a no.
   mergeable:
     node.mergeable === 'MERGEABLE' ? true : node.mergeable === 'CONFLICTING' ? false : null,
@@ -100,12 +118,6 @@ const prOf = (node: Loose): Pr => ({
 
 const methodOf = (value: unknown): MergeMethod =>
   value === 'SQUASH' || value === 'REBASE' ? value : 'MERGE'
-
-const stateOf = (rollup: unknown): Checks => {
-  const state = isObject(rollup) ? rollup.state : null
-
-  return typeof state === 'string' && CHECKS.includes(state) ? (state as Checks) : null
-}
 
 // A drafted release with the checks of the commit its tag points at. A
 // draft whose commit ran no checks has none: the page then offers no Publish
@@ -118,7 +130,7 @@ const draftOf = (node: Loose): Draft => {
 
   return {
     tagName: text(node.tagName),
-    checks: commit === null ? null : stateOf(commit.statusCheckRollup),
+    checks: commitChecks(commit),
     ...(oid === '' ? {} : { oid }),
     ...(commit === null ? { hasTag: false as const } : {}),
   }
@@ -203,7 +215,7 @@ export const parseTargets = (stdout: string): Record<string, string> => {
 export const buildTargetQuery = (owner: string, wanted: { repo: string; oid: string }[]): string => {
   const blocks = wanted.map(
     (one, index) =>
-      `  t${index}: repository(owner: ${JSON.stringify(owner)}, name: ${JSON.stringify(one.repo)}) { object(oid: ${JSON.stringify(one.oid)}) { ... on Commit { oid statusCheckRollup { state } } } }`,
+      `  t${index}: repository(owner: ${JSON.stringify(owner)}, name: ${JSON.stringify(one.repo)}) { object(oid: ${JSON.stringify(one.oid)}) { ... on Commit { oid ${COMMIT_CHECKS} } } }`,
   )
 
   return `query {\n${blocks.join('\n')}\n}`
@@ -257,7 +269,7 @@ const withTargets = async (
     if (commit === null || commit.oid !== one.oid) continue
     found.set(draftKeyOf(one.repo, one.tag), {
       tagName: one.tag,
-      checks: stateOf(commit.statusCheckRollup),
+      checks: commitChecks(commit),
       oid: one.oid,
       hasTag: false,
     })
