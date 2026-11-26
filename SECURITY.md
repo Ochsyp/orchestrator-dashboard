@@ -31,8 +31,9 @@ It can read the board, take the click token from it and send any click the page 
 - a merge or a publish, which the mod then runs with the user's `gh` login;
 - Run on a step, which makes the managing session type that step's stored command into the
   Terminal panel (the click names the step, never the command);
-- an answer, a message, a feature request or a new project, whose text the managing session gets
-  as a prompt;
+- Take it on an idea, which the managing session takes as the user's yes to carry it out;
+- an answer, a step's answer or note, a message, a feature request or a new project, whose text
+  the managing session gets as a prompt;
 - a hold or a restart request, which stops or asks sessions to save.
 
 This is accepted because the mod is made for a PC that one person uses; on a PC that several
@@ -50,8 +51,10 @@ people use, do not run it.
 ## Data that stays private
 
 The plan, the project notes, the history, the answers, the requests, the checklists and the usage
-counts stay in `.claude/orchestrator` on the PC, apart from the alert texts above. The repository
-holds only the code and made-up test data. The hooks check every change for private data.
+counts stay in `.claude/orchestrator` on the PC. Two kinds of text leave it: the alert texts above,
+and what the page hands to the managing session as a prompt, which goes wherever the app sends a
+session's prompts. The repository holds only the code and made-up test data. The hooks check
+every change for private data.
 
 <!-- standard:begin automated-checks -->
 ## Automated checks

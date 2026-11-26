@@ -6,9 +6,9 @@ of work done by hand. It also shows the PC's memory and CPU load and the plan
 usage. From the page you can answer decisions, merge and publish, and hand work
 to the managing session (see Buttons below).
 
-The page is served on this PC only. The mod reads and writes the plan, the
-project notes, the history, the answers, the requests and the checklists in
-`.claude/orchestrator` in your user folder.
+The page is served on this PC only. The mod reads the plan and the project
+notes in `.claude/orchestrator` in your user folder, and writes the history, the
+answers, the requests, the checklists and the usage counts there.
 
 ## Requirements
 
@@ -24,7 +24,8 @@ Type these in a session:
 - `/dashboard` (or `/dashboard on`) switches the page on and prints its address.
 - `/dashboard off` switches it off.
 - `/dashboard status` tells what each project is doing and whether wake-ups are on.
-- `/dashboard quiet` stops the dashboard from waking the session by itself.
+- `/dashboard quiet` stops the dashboard from waking the session by itself, while
+  the page is on.
 - `/dashboard wake` turns those wake-ups on again.
 
 ## Buttons
@@ -35,8 +36,9 @@ Every button that changes something:
 - **Merge** an open pull request, after a confirm that names what the ready check
   found. The merge is pinned to the commit the page showed.
 - **Publish** a drafted release, after a confirm.
-- **Auto, Do first and Hold** on a card set a project's order; **Hold all** holds
-  every session at once, or lets them run again.
+- **Auto and Do first** on a card set a project's order. **Hold** holds the
+  project and stops its working session; **Hold all** holds every session at
+  once, or lets them run again.
 - **Done, Skip and Did not work** on a step of hand work, with an answer or a
   note where the step asks for one. **Run** asks the managing session to type
   the step's stored command into the Terminal panel; a command that cannot be
@@ -46,7 +48,8 @@ Every button that changes something:
   **Cancel the request** takes that back. Neither restarts the app.
 - **New feature request**, **Message to this project** and **Add a project**
   hand a text to the managing session as a prompt.
-- **Take it** and **Not now** answer an idea a project offered.
+- **Take it** tells the managing session to carry out an idea a project offered;
+  **Not now** sets it aside.
 - **Send a test alert** sends an alert, to see where alerts arrive.
 
 ## Install

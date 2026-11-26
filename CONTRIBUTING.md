@@ -104,7 +104,7 @@ too:
 ```sh
 sh .github/standard/bin/standard-check --local
 git tag -l 'v*' | sh .github/standard/bin/release-meta check --event pull_request
-BASE=$(git rev-parse origin/main) HEAD_REF=$(git branch --show-current) AUTHOR=<your login> \
+BASE=$(git rev-parse origin/main) HEAD_REF=$(git branch --show-current) AUTHOR=your-login \
   bash .github/standard/bin/changelog-entry
 sh .githooks/privacy-scan --tracked
 ```
