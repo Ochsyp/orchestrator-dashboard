@@ -6,6 +6,8 @@ All notable changes to this project are listed here. The format follows
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-11-26
+
 ### Changed
 
 - The README lists the commands, every button that changes something and what the mod needs to
@@ -109,5 +111,6 @@ steps. This version holds all of it; the lines under Added follow the phases in 
   once.
 - A ready alert of a project with a long name was not shown.
 
-[Unreleased]: https://github.com/Ochsyp/orchestrator-dashboard/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/Ochsyp/orchestrator-dashboard/compare/v1.0.1...HEAD
+[1.0.1]: https://github.com/Ochsyp/orchestrator-dashboard/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/Ochsyp/orchestrator-dashboard/releases/tag/v1.0.0
