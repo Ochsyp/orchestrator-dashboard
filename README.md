@@ -6,9 +6,9 @@ of work done by hand. From the page you can answer open decisions, merge pull
 requests and publish releases. It also shows the PC's memory and CPU load and
 the plan usage.
 
-The page is served on this PC only. The mod reads the plan and the project
-notes from `.claude/orchestrator` in your user folder, and uses the GitHub CLI
-(`gh`) for pull requests.
+The mod is made for Windows. The page is served on this PC only. The mod reads
+the plan and the project notes from `.claude/orchestrator` in your user folder,
+and uses the GitHub CLI (`gh`) for pull requests.
 
 ## Use
 
@@ -20,6 +20,8 @@ tells whether it runs.
 There is no installer. Copy the folders `.claude-plugin`, `hooks`, `server` and
 `types` and the file `tsconfig.json` into a `dashboard` folder in the app's mod
 folder. The app loads it from there and writes `.claude-plugin/types/` itself.
+`tsconfig.json` extends that generated folder, so type checking in an editor
+works once the app has loaded the mod.
 
 ## Tests
 
