@@ -6,6 +6,13 @@ All notable changes to this project are listed here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The README lists the commands, every button that changes something and what the mod needs to
+  run. SECURITY names Run and the prompt texts in the known exposure, says that alerts leave the PC
+  as push notifications, and says what runs on GitHub at present. CONTRIBUTING runs the helper's
+  tests with `node --test server/` and describes releases by hand.
+
 ### Fixed
 
 - No other website can show the page in a frame and trick a click on it: the page sends
@@ -14,6 +21,10 @@ All notable changes to this project are listed here. The format follows
   tokens are compared in constant time.
 - A long answer to a step with box drawing, check marks or escape codes is no longer refused as too
   large: the helper takes a click of up to 32,000 bytes.
+- The 1.0.0 notes said Merge waits for a four-part ready check. It does not wait: the button reads
+  Merge when the check holds, and Merge anyway or Merge without checks otherwise.
+- The 1.0.0 notes named the badge "Waiting for its run"; it reads "Working, own run". Only a step's
+  answer box takes 4,000 characters; a decision's takes 2,000.
 
 ## [1.0.0] - 2026-11-26
 

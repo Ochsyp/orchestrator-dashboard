@@ -86,15 +86,28 @@ keeps the old private flag. Then that pull request merges before anything else: 
 ## Checks
 
 The mod's tests run with the Claude app's own test runner, which GitHub's runners do not have.
-Run them on a PC with the app before every pull request, from the repository root:
+The helper's tests (`server/*.test.mjs`) run with Node; `claude plugin test` does not run them.
+Run all of them on a PC with the app before every pull request, from the repository root, one
+after the other:
 
 ```sh
 claude plugin test .
 claude plugin validate .
+node --test server/
 ```
 
 Every test must pass; none may be skipped. CI does not run these tests (`CI_STAGES` is empty in
-`.github/standard.conf`). It runs the standard's checks, the privacy rules and the secret scan.
+`.github/standard.conf`). It would run the standard's checks, the privacy rules and the secret
+scan, but GitHub starts no jobs for this repository at present, so run the standard's checks here
+too:
+
+```sh
+sh .github/standard/bin/standard-check --local
+git tag -l 'v*' | sh .github/standard/bin/release-meta check --event pull_request
+BASE=$(git rev-parse origin/main) HEAD_REF=$(git branch --show-current) AUTHOR=your-login \
+  bash .github/standard/bin/changelog-entry
+sh .githooks/privacy-scan --tracked
+```
 
 ## Test data
 
@@ -111,5 +124,8 @@ them in. Both lines are in `.github/standard.conf`.
 
 ## Release contract
 
-There are no releases yet, and releases stay `legacy` until a release adoption. The mod is
-installed by copying its folders into the app's mod folder, as the README says.
+Releases are `legacy`: no workflow builds or drafts them. The maintainer tags the merge commit of
+the release pull request (`chore/release-X.Y.Z`) as `vX.Y.Z` and publishes the release by hand,
+with its changelog section as the notes and no assets. v1.0.0 was the first, published on
+2026-11-26. The mod is still installed by copying its folders into the app's mod folder, as the
+README says.
