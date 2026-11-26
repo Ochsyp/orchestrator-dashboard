@@ -69,6 +69,23 @@ test('output that arrives in pieces is put back together into whole lines', () =
   expect(second).toEqual({ lines: ['pc 4194304|16777216|12'], rest: '' })
 })
 
+test('a click as long as the helper takes comes back whole, however it is cut', () => {
+  // The helper takes a click of up to 32,000 bytes (server/helper.mjs).
+  const json = JSON.stringify({ type: 'step', checklist: 'c', step: 1, action: 'done', answer: 'x'.repeat(31_900) })
+  const line = `action ${json}`
+  const pieces = [line.slice(0, 7), line.slice(7, 16_000), line.slice(16_000), '\npc 1|2|3\n']
+  let rest = ''
+  const lines: string[] = []
+  for (const piece of pieces) {
+    const taken = takeLines(rest, piece)
+    rest = taken.rest
+    lines.push(...taken.lines)
+  }
+
+  expect(lines).toEqual([line, 'pc 1|2|3'])
+  expect(parseHelperLine(lines[0] ?? '')).toEqual({ kind: 'action', json })
+})
+
 test('anything else the helper prints is ignored', () => {
   for (const line of ['', 'ready', 'ready x y', 'ready 47821 short', 'pc 1|2', 'pc 0|0|0', 'hello']) {
     expect(parseHelperLine(line)).toBe(null)
