@@ -27,22 +27,31 @@ A merge is pinned to the commit the page showed, so GitHub refuses it if the bra
 ## Known exposure
 
 Any program on this PC can reach the helper on `127.0.0.1`, whatever user account it runs under.
-It can read the board, take the click token from it and send clicks, such as a merge, which the
-mod then runs with the user's `gh` login. This is accepted because the mod is made for a PC that
-one person uses; on a PC that several people use, do not run it.
+It can read the board, take the click token from it and send any click the page can send:
+- a merge or a publish, which the mod then runs with the user's `gh` login;
+- Run on a step, which makes the managing session type that step's stored command into the
+  Terminal panel (the click names the step, never the command);
+- an answer, a message, a feature request or a new project, whose text the managing session gets
+  as a prompt;
+- a hold or a restart request, which stops or asks sessions to save.
+
+This is accepted because the mod is made for a PC that one person uses; on a PC that several
+people use, do not run it.
 
 ## Network
 
 - The helper listens on `127.0.0.1`, port 47821 for the installed mod and 47822 for a
   development copy.
 - The mod talks to GitHub only through `gh`, for pull requests, checks, merges and releases.
+- Alerts go out through the app's push notifications, so their text (a project's name and its
+  question, for example) leaves the PC for the user's phone.
 - It makes no other connections.
 
 ## Data that stays private
 
-The plan, the project notes, the answers and the usage counts stay in `.claude/orchestrator` on
-the PC; the repository holds only the code and made-up test data. The hooks and the secret scan
-check every change for private data.
+The plan, the project notes, the history, the answers, the requests, the checklists and the usage
+counts stay in `.claude/orchestrator` on the PC, apart from the alert texts above. The repository
+holds only the code and made-up test data. The hooks check every change for private data.
 
 <!-- standard:begin automated-checks -->
 ## Automated checks
@@ -65,6 +74,15 @@ check every change for private data.
 
 If a secret is ever committed, rotate it first, then remove it from the history.
 <!-- standard:end automated-checks -->
+
+### What runs here at present
+
+GitHub starts no jobs for this repository at present, for a billing reason on the account, so
+neither the `ci` nor the `secret-scan` workflow checks anything, and no `release` workflow runs:
+`CI_STAGES` is empty and releases are made by hand under `RELEASE_KIND=legacy`. The hooks and the
+local checks in [CONTRIBUTING.md](CONTRIBUTING.md#checks) are the only checks. Dependabot only
+watches the versions of the GitHub Actions, with no pull requests (`open-pull-requests-limit: 0`);
+its alerts and security updates are off. The mod has no package dependencies.
 
 <!-- Under SEAL=yes the block sealed-releases follows here: tools/sync --init adds its markers,
 and a repository that sets SEAL=yes later adds them here first. -->

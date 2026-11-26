@@ -1,6 +1,7 @@
-// The step rules of the old daily report (report.py), kept identical so the
-// dashboard counts the same way. The one change: a pull request's checks
-// arrive as a single rollup value instead of a list.
+// How a project's plan steps are judged from GitHub: which branch and pull
+// request belong to a step, whether the step is done, open or not started,
+// and what the project is doing. A pull request's checks come as GitHub's
+// one rollup value.
 
 import type {
   ClassifiedStep,
