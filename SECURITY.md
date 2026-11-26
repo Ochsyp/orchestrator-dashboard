@@ -17,7 +17,8 @@ CLI (`gh`) with the user's own login. It guards against other web pages reaching
 - the helper serves the page on `127.0.0.1` only and answers only requests whose host is
   `127.0.0.1` or `localhost` with its own port;
 - posting a board needs a token that only the mod gets, and a click on the page needs a second
-  token that only the page gets; both are new at every start;
+  token that the page reads from the board; other websites cannot read the board, so they cannot
+  click; both tokens are new at every start;
 - the page runs under a content security policy that allows only its own inline code and
   requests back to the helper.
 
@@ -25,8 +26,10 @@ A merge is pinned to the commit the page showed, so GitHub refuses it if the bra
 
 ## Known exposure
 
-A program already running as the same user on the PC can read the page and click its buttons,
-as it could run `gh` itself. This is accepted: the mod adds nothing such a program could not do.
+Any program on this PC can reach the helper on `127.0.0.1`, whatever user account it runs under.
+It can read the board, take the click token from it and send clicks, such as a merge, which the
+mod then runs with the user's `gh` login. This is accepted because the mod is made for a PC that
+one person uses; on a PC that several people use, do not run it.
 
 ## Network
 
