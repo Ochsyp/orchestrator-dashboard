@@ -2454,6 +2454,56 @@ test('failing checks wake the session too, and checks still running do not', asy
   expect(failing.seen.prompts[0]?.startsWith('Dashboard: checks finished on alpha #1: failing')).toBe(true)
 })
 
+test('checks that read green while a run still has jobs to start are not finished anywhere', async ($, on) => {
+  // Every job GitHub lists has passed, but one workflow run is still in
+  // progress: a job that waits for others is not listed until they end.
+  const actions = (status: string) => ({ status, app: { slug: 'github-actions' } })
+  const w = await started($, on, {
+    store: SEEDED,
+    ghStdout: githubAnswer({
+      commits: {
+        nodes: [
+          {
+            commit: {
+              statusCheckRollup: { state: 'SUCCESS' },
+              checkSuites: { nodes: [actions('COMPLETED'), actions('IN_PROGRESS')] },
+            },
+          },
+        ],
+      },
+    }),
+  })
+  await w.clock.advance(180_000)
+
+  // No wake-up, no "pass" on the ready line, and no plain Merge button.
+  expect(w.seen.prompts).toEqual([])
+  expect(w.card()?.ready[0]).toEqual({ state: 'missing', text: 'Checks: still running' })
+  expect(w.card()?.merge?.label).not.toBe('Merge')
+
+  // The run ends: now the checks are finished and green.
+  w.githubSays(
+    githubAnswer({
+      commits: {
+        nodes: [
+          {
+            commit: {
+              statusCheckRollup: { state: 'SUCCESS' },
+              checkSuites: { nodes: [actions('COMPLETED'), actions('COMPLETED')] },
+            },
+          },
+        ],
+      },
+    }),
+  )
+  await w.clock.advance(60_000)
+
+  expect(w.seen.prompts).toHaveLength(1)
+  expect(
+    w.seen.prompts[0]?.startsWith('Dashboard: checks finished on alpha #1: green (commit abc123).'),
+  ).toBe(true)
+  expect(w.card()?.ready[0]).toEqual({ state: 'ok', text: 'Checks: pass' })
+})
+
 // GitHub reports the checks of the open pull request as failed.
 const FAILED_CHECKS = githubAnswer({
   commits: { nodes: [{ commit: { statusCheckRollup: { state: 'FAILURE' } } }] },

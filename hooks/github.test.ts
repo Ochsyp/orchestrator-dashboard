@@ -138,7 +138,7 @@ test('a drafted release carries the state of the checks of its tag\'s commit', (
     { tagName: 'v1.1.0', checks: null, hasTag: false },
   ])
   expect(parsed.a?.releases).toEqual([])
-  expect(buildQuery('o', ['a']).includes('tagCommit { oid statusCheckRollup { state } }')).toBe(true)
+  expect(buildQuery('o', ['a']).includes('tagCommit { oid statusCheckRollup { state } ')).toBe(true)
 })
 
 test("a drafted release carries its tag's commit, where GitHub names one", () => {
@@ -307,6 +307,100 @@ test('a pull request without commits or checks has no checks', () => {
   expect(parseRepos(noRollup, ['a']).a?.prs[0]?.checks).toBe(null)
 })
 
+// A check suite of GitHub Actions (one workflow run), or of another app.
+const suite = (status: unknown, slug = 'github-actions') => ({ status, app: { slug } })
+
+test('checks count as finished only when every GitHub Actions suite of the commit has completed', () => {
+  const checksOf = (state: string | null, suites: unknown) =>
+    parseRepos(
+      {
+        data: {
+          r0: block({
+            pullRequests: {
+              pageInfo: { hasNextPage: false },
+              nodes: [
+                {
+                  number: 3,
+                  state: 'OPEN',
+                  headRefName: 'phase/2-x',
+                  commits: {
+                    nodes: [
+                      {
+                        commit: {
+                          statusCheckRollup: state === null ? null : { state },
+                          ...(suites === undefined ? {} : { checkSuites: { nodes: suites } }),
+                        },
+                      },
+                    ],
+                  },
+                },
+              ],
+            },
+          }),
+        },
+      },
+      ['a'],
+    ).a?.prs[0]?.checks
+
+  // Every job that exists passed, but the run is not over: a job that waits
+  // for others is not even listed until they end.
+  expect(checksOf('SUCCESS', [suite('COMPLETED'), suite('IN_PROGRESS')])).toBe('PENDING')
+  expect(checksOf('SUCCESS', [suite('QUEUED')])).toBe('PENDING')
+  expect(checksOf('SUCCESS', [suite('WAITING')])).toBe('PENDING')
+  // A failed job while others still run is not the end either.
+  expect(checksOf('FAILURE', [suite('IN_PROGRESS')])).toBe('PENDING')
+  // A run that has listed no job yet is on its way, not "none ran".
+  expect(checksOf(null, [suite('QUEUED')])).toBe('PENDING')
+  // A suite of a shape the dashboard does not know is not taken as ended.
+  expect(checksOf('SUCCESS', [suite(undefined)])).toBe('PENDING')
+  // Every run ended.
+  expect(checksOf('SUCCESS', [suite('COMPLETED'), suite('COMPLETED')])).toBe('SUCCESS')
+  expect(checksOf('FAILURE', [suite('COMPLETED'), suite('COMPLETED')])).toBe('FAILURE')
+  // Another app's suite can stay queued for ever and counts for nothing.
+  expect(checksOf('SUCCESS', [suite('QUEUED', 'other-app'), suite('COMPLETED')])).toBe('SUCCESS')
+  // No suites, or none listed: the rollup alone, as before.
+  expect(checksOf('SUCCESS', [])).toBe('SUCCESS')
+  expect(checksOf('SUCCESS', undefined)).toBe('SUCCESS')
+  expect(checksOf(null, undefined)).toBe(null)
+  expect(checksOf('SUCCESS', [7, null])).toBe('SUCCESS')
+})
+
+test('the query asks for the check suites wherever it asks for the checks of a commit', () => {
+  const query = buildQuery('o', ['a'])
+  const suites = 'checkSuites(first: 20) { nodes { status app { slug } } }'
+
+  expect(query.includes(`commit { statusCheckRollup { state } ${suites} }`)).toBe(true)
+  expect(query.includes(`tagCommit { oid statusCheckRollup { state } ${suites} }`)).toBe(true)
+})
+
+test('a drafted release whose run has not ended does not read as passed', () => {
+  const parsed = parseRepos(
+    {
+      data: {
+        r0: block({
+          releases: {
+            nodes: [
+              {
+                tagName: 'v1.3.0',
+                publishedAt: null,
+                isDraft: true,
+                isLatest: false,
+                tagCommit: {
+                  statusCheckRollup: { state: 'SUCCESS' },
+                  checkSuites: { nodes: [suite('COMPLETED'), suite('IN_PROGRESS')] },
+                },
+              },
+            ],
+          },
+        }),
+      },
+    },
+    ['a'],
+  )
+
+  expect(parsed.a?.drafts).toEqual([{ tagName: 'v1.3.0', checks: 'PENDING' }])
+})
+
 test('more than one page of pull requests is flagged', () => {
   const many = block()
   many.pullRequests.pageInfo.hasNextPage = true
@@ -426,6 +520,21 @@ test('a draft without a tag carries the checks of the full commit it targets', a
   // Failed checks there are read as for any other commit.
   const failed = await fetchAll(routed([restDraft(TARGET)], rollup(TARGET, 'FAILURE')), ONE)
   expect(failed.a?.drafts).toEqual([{ tagName: 'v1.2.0', checks: 'FAILURE', oid: TARGET, hasTag: false }])
+  // And so are its check suites: a run that has not ended is not passed.
+  expect(calls[2]?.at(-1)).toContain('checkSuites(first: 20) { nodes { status app { slug } } }')
+  const running = {
+    data: {
+      t0: {
+        object: {
+          oid: TARGET,
+          statusCheckRollup: { state: 'SUCCESS' },
+          checkSuites: { nodes: [suite('IN_PROGRESS')] },
+        },
+      },
+    },
+  }
+  const unfinished = await fetchAll(routed([restDraft(TARGET)], running), ONE)
+  expect(unfinished.a?.drafts).toEqual([{ tagName: 'v1.2.0', checks: 'PENDING', oid: TARGET, hasTag: false }])
 })
 
 test('a draft without a tag that targets a branch or a short id gets no checks', async () => {

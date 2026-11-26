@@ -36,6 +36,9 @@ All notable changes to this project are listed here. The format follows
   looking for its files at the top of the drive.
 - When the page file cannot be read, the browser shows "The dashboard page could not be read. Reload
   in a moment." instead of a blank error.
+- Checks count as finished, and as passed, only once every GitHub Actions run of the commit has
+  ended. Before, the wake-up, the ready line and Publish could read green while jobs that wait for
+  other jobs had not started yet.
 
 ## [1.0.0] - 2026-11-26
 
