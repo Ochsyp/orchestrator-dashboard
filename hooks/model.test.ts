@@ -606,13 +606,13 @@ test('unclaimed phase branches and oversized histories are reported', () => {
 
 test('notes, PC values and plan usage are passed through', () => {
   const board = build({
-    notes: [{ text: 'check the Pi log', at: NOW - HOUR }],
+    notes: [{ text: 'check the server log', at: NOW - HOUR }],
     pc: { freeGb: 2.1, totalGb: 15.9, cpu: 87 },
     pcAt: NOW - 1000,
     usage: [{ name: '5-hour', percent: 42 }],
   })
 
-  expect(board.notes).toEqual([{ text: 'check the Pi log', at: NOW - HOUR }])
+  expect(board.notes).toEqual([{ text: 'check the server log', at: NOW - HOUR }])
   expect(board.pc).toEqual({ freeGb: 2.1, totalGb: 15.9, cpu: 87 })
   expect(board.pcAt).toBe(NOW - 1000)
   expect(board.githubAt).toBe(NOW)

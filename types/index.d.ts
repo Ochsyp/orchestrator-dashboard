@@ -230,7 +230,7 @@ export type HandStep = {
   command?: string
   cannotUndo?: boolean
   // Set when the command is for another machine, in a few words ("on the
-  // Pi"): the page then offers it for copying and never runs it.
+  // server"): the page then offers it for copying and never runs it.
   where?: string
   state: HandStepState
   // A line the project's session added while the user is at it.

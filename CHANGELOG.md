@@ -15,6 +15,8 @@ All notable changes to this project are listed here. The format follows
 - The hooks share one small module for the object check, the write queue and the answer limits, and
   a test checks that the page takes the same limits. Unused code, a doubled line and the manifest's
   `types` entry are gone.
+- The history scan needs no accept record any more: the test-file exemption covers the commit that
+  brought the made-up paths in. Examples of another machine say "on the server".
 
 ### Fixed
 
