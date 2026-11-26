@@ -6,6 +6,13 @@ All notable changes to this project are listed here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- No other website can show the page in a frame and trick a click on it: the page sends
+  `frame-ancestors 'none'` and `X-Frame-Options: DENY`.
+- A request that fails inside the helper gets an error answer instead of ending the helper, and the
+  tokens are compared in constant time.
+
 ## [1.0.0] - 2026-11-26
 
 The dashboard was built in ten phases, each one asked for by its owner, and then improved in smaller

@@ -204,6 +204,52 @@ test('the environment cannot name the program Copy runs', async t => {
   await assert.rejects(readFile(taken, 'utf8'))
 })
 
+test('no other website can frame the page, and no answer is sniffed for another type', async t => {
+  const helper = start()
+  t.after(() => helper.child.kill())
+  const { port } = await ready(helper)
+
+  const page = await ask(port)
+  const policy = page.headers['content-security-policy']
+  assert.match(policy, /(^|;\s*)frame-ancestors 'none'(;|$)/)
+  assert.match(policy, /(^|;\s*)default-src 'none'(;|$)/)
+  // Every answer, the page's and the others', refuses framing and sniffing.
+  for (const answer of [page, await ask(port, { path: '/board' }), await ask(port, { path: '/nope' })]) {
+    assert.equal(answer.headers['x-frame-options'], 'DENY')
+    assert.equal(answer.headers['x-content-type-options'], 'nosniff')
+  }
+})
+
+test('a request that fails inside the helper gets a 500, and the helper goes on', async t => {
+  // A page file that cannot be read makes the handler throw.
+  const helper = start(['--page', join(tmpdir(), `dashboard-no-page-${process.pid}-${Date.now()}.html`)])
+  t.after(() => helper.child.kill())
+  const { port } = await ready(helper)
+
+  assert.equal((await ask(port)).status, 500)
+  assert.equal((await ask(port, { path: '/board' })).status, 200)
+  assert.equal(helper.child.exitCode, null)
+})
+
+test('a token of another length, or of the right length but wrong, is refused', async t => {
+  const helper = start()
+  t.after(() => helper.child.kill())
+  const { port, token } = await ready(helper)
+  const { actionToken } = JSON.parse((await ask(port, { path: '/board' })).text)
+  const wrong = value => `${value.slice(0, -1)}${value.endsWith('0') ? '1' : '0'}`
+  const board = headers => ask(port, { method: 'POST', path: '/board', headers, body: '{}' })
+  const click = headers => ask(port, { method: 'POST', path: '/action', headers, body: '{"type":"x"}' })
+
+  for (const bad of ['', 'x', wrong(token), `${token}0`, 'é'.repeat(32)]) {
+    assert.equal((await board({ 'x-dashboard-token': bad })).status, 403)
+  }
+  for (const bad of ['', 'x', wrong(actionToken), `${actionToken}0`]) {
+    assert.equal((await click({ 'x-dashboard-action': bad })).status, 403)
+  }
+  assert.equal((await board({ 'x-dashboard-token': token })).status, 204)
+  assert.equal((await click({ 'x-dashboard-action': actionToken })).status, 204)
+})
+
 test('requests that are not for this PC, or make no sense, are refused', async t => {
   const helper = start()
   t.after(() => helper.child.kill())
