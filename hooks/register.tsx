@@ -120,9 +120,9 @@ import {
   runResult,
   updateStep,
 } from './steps'
+import { isObject, serially } from './util'
 import { KIND_LABELS, answerLine, fitBoard, queueText, resetWords, usageName } from './view'
 import { checkWakes, keepWakes, silenceWakes } from './wake'
-import { isObject, serially } from './util'
 
 // Wiring only: who is switched on, the timer, the helper process, the tools,
 // the command, and what a click on the page sets off. The rules live in the

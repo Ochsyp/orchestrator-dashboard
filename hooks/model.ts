@@ -234,8 +234,8 @@ export const buildDashboard = (input: {
   proposals?: Proposal[]
   // The ideas the sessions offered and the proposals for the setup.
   ideas?: Idea[]
-  // When each pull request first read ready and how
-  // often it was reviewed, as "repo#number".
+  // When each pull request first read ready and how often it was reviewed,
+  // as "repo#number".
   prFacts?: Record<string, PrFacts>
   // For the week's tokens: those of the orchestrator's own sessions, which
   // belong to no project, and the PC's distance from UTC in minutes (as
