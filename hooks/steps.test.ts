@@ -17,30 +17,30 @@ import {
 
 const REPOS = ['alpha', 'beta']
 const NOW = Date.parse('2026-11-13T12:00:00Z')
-const PI = { text: 'Fetch the new tag.', command: 'sudo git -C /opt/tool fetch --tags origin', where: '  on the   Pi ' }
+const SERVER = { text: 'Fetch the new tag.', command: 'sudo git -C /opt/tool fetch --tags origin', where: '  on the   server ' }
 
 test('a command for another machine keeps its place, is shown for copying, and is never run from here', () => {
-  const done = openChecklist({ project: 'alpha', title: 'On the Pi', steps: [PI] }, [], REPOS, NOW, 'c1')
+  const done = openChecklist({ project: 'alpha', title: 'On the server', steps: [SERVER] }, [], REPOS, NOW, 'c1')
   if ('error' in done) throw new Error(done.error)
   const refused = (step: Record<string, unknown>) =>
     'error' in openChecklist({ project: 'alpha', title: 't', steps: [step] }, [], REPOS, NOW, 'c1')
 
-  expect(done.checklist.steps[0]).toMatchObject({ kind: 'command', command: PI.command, where: 'on the Pi' })
+  expect(done.checklist.steps[0]).toMatchObject({ kind: 'command', command: SERVER.command, where: 'on the server' })
   // The right fingerprint and the current step, and still no run.
   expect(
-    runCheck(done.held, { checklist: 'c1', step: 1, fingerprint: fingerprintOf('c1', 1, PI.command), confirmed: true }, new Set()),
-  ).toEqual({ error: 'This command is not for this PC (on the Pi): copy it and run it there.' })
+    runCheck(done.held, { checklist: 'c1', step: 1, fingerprint: fingerprintOf('c1', 1, SERVER.command), confirmed: true }, new Set()),
+  ).toEqual({ error: 'This command is not for this PC (on the server): copy it and run it there.' })
   // A place belongs to a command, and is a few plain words.
-  expect(refused({ text: 'x', where: 'on the Pi' })).toBe(true)
+  expect(refused({ text: 'x', where: 'on the server' })).toBe(true)
   expect(refused({ text: 'x', command: 'ls', where: 7 })).toBe(true)
   expect(refused({ text: 'x', command: 'ls', where: '   ' })).toBe(true)
   expect(refused({ text: 'x', command: 'ls', where: 'x'.repeat(61) })).toBe(true)
   expect(refused({ text: 'x', command: 'ls', where: 'x'.repeat(60) })).toBe(false)
   // It survives a restart, and a damaged one takes its list with it.
-  expect(restoreChecklists(done.held, null, 1).held[0]?.steps[0]?.where).toBe('on the Pi')
+  expect(restoreChecklists(done.held, null, 1).held[0]?.steps[0]?.where).toBe('on the server')
   const damaged = [{ ...done.checklist, steps: [{ ...done.checklist.steps[0], where: 'a\nb' }] }]
   expect(restoreChecklists(damaged, null, 1).held).toEqual([])
-  const misplaced = [{ ...done.checklist, steps: [{ kind: 'do', text: 'x', state: 'current', where: 'on the Pi' }] }]
+  const misplaced = [{ ...done.checklist, steps: [{ kind: 'do', text: 'x', state: 'current', where: 'on the server' }] }]
   expect(restoreChecklists(misplaced, null, 1).held).toEqual([])
 })
 

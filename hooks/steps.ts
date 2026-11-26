@@ -133,10 +133,10 @@ const stepOf = (value: unknown): HandStep | string => {
     return { ...base, kind: value.check === true ? 'check' : 'do' }
   }
   // Where a command runs when that is not this PC: a few plain words, such
-  // as "on the Pi". Such a command is shown for copying and never run.
+  // as "on the server". Such a command is shown for copying and never run.
   const where = typeof value.where === 'string' ? flat(value.where, MAX_WHERE + 1) : ''
   if (value.where !== undefined && (where === '' || where.length > MAX_WHERE)) {
-    return `"where" is a few words, at most ${MAX_WHERE} characters, such as "on the Pi".`
+    return `"where" is a few words, at most ${MAX_WHERE} characters, such as "on the server".`
   }
   if (
     typeof value.command !== 'string' ||

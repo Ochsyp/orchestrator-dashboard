@@ -319,7 +319,7 @@ test('hand work shows each step with its label, its command and what the last ru
         result: { exitCode: 2, tail: ['not found'], at: NOW - 30_000 },
       },
       { kind: 'check' as const, text: 'Three files?', state: 'waiting' as const },
-      { kind: 'command' as const, text: 'Fetch the tag.', command: 'sudo git fetch --tags', where: 'on the Pi', state: 'waiting' as const },
+      { kind: 'command' as const, text: 'Fetch the tag.', command: 'sudo git fetch --tags', where: 'on the server', state: 'waiting' as const },
     ],
   }
   const view = boardView(board({ checklists: [list], running: ['c1:2'] }), NOW)
@@ -334,7 +334,7 @@ test('hand work shows each step with its label, its command and what the last ru
     // A command for another machine is copied there, not run here.
     [4, 'Copy', 'waiting', false, false],
   ])
-  expect(view.steps[0]?.steps.map(step => step.where)).toEqual([null, null, null, 'on the Pi'])
+  expect(view.steps[0]?.steps.map(step => step.where)).toEqual([null, null, null, 'on the server'])
   expect(view.steps[0]?.steps[1]).toMatchObject({
     command: 'Get-ChildItem E:\\',
     cannotUndo: true,
@@ -1666,7 +1666,7 @@ test('sections appear only when they have something to say', () => {
   const busy = boardView(
     board({
       since: ['alpha: merged #5 Title'],
-      notes: [{ text: 'check the Pi log', at: NOW - 60 * 60 * 1000 }],
+      notes: [{ text: 'check the server log', at: NOW - 60 * 60 * 1000 }],
       drift: ['alpha: phase/9-x'],
       warnings: ['alpha: more than 100 pull requests, older merged steps may show as planned'],
     }),
@@ -1676,7 +1676,7 @@ test('sections appear only when they have something to say', () => {
   expect(quiet).toEqual([])
   expect(busy).toEqual([
     { title: 'Since yesterday', items: ['alpha: merged #5 Title'], tone: 'plain' },
-    { title: 'Notes', items: ['check the Pi log · 60 min ago'], tone: 'plain' },
+    { title: 'Notes', items: ['check the server log · 60 min ago'], tone: 'plain' },
     { title: 'Plan check', items: ['alpha: phase/9-x'], tone: 'warn' },
     {
       title: 'Warnings',

@@ -3040,7 +3040,7 @@ const STEPS_SCHEMA = {
           where: {
             type: 'string',
             description:
-              'Only with a command that is NOT for this PC: where it runs, in a few words such as "on the Pi". The page then shows the command for copying and gives it no Run button.',
+              'Only with a command that is NOT for this PC: where it runs, in a few words such as "on the server". The page then shows the command for copying and gives it no Run button.',
           },
           check: { type: 'boolean', description: 'True for a step that asks the user to check something.' },
           cannotUndo: {

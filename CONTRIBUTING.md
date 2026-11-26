@@ -116,8 +116,8 @@ and repository names such as `alpha`, `media-stack`, `shared-config` and `sample
 
 The privacy check uses the `base` rule pack. One exemption, decided by the maintainer, allows the
 `home-path` kind for the user `alex` in `hooks/files.test.ts`, `hooks/register.test.ts` and
-`server/usage.test.mjs` only, and the history accepts those paths in the commit that brought
-them in. Both lines are in `.github/standard.conf`.
+`server/usage.test.mjs` only. The line is in `.github/standard.conf`, and it holds for scans of
+the history too, so no commit needs an accept record.
 
 <!-- standard:begin releasing -->
 <!-- standard:end releasing -->
