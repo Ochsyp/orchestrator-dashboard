@@ -19,7 +19,10 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 const DEFAULT_PORT = 47821
 const DEFAULT_EVERY_MS = 15_000
 const MAX_BODY_BYTES = 1_000_000
-const MAX_ACTION_BYTES = 10_000
+// A click carries at most one text of 4,000 characters (a step's answer or a
+// typed request, hooks/actions.ts). In JSON one character takes at most six
+// bytes (an escape such as \u001b), so 24,000, plus room for the rest.
+const MAX_ACTION_BYTES = 32_000
 // How many of the user's answers the page gets to search.
 const ANSWERS_SHOWN = 1000
 // The page this helper serves. Only the tests name another one, with `--page`.

@@ -12,6 +12,8 @@ All notable changes to this project are listed here. The format follows
   `frame-ancestors 'none'` and `X-Frame-Options: DENY`.
 - A request that fails inside the helper gets an error answer instead of ending the helper, and the
   tokens are compared in constant time.
+- A long answer to a step with box drawing, check marks or escape codes is no longer refused as too
+  large: the helper takes a click of up to 32,000 bytes.
 
 ## [1.0.0] - 2026-11-26
 

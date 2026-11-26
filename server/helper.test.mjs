@@ -116,7 +116,7 @@ test('a click on the page reaches the mod only with the action token from the bo
   assert.equal((await post({ 'x-dashboard-action': token }, action)).status, 403)
   assert.equal((await post({ 'x-dashboard-action': actionToken }, '{')).status, 400)
   assert.equal(
-    (await post({ 'x-dashboard-action': actionToken }, JSON.stringify({ x: 'y'.repeat(10_001) })))
+    (await post({ 'x-dashboard-action': actionToken }, JSON.stringify({ x: 'y'.repeat(40_001) })))
       .status,
     400,
   )
@@ -126,6 +126,38 @@ test('a click on the page reaches the mod only with the action token from the bo
     await helper.line(/^action /),
     'action {"type":"answer","id":"d1","answer":"Yes"}',
   )
+})
+
+test('the longest answer a click may carry gets through, whatever characters it holds', async t => {
+  const helper = start()
+  t.after(() => helper.child.kill())
+  const { port } = await ready(helper)
+  const { actionToken } = JSON.parse((await ask(port, { path: '/board' })).text)
+  // A step's answer may be 4,000 characters (hooks/actions.ts, MAX_STEP_ANSWER).
+  // Pasted terminal output holds box drawing, check marks, quotes and escape
+  // codes. In JSON an escape code or a lone surrogate takes six bytes (\u001b),
+  // the most any one character takes.
+  const answers = [
+    '\u001b'.repeat(4000),
+    `${'─│✔✘"\\'.repeat(666)}─│✔✘`,
+    '\ud800'.repeat(4000),
+  ]
+  for (const [index, answer] of answers.entries()) {
+    assert.equal(answer.length, 4000)
+    const action = { type: 'step', checklist: `c${index}`.padEnd(40, 'c'), step: 99, action: 'done', answer }
+    const body = JSON.stringify(action)
+    assert.ok(Buffer.byteLength(body) > 10_000)
+
+    const sent = await ask(port, {
+      method: 'POST',
+      path: '/action',
+      headers: { 'x-dashboard-action': actionToken },
+      body,
+    })
+    assert.equal(sent.status, 204)
+    const line = await helper.line(new RegExp(`^action .*"checklist":"c${index}c`))
+    assert.deepEqual(JSON.parse(line.slice('action '.length)), action)
+  }
 })
 
 test('Copy puts a command on the clipboard through the helper, with the action token only', async t => {
