@@ -1,6 +1,6 @@
 {
   "name": "dashboard",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "Live view of every repo project, PC load and plan usage, with buttons to answer decisions, merge and publish.",
   "author": { "name": "Ochsyp" },
   "types": "./types/index.d.ts"

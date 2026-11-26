@@ -2,17 +2,78 @@
 
 All notable changes to this project are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
-[Semantic Versioning](https://semver.org/spec/v2.0.0.html). There are no releases yet.
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-11-26
+
+The dashboard was built in ten phases, each one asked for by its owner, and then improved in smaller
+steps. This version holds all of it; the lines under Added follow the phases in order.
+
 ### Added
 
-- The dashboard mod in its own repository: its hooks, helper server, page, types and tests, with made-up names in the test data.
-- The repository standard's config, `.github/standard.conf`. Its privacy check allows the made-up test user's home paths in three test files only, and accepts them in the commit that brought them in.
+- 2026-11-12: a live page instead of a daily report. `/dashboard` switches on a page served on this
+  PC only, with one row per project from the plan, its step bar, open pull request, notes and
+  warnings. GitHub is asked once a minute in one call, memory and CPU every 15 seconds, and the
+  managing session can post a status line or a note. (phase 1)
+- 2026-11-12: decide and merge on the page. The owner answers decision cards on the page, and the
+  answer reaches the session first. A Merge button always asks first and merges the commit it last
+  saw, never a fork's or one from stale data. Alerts tell of a new decision and of a pull request
+  that is ready. (phase 2)
+- 2026-11-13: order and wake-ups. Projects are ordered by the work left, with Auto, Do first and
+  Hold on each card. Merge waits for a four-part ready check (checks, review, privacy, changelog) of
+  the exact commit. Sessions are woken when checks finish and after 20 and 60 minutes of silence,
+  and questions come one at a time with the recommended answer first. (phase 3)
+- 2026-11-14: a window per project. A click on a project opens its questions, ready lines, a look
+  into each pull request, its plan, a summary and its full history. Hand work comes as steps with
+  Done, Skip, Copy, Run and "Did not work". The owner can send a project a feature request or a
+  message, add a project, and merge any of its open pull requests. (phase 4)
+- 2026-11-14: ideas and cost. After a merge a project can offer up to three ideas, each with "Take
+  it" and "Not now", and proposals for the setup stand on the board. A "Tokens this week" tile shows
+  what the work costs, and each project's window shows its week and the week before. (phase 5)
+- 2026-11-14: the design pass. Readable buttons in light and dark, nothing clickable under 24 px (44
+  px on touch), "Needs you" on a phone's first screen, a visible keyboard focus, and one set of
+  corners and spacing. (phase 6)
+- 2026-11-20: page features and the Ledger look. Keys 1 to 4 and Enter answer a question. "Hold" and
+  "Hold all" stop sessions and keep them stopped across a restart, and "Your answers" lists every
+  decision with a search. A drafted release can be published from the page once its checks passed,
+  each card says what its session is doing, and the page takes the Ledger look the owner chose, with
+  a phone layout. (phase 7)
+- 2026-11-23: a clearer page. Badges follow from facts (Your turn, On hold, Waiting for its run,
+  Working, Idle, Problem), "Needs you" is one ranked list, and checks that GitHub never started read
+  "not started". The foot of the page says how the last alert went and can send a test alert, and
+  each project is a row of two lines. (phase 8)
+- 2026-11-24: fewer needless wake-ups. "Not started" is told once per pull request, no silence alarm
+  comes while a session still uses tokens, and a pull request can be marked as waiting for
+  something. The usage tiles name each limit and when it resets. (phase 9)
+- 2026-11-25: the project window at a glance. A head of two lines, then four views (Now, Plan,
+  History, Requests) with arrow keys and the last view remembered. "Now" shows only what is open,
+  and every view has an empty, loading and failed state. (phase 10)
+- The text under a question is drawn as Markdown, and a step of hand work can ask for an answer.
+- New badges "Waits", "Checks run", "Plan complete" and "Plan verified", with a final check that
+  ends each plan.
+- The mod in its own repository, with its tests, made-up test data and the shared repository
+  standard 1.2.0. Its privacy check allows the made-up test user's home paths in three test files
+  only.
 
 ### Changed
 
-- Repository standard 1.2.0: adopted, with the hooks, checks, workflows and blocks.
+- Every alert goes out as a push first; the desktop banner comes too when the push reached only the
+  phone, and the app's answer is shown.
+- The answer box keeps line breaks, grows with the text and takes 4,000 characters.
+- Publish also works for a drafted release whose tag is made on publish.
 
-[Unreleased]: https://github.com/Ochsyp/orchestrator-dashboard/commits/main
+### Fixed
+
+- Two sessions could both host the dashboard; now `/dashboard` takes it over and the other one
+  stops.
+- A Merge click could merge a commit pushed after the confirm box opened; a click now carries the
+  commit the page showed.
+- A helper that stopped left the page down; it is now started again within a minute.
+- Answers could be lost when several messages reached the session at once; a click is now saved at
+  once.
+- A ready alert of a project with a long name was not shown.
+
+[Unreleased]: https://github.com/Ochsyp/orchestrator-dashboard/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/Ochsyp/orchestrator-dashboard/releases/tag/v1.0.0
