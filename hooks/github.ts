@@ -1,0 +1,550 @@
+// Reads every repo from GitHub in one `gh` call. The old report started
+// four `gh` processes per repo; on a busy PC, once a minute, that is too much.
+
+import type { Checks, Draft, MergeMethod, Plan, Pr, PrLook, Release, RepoData } from '../types'
+
+// How a command is run. The mod passes `$.process.run`; tests pass a fake.
+export type Run = (
+  argv: readonly string[],
+  init?: { timeoutMs?: number },
+) => Promise<{ exitCode: number; stdout: string }>
+
+const GH_TIMEOUT_MS = 30_000
+const GIT_TIMEOUT_MS = 15_000
+const BRANCH_LINE = 'branch refs/heads/'
+// How much of a pull request the look keeps: enough to read, small on the board.
+const MAX_BODY_CHARS = 12_000
+const MAX_LOOK_FILES = 40
+const MAX_PATH_CHARS = 300
+const METHOD_FLAGS = { MERGE: '--merge', SQUASH: '--squash', REBASE: '--rebase' } as const
+const CHECKS: readonly string[] = ['SUCCESS', 'FAILURE', 'ERROR', 'PENDING', 'EXPECTED']
+// Longer than any tag in use. A draft with a longer one is not shown, and a
+// click that names a longer one is not taken.
+export const MAX_TAG = 200
+
+const REPO_FIELDS = `
+    visibility
+    viewerDefaultMergeMethod
+    pullRequests(first: 100, orderBy: {field: CREATED_AT, direction: DESC}) {
+      pageInfo { hasNextPage }
+      nodes {
+        number title state headRefName mergedAt createdAt isDraft mergeable
+        headRefOid isCrossRepository author { login }
+        commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
+      }
+    }
+    refs(refPrefix: "refs/heads/", first: 100) { nodes { name } }
+    releases(first: 20, orderBy: {field: CREATED_AT, direction: DESC}) {
+      nodes { tagName publishedAt isDraft isLatest tagCommit { oid statusCheckRollup { state } } }
+    }`
+
+// One aliased block per repo (r0, r1, ...), so one request covers them all.
+export const buildQuery = (owner: string, repos: string[]): string => {
+  const blocks = repos.map(
+    (repo, index) =>
+      `  r${index}: repository(owner: ${JSON.stringify(owner)}, name: ${JSON.stringify(repo)}) {${REPO_FIELDS}\n  }`,
+  )
+
+  return `query {\n${blocks.join('\n')}\n}`
+}
+
+const failed = (): RepoData => ({
+  error: true,
+  prs: [],
+  branches: [],
+  worktrees: [],
+  releases: [],
+  visibility: 'UNKNOWN',
+  hasMorePrs: false,
+  mergeMethod: 'MERGE',
+})
+
+export const failedRepos = (repos: string[]): Record<string, RepoData> =>
+  Object.fromEntries(repos.map(repo => [repo, failed()]))
+
+type Loose = Record<string, unknown>
+
+const isObject = (value: unknown): value is Loose =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+
+const nodesOf = (value: unknown): Loose[] =>
+  isObject(value) && Array.isArray(value.nodes) ? value.nodes.filter(isObject) : []
+
+const text = (value: unknown): string => (typeof value === 'string' ? value : '')
+
+const textOrNull = (value: unknown): string | null =>
+  typeof value === 'string' ? value : null
+
+const checksOf = (node: Loose): Checks => {
+  const commit = nodesOf(node.commits)[0]?.commit
+  const rollup = isObject(commit) ? commit.statusCheckRollup : null
+  const state = isObject(rollup) ? rollup.state : null
+
+  return typeof state === 'string' && CHECKS.includes(state) ? (state as Checks) : null
+}
+
+const prOf = (node: Loose): Pr => ({
+  number: typeof node.number === 'number' ? node.number : 0,
+  title: text(node.title),
+  state: node.state === 'MERGED' ? 'MERGED' : node.state === 'OPEN' ? 'OPEN' : 'CLOSED',
+  headRefName: text(node.headRefName),
+  mergedAt: textOrNull(node.mergedAt),
+  createdAt: text(node.createdAt),
+  isDraft: node.isDraft === true,
+  checks: checksOf(node),
+  // GitHub answers UNKNOWN while it is still working it out; that is not a no.
+  mergeable:
+    node.mergeable === 'MERGEABLE' ? true : node.mergeable === 'CONFLICTING' ? false : null,
+  headOid: text(node.headRefOid),
+  isCrossRepository: node.isCrossRepository === true,
+  author: (isObject(node.author) ? text(node.author.login) : '') || 'unknown',
+})
+
+const methodOf = (value: unknown): MergeMethod =>
+  value === 'SQUASH' || value === 'REBASE' ? value : 'MERGE'
+
+const stateOf = (rollup: unknown): Checks => {
+  const state = isObject(rollup) ? rollup.state : null
+
+  return typeof state === 'string' && CHECKS.includes(state) ? (state as Checks) : null
+}
+
+// A drafted release with the checks of the commit its tag points at. A
+// draft whose commit ran no checks has none: the page then offers no Publish
+// button for it. A draft whose tag does not exist yet is marked; its checks
+// are those of its target, which `withTargets` adds. The commit is kept, so
+// that GitHub can be asked whether checks that failed there ever started.
+const draftOf = (node: Loose): Draft => {
+  const commit = isObject(node.tagCommit) ? node.tagCommit : null
+  const oid = commit === null ? '' : text(commit.oid)
+
+  return {
+    tagName: text(node.tagName),
+    checks: commit === null ? null : stateOf(commit.statusCheckRollup),
+    ...(oid === '' ? {} : { oid }),
+    ...(commit === null ? { hasTag: false as const } : {}),
+  }
+}
+
+const releaseOf = (node: Loose): Release => ({
+  tagName: text(node.tagName),
+  publishedAt: textOrNull(node.publishedAt),
+  isLatest: node.isLatest === true,
+})
+
+const repoOf = (block: unknown): RepoData => {
+  if (!isObject(block)) return failed()
+
+  const pulls = block.pullRequests
+  const page = isObject(pulls) ? pulls.pageInfo : null
+  const releases = nodesOf(block.releases)
+    .filter(node => node.isDraft !== true)
+    .map(releaseOf)
+
+  return {
+    error: false,
+    prs: nodesOf(pulls).map(prOf),
+    branches: nodesOf(block.refs)
+      .map(node => text(node.name))
+      .filter(name => name !== '' && name !== 'main'),
+    worktrees: [],
+    releases,
+    // A draft under the tag of a release that is out already is left out:
+    // gh would find the published one by that tag and change nothing.
+    drafts: nodesOf(block.releases)
+      .filter(node => node.isDraft === true)
+      .map(draftOf)
+      .filter(
+        draft =>
+          draft.tagName !== '' &&
+          draft.tagName.length <= MAX_TAG &&
+          !releases.some(release => release.tagName === draft.tagName),
+      ),
+    visibility: text(block.visibility) || 'UNKNOWN',
+    hasMorePrs: isObject(page) && page.hasNextPage === true,
+    mergeMethod: methodOf(block.viewerDefaultMergeMethod),
+  }
+}
+
+// Only a full commit id counts as a target: for a branch GitHub would tag
+// whatever it points at by the time of the click, not what was checked.
+const FULL_OID = /^[0-9a-f]{40}$/
+
+// The release flow that makes the tag only on publish leaves GitHub's
+// GraphQL API without the draft's commit: only REST names its target.
+// Read-only, and asked only for a repo with such a draft.
+export const releasesArgv = (owner: string, repo: string): readonly string[] => [
+  'gh',
+  'api',
+  `repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/releases?per_page=20`,
+]
+
+// The full commit each tagless draft targets, by tag. A tag that two drafts
+// share with different targets gets none: which one gh publishes is not known.
+export const parseTargets = (stdout: string): Record<string, string> => {
+  let value: unknown
+  try {
+    value = JSON.parse(stdout)
+  } catch {
+    return {}
+  }
+  if (!Array.isArray(value)) return {}
+
+  const seen = new Map<string, string>()
+  for (const one of value.filter(isObject).filter(release => release.draft === true)) {
+    const tag = text(one.tag_name)
+    const target = text(one.target_commitish)
+    seen.set(tag, seen.has(tag) && seen.get(tag) !== target ? '' : target)
+  }
+
+  return Object.fromEntries([...seen].filter(([tag, target]) => tag !== '' && FULL_OID.test(target)))
+}
+
+// The checks of the targeted commits, one alias each (t0, t1, ...), in one
+// call. Each commit is a full id by then; names are quoted as in `buildQuery`.
+export const buildTargetQuery = (owner: string, wanted: { repo: string; oid: string }[]): string => {
+  const blocks = wanted.map(
+    (one, index) =>
+      `  t${index}: repository(owner: ${JSON.stringify(owner)}, name: ${JSON.stringify(one.repo)}) { object(oid: ${JSON.stringify(one.oid)}) { ... on Commit { oid statusCheckRollup { state } } } }`,
+  )
+
+  return `query {\n${blocks.join('\n')}\n}`
+}
+
+const draftKeyOf = (repo: string, tag: string): string => `${repo}\n${tag}`
+
+// Gives each draft without a tag its target commit and that commit's checks,
+// read as for any other commit. Never throws: whatever cannot be read for
+// certain leaves the draft without checks, and so without a Publish button.
+const withTargets = async (
+  run: Run,
+  owner: string,
+  repos: Record<string, RepoData>,
+): Promise<Record<string, RepoData>> => {
+  const wanted: { repo: string; tag: string; oid: string }[] = []
+  for (const [repo, data] of Object.entries(repos)) {
+    const tagless = (data.drafts ?? []).filter(draft => draft.hasTag === false)
+    if (data.error || tagless.length === 0) continue
+    try {
+      const ran = await run(releasesArgv(owner, repo), { timeoutMs: GH_TIMEOUT_MS })
+      if (ran.exitCode !== 0) continue
+      const targets = parseTargets(ran.stdout)
+      for (const draft of tagless) {
+        const oid = targets[draft.tagName]
+        if (oid !== undefined) wanted.push({ repo, tag: draft.tagName, oid })
+      }
+    } catch {
+      continue
+    }
+  }
+  if (wanted.length === 0) return repos
+
+  let data: Loose
+  try {
+    const ran = await run(['gh', 'api', 'graphql', '-f', `query=${buildTargetQuery(owner, wanted)}`], {
+      timeoutMs: GH_TIMEOUT_MS,
+    })
+    const answer: unknown = JSON.parse(ran.stdout)
+    if (!isObject(answer) || !isObject(answer.data)) return repos
+    data = answer.data
+  } catch {
+    return repos
+  }
+
+  const found = new Map<string, Draft>()
+  for (const [index, one] of wanted.entries()) {
+    const block = data[`t${index}`]
+    const commit = isObject(block) && isObject(block.object) ? block.object : null
+    // The answer must be about the very commit asked for.
+    if (commit === null || commit.oid !== one.oid) continue
+    found.set(draftKeyOf(one.repo, one.tag), {
+      tagName: one.tag,
+      checks: stateOf(commit.statusCheckRollup),
+      oid: one.oid,
+      hasTag: false,
+    })
+  }
+
+  return Object.fromEntries(
+    Object.entries(repos).map(([repo, one]) => [
+      repo,
+      one.drafts === undefined
+        ? one
+        : {
+            ...one,
+            drafts: one.drafts.map(draft =>
+              draft.hasTag === false ? (found.get(draftKeyOf(repo, draft.tagName)) ?? draft) : draft,
+            ),
+          },
+    ]),
+  )
+}
+
+// One of the two commands that change anything on GitHub. It only ever runs
+// after a click on the page's merge button (see register.tsx). It is pinned to
+// the commit the dashboard last saw: if the branch has moved since, gh
+// refuses, so what gets merged is what the confirm box described.
+export const mergeArgv = (
+  owner: string,
+  repo: string,
+  pr: number,
+  method: MergeMethod,
+  headOid: string,
+): readonly string[] => [
+  'gh',
+  'pr',
+  'merge',
+  String(pr),
+  '--repo',
+  `${owner}/${repo}`,
+  METHOD_FLAGS[method],
+  '--match-head-commit',
+  headOid,
+]
+
+// The other command that changes something on GitHub: it takes one drafted
+// release out of draft. It only ever runs after a click on the page's
+// Publish button (see register.tsx). `--verify-tag` makes gh refuse when the
+// tag is gone, where GitHub would otherwise create it on the default branch;
+// gh makes that check only for a tag given with `--tag`, so the tag is given
+// twice. As the release's name it stands after "--", so none can be read as
+// an option. A draft whose tag does not exist yet comes with `target`, the
+// commit whose checks passed: `--target` makes GitHub create the tag there,
+// never on a newer head of the default branch.
+export const publishArgv = (
+  owner: string,
+  repo: string,
+  tag: string,
+  target?: string,
+): readonly string[] => [
+  'gh',
+  'release',
+  'edit',
+  '--repo',
+  `${owner}/${repo}`,
+  '--draft=false',
+  `--tag=${tag}`,
+  ...(target === undefined ? ['--verify-tag'] : [`--target=${target}`]),
+  '--',
+  tag,
+]
+
+// What one pull request says and changes. Asked once per pull request and
+// commit: it answers whether the changelog entry is there, and fills the
+// look into the pull request in the project's window.
+export const lookArgv = (owner: string, repo: string, pr: number): readonly string[] => [
+  'gh',
+  'pr',
+  'view',
+  String(pr),
+  '--repo',
+  `${owner}/${repo}`,
+  '--json',
+  'body,files,additions,deletions,changedFiles',
+]
+
+const count = (value: unknown): number =>
+  typeof value === 'number' && Number.isFinite(value) && value > 0 ? Math.floor(value) : 0
+
+// The look into a pull request, cut to what a window can show; null when the
+// answer cannot be read. The text comes from GitHub and is shown as text only.
+export const parseLook = (stdout: string): PrLook | null => {
+  let value: unknown
+  try {
+    value = JSON.parse(stdout)
+  } catch {
+    return null
+  }
+  if (!isObject(value) || !Array.isArray(value.files)) return null
+
+  const files = value.files
+    .filter(isObject)
+    .filter(file => text(file.path) !== '')
+    .map(file => ({
+      path: text(file.path).slice(0, MAX_PATH_CHARS),
+      additions: count(file.additions),
+      deletions: count(file.deletions),
+    }))
+
+  return {
+    body: text(value.body).replace(/\r\n?/g, '\n').trim().slice(0, MAX_BODY_CHARS),
+    additions: count(value.additions),
+    deletions: count(value.deletions),
+    // GitHub lists at most 100 files; `changedFiles` is the true number.
+    fileCount: Math.max(files.length, count(value.changedFiles)),
+    files: files.slice(0, MAX_LOOK_FILES),
+  }
+}
+
+// True when CHANGELOG.md at the top of the repo is among the changed files,
+// null when the answer cannot be read.
+export const parseChangelog = (stdout: string): boolean | null => {
+  let value: unknown
+  try {
+    value = JSON.parse(stdout)
+  } catch {
+    return null
+  }
+  if (!isObject(value) || !Array.isArray(value.files)) return null
+
+  return value.files.some(file => isObject(file) && file.path === 'CHANGELOG.md')
+}
+
+// Asks which checks of one commit failed and whether their jobs ran a step.
+// Owner, repo and commit go in as variables, never into the query's text.
+const START_QUERY = `query($owner: String!, $name: String!, $oid: GitObjectID!) {
+  repository(owner: $owner, name: $name) {
+    object(oid: $oid) {
+      ... on Commit {
+        statusCheckRollup {
+          contexts(first: 100) {
+            pageInfo { hasNextPage }
+            nodes {
+              __typename
+              ... on CheckRun {
+                status conclusion
+                steps(first: 1) { totalCount }
+                checkSuite { app { slug } }
+                annotations(first: 5) { nodes { message } }
+              }
+              ... on StatusContext { state }
+            }
+          }
+        }
+      }
+    }
+  }
+}`
+
+// Asked once per pull request and commit whose checks read failed (see
+// register.tsx): it tells checks that failed from checks that never started.
+export const startArgv = (owner: string, repo: string, headOid: string): readonly string[] => [
+  'gh',
+  'api',
+  'graphql',
+  '-f',
+  `query=${START_QUERY}`,
+  '-f',
+  `owner=${owner}`,
+  '-f',
+  `name=${repo}`,
+  '-f',
+  `oid=${headOid}`,
+]
+
+// How a check run ends when it did not pass and was not skipped.
+const FAILED_RUNS: readonly string[] = [
+  'FAILURE',
+  'TIMED_OUT',
+  'CANCELLED',
+  'STARTUP_FAILURE',
+  'ACTION_REQUIRED',
+]
+
+// GitHub's own words on a job it did not start, as it writes them on the
+// job while an account is blocked ("The job was not started because ...").
+// A job that ran no step and does not carry them failed for a reason of its
+// own, such as a mistake in the workflow file, and that is a real failure.
+const NOT_STARTED_WORDS = /\bwas not started because\b/i
+
+const stepsOf = (node: Loose): unknown => (isObject(node.steps) ? node.steps.totalCount : null)
+
+// A job of GitHub Actions that GitHub ended before anything of the workflow
+// ran: no step at all, and GitHub says on the job that it did not start it.
+const isUnstartedJob = (node: Loose): boolean => {
+  const suite = isObject(node.checkSuite) ? node.checkSuite : null
+  const app = suite !== null && isObject(suite.app) ? suite.app : null
+
+  return (
+    node.__typename === 'CheckRun' &&
+    app?.slug === 'github-actions' &&
+    stepsOf(node) === 0 &&
+    nodesOf(node.annotations).some(note => NOT_STARTED_WORDS.test(text(note.message)))
+  )
+}
+
+// Did any of a commit's checks start? False only when that is certain: no
+// job ran a single step, every job has ended, and every failed check is a
+// job of GitHub Actions that GitHub says it did not start. True for
+// everything else that can be read, so a doubt never hides a real failure.
+// Null when the answer cannot be read, or while a job has not ended yet:
+// what it will do is not known.
+export const parseStart = (stdout: string): boolean | null => {
+  let value: unknown
+  try {
+    value = JSON.parse(stdout)
+  } catch {
+    return null
+  }
+  const data = isObject(value) && isObject(value.data) ? value.data : null
+  const repository = data !== null && isObject(data.repository) ? data.repository : null
+  const commit = repository !== null && isObject(repository.object) ? repository.object : null
+  const rollup = commit !== null && isObject(commit.statusCheckRollup) ? commit.statusCheckRollup : null
+  const contexts = rollup !== null && isObject(rollup.contexts) ? rollup.contexts : null
+  if (contexts === null || !Array.isArray(contexts.nodes)) return null
+  // More checks than were asked for: what the rest did is not known.
+  if (isObject(contexts.pageInfo) && contexts.pageInfo.hasNextPage === true) return true
+
+  const runs = nodesOf(contexts).filter(node => node.__typename === 'CheckRun')
+  // A job that ran a step means GitHub does start jobs here: whatever
+  // failed beside it is a failure to look at.
+  if (runs.some(node => typeof stepsOf(node) === 'number' && (stepsOf(node) as number) > 0)) {
+    return true
+  }
+  // A job that is queued or running may still run and fail.
+  if (runs.some(node => typeof node.status === 'string' && node.status !== 'COMPLETED')) return null
+
+  const failed = nodesOf(contexts).filter(node =>
+    node.__typename === 'StatusContext'
+      ? node.state === 'FAILURE' || node.state === 'ERROR'
+      : FAILED_RUNS.includes(text(node.conclusion)),
+  )
+
+  return failed.length === 0 || failed.some(node => !isUnstartedJob(node))
+}
+
+// Never throws: GitHub's answer is outside our control, and a bad one must
+// leave the dashboard showing "GitHub did not answer", not nothing.
+export const parseRepos = (answer: unknown, repos: string[]): Record<string, RepoData> => {
+  const data = isObject(answer) && isObject(answer.data) ? answer.data : null
+  if (data === null) return failedRepos(repos)
+
+  return Object.fromEntries(repos.map((repo, index) => [repo, repoOf(data[`r${index}`])]))
+}
+
+export const fetchAll = async (run: Run, plan: Plan): Promise<Record<string, RepoData>> => {
+  const repos = plan.projects.map(project => project.repo)
+  let parsed: Record<string, RepoData>
+  try {
+    const ran = await run(
+      ['gh', 'api', 'graphql', '-f', `query=${buildQuery(plan.owner, repos)}`],
+      { timeoutMs: GH_TIMEOUT_MS },
+    )
+    // The exit code is not checked on purpose: when one repo cannot be found
+    // gh exits 1 but still prints the others. Whatever lacks data fails below.
+    parsed = parseRepos(JSON.parse(ran.stdout), repos)
+  } catch {
+    return failedRepos(repos)
+  }
+
+  return withTargets(run, plan.owner, parsed)
+}
+
+// Branches checked out in the local clone and its worktrees: work there
+// counts as active before it is pushed.
+export const worktreeBranches = async (run: Run, clone: string): Promise<string[]> => {
+  try {
+    const ran = await run(['git', '-C', clone, 'worktree', 'list', '--porcelain'], {
+      timeoutMs: GIT_TIMEOUT_MS,
+    })
+    if (ran.exitCode !== 0) return []
+
+    return ran.stdout
+      .split(/\r?\n/)
+      .filter(line => line.startsWith(BRANCH_LINE))
+      .map(line => line.slice(BRANCH_LINE.length))
+      .filter(name => name !== 'main')
+  } catch {
+    return []
+  }
+}

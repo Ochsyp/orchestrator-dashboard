@@ -1,0 +1,3008 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Dashboard</title>
+<style>
+/* The look is a ledger: rules and space do the grouping, not boxes. What
+   needs the user leads the page, the figures are one quiet line, and each
+   project is a row on a rule. A fill marks only what can be pressed or what
+   warns. */
+:root{
+  --bg:#fbfaf7;--card:#f1efe9;--ink:#0b0b0b;--ink2:#52514e;--muted:#66655f;
+  --line:rgba(11,11,11,.12);--strong:rgba(11,11,11,.38);
+  --done:#2672cf;--abg:#e6f1fb;--aink:#0c447c;
+  --pbg:#f1efe8;--pink:#444441;
+  --ybg:#faeeda;--yink:#633806;
+  --ebg:#fcebeb;--eink:#791f1f;
+  --gbg:#eaf3de;--gink:#27500a;
+  /* The main action: one fill in both themes, so its white text keeps 4.5:1. */
+  --pri:#2672cf;--on-pri:#ffffff;
+}
+@media (prefers-color-scheme:dark){:root{
+  --bg:#161615;--card:#222220;--ink:#f0efec;--ink2:#c3c2b7;--muted:#9a9890;
+  --line:rgba(255,255,255,.12);--strong:rgba(255,255,255,.4);
+  --done:#3987e5;--abg:#0c447c;--aink:#b5d4f4;
+  --pbg:#2c2c2a;--pink:#d3d1c7;
+  --ybg:#633806;--yink:#fac775;
+  --ebg:#791f1f;--eink:#f7c1c1;
+  --gbg:#27500a;--gink:#c0dd97;
+}}
+*{box-sizing:border-box}
+/* Numbers on this page tick (ages, counts, tokens): equal-width digits keep
+   them from jumping. */
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1120px;margin:0 auto;padding:28px 20px 40px}
+/* The keyboard's place is always visible, in the page's own accent. */
+:focus-visible{outline:2px solid var(--done);outline-offset:2px}
+h1,h2,.need .q,.qrow .ql,.ideas .t{text-wrap:balance}
+.need .d,.ideas .x,.small,.pd p,.opt .h{text-wrap:pretty}
+header{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:8px;margin:0 0 20px}
+/* The page's name is small: the largest words on the page are "Needs you". */
+h1{font-size:16px;font-weight:600;margin:0}
+h2{font-size:16px;font-weight:600;margin:0 0 6px}
+.sub{color:var(--muted);font-size:13px;margin:0}
+.sub.warn{color:var(--yink)}
+.banner{border-radius:8px;padding:12px 16px;margin:0 0 16px;font-size:14px}
+.banner.bad{background:var(--ebg);color:var(--eink)}
+.banner.warn{background:var(--ybg);color:var(--yink)}
+/* The figures: one line between two rules. A figure that warns says so in
+   its colour and in its own words under it. */
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:0 24px;margin:0 0 28px;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+.kpi{padding:12px 0;min-width:0}
+.kpi .l{font-size:12px;color:var(--ink2)}
+.kpi .v{font-size:22px;font-weight:600;font-variant-numeric:tabular-nums;line-height:1.3}
+.kpi .s{font-size:12px;color:var(--muted);overflow-wrap:anywhere}
+.kpi.warn .l,.kpi.warn .v,.kpi.warn .s{color:var(--yink)}
+.kpi.bad .l,.kpi.bad .v,.kpi.bad .s{color:var(--eink)}
+.name{font-size:16px;font-weight:600;overflow-wrap:anywhere}
+.meta{font-size:12px;color:var(--muted)}
+.pill{flex:none;font-size:12px;padding:2px 10px;border-radius:999px;background:var(--pbg);color:var(--pink);white-space:nowrap}
+.pill.warn{background:var(--ybg);color:var(--yink)}
+.pill.bad{background:var(--ebg);color:var(--eink)}
+.pill.accent{background:var(--abg);color:var(--aink)}
+.pill.good{background:var(--gbg);color:var(--gink)}
+.bar{display:flex;gap:2px;margin:12px 0 4px}
+.b{flex:1;min-width:0;height:6px;border-radius:3px}
+.b.done{background:var(--done)}
+.b.active{background:var(--abg);border:1.5px solid var(--done)}
+.b.planned{border:1px solid var(--strong)}
+.frac{font-size:13px;color:var(--ink2);font-variant-numeric:tabular-nums}
+.status{font-size:15px;margin-top:8px;overflow-wrap:anywhere}
+.small{font-size:12px;color:var(--muted);overflow-wrap:anywhere}
+.lists{display:grid;gap:24px}
+ul{margin:0;padding-left:20px;columns:2 420px;column-gap:32px}
+li{margin:2px 0;font-size:14px;overflow-wrap:anywhere;break-inside:avoid}
+.lists .warn li{color:var(--yink)}
+.empty{color:var(--muted);padding:40px 0;text-align:center}
+/* What needs the user comes first and is the page's largest thing; the
+   figures and the projects follow. With nothing waiting it is one quiet line. */
+.layout{display:grid;gap:0;grid-template-columns:minmax(0,1fr);grid-template-areas:"needs" "tiles" "body"}
+#tiles{grid-area:tiles;min-width:0}
+#body{grid-area:body;min-width:0}
+#needs{grid-area:needs;min-width:0;margin:0 0 28px}
+/* Everything that waits, as one ranked list: what unblocks the most is on
+   top. Kind, project and age stand in columns, so the eye can run down one
+   of them. A row is quiet until it is pointed at; the order says what
+   matters, not a colour on every row. */
+#needs-slot{display:flex;flex-direction:column}
+#needs.open #needs-slot{border-top:1px solid var(--line)}
+.nrow{display:grid;grid-template-columns:132px 168px minmax(0,1fr) auto;align-items:baseline;gap:2px 16px;width:100%;margin:0;padding:10px 8px;text-align:left;font:inherit;color:inherit;background:transparent;border:0;border-bottom:1px solid var(--line);border-radius:0}
+.nrow:hover:not(:disabled){background:var(--card)}
+.nrow:active:not(:disabled){transform:none}
+.nrow .w{display:contents}
+.nrow .k,.nrow .p{font-size:13px;color:var(--ink2);overflow-wrap:anywhere}
+.nrow .x{font-size:15px;font-weight:500;overflow-wrap:anywhere;text-wrap:pretty}
+.nrow .x .h{display:block;margin-top:1px;font-size:12px;font-weight:400;color:var(--ink2)}
+/* Since when it waits and, before that, why it stands this high: how many
+   projects can do nothing else until it is done. */
+.nrow .a{display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:baseline;gap:0 12px;font-size:12px;color:var(--muted);white-space:nowrap;text-align:right}
+.nrow .a .h{color:var(--yink)}
+@media (max-width:760px){
+  .nrow{grid-template-columns:minmax(0,1fr) auto;padding:10px 0}
+  .nrow .w{display:flex;flex-wrap:wrap;gap:0 10px;grid-column:1;grid-row:1}
+  .nrow .a{grid-column:2;grid-row:1}
+  .nrow .x{grid-column:1/-1;grid-row:2}
+}
+/* The foot says how the last alert went; a rule sets it off from the lists. */
+#foot{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 16px;margin:32px 0 0;padding:14px 0 0;border-top:1px solid var(--line);font-size:12px;color:var(--muted)}
+#foot[hidden]{display:none}
+#alerts-line{flex:1 1 280px;min-width:0;overflow-wrap:anywhere}
+#alerts-line.warn{color:var(--yink)}
+#test-alert[aria-disabled="true"]{opacity:.55;cursor:default}
+#test-alert[aria-disabled="true"]:hover{background:transparent}
+#test-alert[aria-disabled="true"]:active{transform:none}
+.nhead{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 10px}
+.nhead .t{font-size:13px;font-weight:500;color:var(--ink2)}
+#needs.open .nhead{justify-content:flex-start;align-items:baseline;gap:10px}
+#needs.open .nhead .t{font-size:22px;font-weight:600;color:var(--ink)}
+/* How many wait stands right beside the words, at their size. */
+#needs.open #needs-count{font-size:22px;font-weight:600;color:var(--muted)}
+.nav{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+.nav button{padding:1px 8px;font-size:14px;line-height:1.4}
+.none{font-size:13px;color:var(--muted);margin:0}
+.need .who{display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:12px;color:var(--muted)}
+.need .q{font-size:16px;font-weight:500;margin:8px 0 6px;overflow-wrap:anywhere}
+.need .d{font-size:13px;color:var(--ink2);margin:0 0 10px;overflow-wrap:anywhere}
+.need .d p{white-space:pre-line}
+.need .d strong{color:var(--ink);font-weight:600}
+.need .d > :first-child{margin-top:0}
+.need .d > :last-child{margin-bottom:0}
+.opts{display:grid;gap:6px}
+.opt{display:block;width:100%;text-align:left;padding:8px 10px}
+.opt .l{display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:14px;font-weight:500;overflow-wrap:anywhere}
+.opt .h{display:block;font-size:12px;color:var(--muted);margin-top:2px;overflow-wrap:anywhere}
+.opt.on{border-color:var(--done);background:var(--abg);color:var(--aink)}
+.opt.on .h{color:var(--aink)}
+.tag{font-size:11px;font-weight:400;padding:1px 7px;border-radius:999px;background:var(--pbg);color:var(--pink)}
+/* The key that picks an answer, shown only on the question the keys act on. */
+.key{display:none;flex:none;font:inherit;font-size:11px;font-weight:400;min-width:18px;line-height:16px;text-align:center;border:1px solid var(--strong);border-radius:4px;color:var(--ink2)}
+.need.keys .key{display:inline-block}
+.own{display:flex;margin-top:6px}
+.own.on input{border-color:var(--done)}
+.nfoot{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:10px}
+.nfoot .small{margin:0}
+/* A project's name opens its window; chips under it say what waits there. */
+.namebtn{border:0;padding:0;background:none;font:inherit;font-size:16px;font-weight:600;text-align:left;color:inherit;overflow-wrap:anywhere}
+.namebtn:hover:not(:disabled){background:none;text-decoration:underline}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.chip{font-size:12px;padding:1px 8px;border-radius:999px;border:0;background:var(--pbg);color:var(--pink)}
+button.chip.warn{background:var(--ybg);color:var(--yink)}
+/* A waiting question on the board: a filled row to press, the one filled
+   thing among the rules. */
+.qrow{display:block;width:100%;text-align:left;padding:12px 16px;margin:0;border-color:transparent;border-radius:12px;background:var(--card)}
+.hside{display:flex;align-items:center;gap:12px}
+.cmd{display:flex;gap:8px;align-items:flex-start;margin:8px 0 0}
+.cmd code{user-select:all;flex:1;min-width:0;font-family:ui-monospace,Consolas,monospace;font-size:13px;padding:6px 10px;border-radius:8px;background:rgba(127,127,127,.16);white-space:pre-wrap;overflow-wrap:anywhere}
+.out{margin:8px 0 0;padding:8px 10px;border-radius:8px;background:rgba(127,127,127,.12);font-family:ui-monospace,Consolas,monospace;font-size:12px;white-space:pre-wrap;overflow-wrap:anywhere;max-height:260px;overflow:auto}
+.out .oh{display:block;font-family:inherit;color:var(--muted);margin-bottom:4px}
+/* The bands of a restart the user asked for and of "Hold all": a filled
+   band like a warning, since both stop work. */
+#restart-band,#hold-band{border-radius:8px;padding:12px 16px;margin:0 0 20px;background:var(--ybg);color:var(--yink)}
+#restart-band.safe{background:var(--abg);color:var(--aink)}
+#restart-band .rt,#hold-band .rt{font-size:15px;font-weight:600}
+#restart-band ul{margin:6px 0 0;padding:0;list-style:none;columns:auto;font-size:13px}
+#restart-band li{margin:2px 0;overflow-wrap:anywhere}
+#hold-band .small{color:inherit}
+/* The projects are rows on rules, one per line across the page, with the
+   step bar over the whole width. A click anywhere on a row opens its
+   window; under the pointer the row is tinted a little past both ends, so
+   the rules keep the page's edge. */
+.rtiles{display:flex;flex-direction:column;margin:0 0 28px;border-bottom:1px solid var(--line)}
+.rtile{border-top:1px solid var(--line);padding:16px 0;min-width:0}
+.rtile.opens{cursor:pointer;transition:background-color .12s ease-out,box-shadow .12s ease-out}
+.rtile.opens:hover{background:var(--card);box-shadow:-12px 0 0 var(--card),12px 0 0 var(--card)}
+.rt-top{display:flex;align-items:center;gap:6px 12px;min-width:0}
+.rt-top .chips{margin:0;flex:none}
+.rt-top .namebtn{flex:none}
+/* How far it is and what is left: one quiet line that gives way first. */
+.rt-top .far{flex:1 1 0;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* What it does now, in one line, beside the one thing to press. */
+.rt-line{display:flex;align-items:center;gap:8px 16px;min-width:0;min-height:32px}
+.rt-now{flex:1 1 0;min-width:0;display:flex;align-items:baseline;gap:10px}
+.rt-now .status{flex:0 1 auto;min-width:0;margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rt-now .small{flex:none;white-space:nowrap}
+.rt-act{flex:none;display:flex;align-items:center;gap:10px}
+.rt-act .small{white-space:nowrap}
+.rt-act .lacks-bad{color:var(--eink)}
+.rtile .bar{margin:8px 0 4px}
+@media (max-width:900px){
+  .rt-top{flex-wrap:wrap}
+  .rt-top .far{flex-basis:100%;order:9}
+  .rt-line{flex-wrap:wrap}
+  .rt-now .status{white-space:normal}
+}
+.rt-side{margin-left:auto;display:flex;align-items:center;gap:10px}
+.rt-side .prio{margin:0}
+.rt-under{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 16px}
+.rt-body{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px 24px;align-items:start;margin-top:8px}
+.rt-body .status{margin-top:0}
+.rt-pull .ready{margin:0;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:1px 16px}
+.rt-pull .acts{margin-top:6px}
+@media (max-width:800px){.rt-body{grid-template-columns:minmax(0,1fr)}.rt-pull .ready{grid-template-columns:minmax(0,1fr)}}
+.qrow .who{display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:12px;color:var(--ink2)}
+.qrow .ql{display:block;font-size:15px;font-weight:500;margin-top:6px;overflow-wrap:anywhere}
+.qrow .h{display:block;font-size:12px;color:var(--ink2);margin-top:2px}
+/* The project window lies over the board and closes back to it. Its size is
+   fixed: the head and the tabs stay put and only the view under them
+   scrolls, so nothing jumps when the view or the board changes. Inside it
+   space sets groups apart, not frames; a border is left only on what can be
+   pressed or typed into, on code, and under the tabs. */
+.win{position:fixed;inset:0;z-index:10;display:flex;justify-content:center;align-items:center;padding:24px 16px;background:rgba(0,0,0,.55)}
+.win[hidden]{display:none}
+.winbox{--r:12px;width:min(860px,100%);height:min(88vh,860px);display:flex;flex-direction:column;background:var(--bg);border:1px solid var(--line);border-radius:var(--r);overflow:hidden;font-size:15px}
+.winbox [hidden]{display:none !important}
+.winbox p{margin:0}
+.winbox p,.winbox .pd{text-wrap:pretty}
+/* Two sizes besides the title: the page's body size and its small size. */
+.winbox .pill,.winbox .tag,.winbox .key,.winbox .out,.winbox .files li,.winbox .finds li,.winbox .reqs li,.winbox .reqs .s,
+.winbox .opt .h,.winbox .need .d,.winbox .pd,.winbox .pd h3,.winbox .pd h4,.winbox .pd h5,.winbox .pd h6,.winbox .pd code,
+.winbox .cmd code,.winbox .bad,.winbox .small,.winbox input[type=text],.winbox textarea,.winbox .ideas .x{font-size:13px}
+.winbox .opt .l,.winbox .ideas .t{font-size:15px}
+.winbox button,.winbox .prio button{min-height:32px}
+.winbox .prio{margin:0}
+.winbox .prio button{font-size:13px}
+.whead{flex:none;display:flex;flex-direction:column;gap:6px;padding:20px 24px 12px}
+.wl1{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
+.wtitle{margin:0;font-size:20px;line-height:1.3;font-weight:600;overflow-wrap:anywhere;text-wrap:balance}
+.wtitle .rank{font-weight:400}
+.wmeta{font-size:13px;color:var(--muted)}
+.wside{margin-left:auto;display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
+.wstatus{font-size:15px;overflow-wrap:anywhere}
+.wstatus .wq{margin-left:4px;white-space:nowrap}
+/* Words for a screen reader between the columns of a row, which the eye
+   tells apart by space. */
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.whead .bar{margin:4px 0 0}
+/* Quiet text: ages, captions, figures. --muted keeps 4.5:1 on the page and
+   on the tinted surface, in both themes. */
+.wq{font-size:13px;color:var(--muted);overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.wwarn{font-size:13px;color:var(--eink)}
+.wold{padding:8px 24px 24px}
+/* The four views. The chosen one is marked by weight and a rule in the
+   accent, not by colour alone; the bold is held in reserve on every tab, so
+   none of them moves when another is chosen. */
+.wtabs{flex:none;display:flex;gap:4px;padding:0 14px;border-bottom:1px solid var(--line);overflow-x:auto;scrollbar-width:none}
+.wtab{flex:none;display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0 10px;border:0;border-radius:0;background:transparent;font-size:15px;color:var(--ink2);box-shadow:inset 0 -2px 0 transparent;transition:color .12s ease-out,box-shadow .12s ease-out}
+.wtab:hover:not(:disabled){background:transparent;color:var(--ink)}
+.wtab:active:not(:disabled){transform:none}
+.wtab[aria-selected="true"]{color:var(--ink);font-weight:600;box-shadow:inset 0 -2px 0 var(--done)}
+.wtab:focus-visible{outline-offset:-3px}
+.wtab .tl{display:inline-flex;flex-direction:column}
+.wtab .tl::after{content:attr(data-label);height:0;overflow:hidden;visibility:hidden;font-weight:600}
+.wtab .tc{min-width:20px;padding:0 6px;border-radius:999px;font-size:13px;font-weight:600;text-align:center;background:var(--ybg);color:var(--yink);font-variant-numeric:tabular-nums}
+.wtab .tc:empty{display:none}
+#tab-requests .tc{background:var(--pbg);color:var(--pink)}
+.wviews{flex:1;min-height:0;position:relative}
+.wview{position:absolute;inset:0;overflow:auto;overscroll-behavior:contain;display:flex;flex-direction:column;gap:24px;padding:20px 24px 24px}
+.wview > :empty{display:none}
+/* Nothing at the end of a view adds space below the view's own padding, so a
+   view that fits shows no scroll bar. */
+.wview > :last-child,.wgroup > :last-child,.wblock > :last-child,.wsub > :last-child,.wbody > :last-child,
+.winbox .pd > :last-child,.winbox .reqs > li:last-child{margin-bottom:0}
+.winbox .pd > :first-child{margin-top:0}
+.wview:focus-visible{outline-offset:-3px}
+.wgroup{display:flex;flex-direction:column;gap:8px;min-width:0}
+.wgroup > :empty{display:none}
+.wlabel{font-size:13px;font-weight:600;color:var(--ink2)}
+/* A row that opens in place, like a row of "Needs you": kind, one line, age.
+   Open, it and what it holds stand on one tinted surface. */
+.wrows{display:flex;flex-direction:column;gap:4px}
+.wrow,.wline{position:relative;display:grid;align-items:baseline;gap:2px 12px;width:100%;margin:0;border:0;border-radius:var(--r);background:transparent;text-align:left;font-size:15px;color:inherit}
+.wrow{grid-template-columns:112px minmax(0,1fr) auto 12px;min-height:40px;padding:8px 12px}
+.wline{grid-template-columns:16px minmax(0,1fr) auto 12px;min-height:36px;padding:6px 12px}
+.wline.wh{grid-template-columns:104px minmax(0,1fr) auto 12px}
+button.wrow:hover:not(:disabled),button.wline:hover:not(:disabled){background:var(--card)}
+.wrow:active:not(:disabled),.wline:active:not(:disabled){transform:none}
+.wrow[aria-expanded="true"],.wline[aria-expanded="true"]{background:var(--card);border-radius:var(--r) var(--r) 0 0}
+.wrow .k,.wline .k{font-size:13px;color:var(--ink2);overflow-wrap:anywhere}
+.wrow .x,.wline .x{min-width:0;overflow-wrap:anywhere;text-wrap:pretty}
+.wrow .x{font-weight:500}
+.wrow .x .h{display:block;font-size:13px;font-weight:400;color:var(--ink2)}
+.wrow .a,.wline .a{font-size:13px;color:var(--muted);white-space:nowrap;text-align:right;font-variant-numeric:tabular-nums}
+.wrow .c,.wline .c{font-size:13px;color:var(--muted)}
+.wrow .c::before,.wline .c::before{content:"▸"}
+.wrow[aria-expanded="true"] .c::before,.wline[aria-expanded="true"] .c::before{content:"▾"}
+div.wline .c::before{content:none}
+.wbody{display:flex;flex-direction:column;gap:12px;min-width:0;padding:4px 12px 16px;background:var(--card);border-radius:0 0 var(--r) var(--r)}
+/* Nested surfaces: the inner corner is the outer one less the padding. */
+.wbody .cmd code,.wbody .out,.wbody .pd pre,.wsub .pd pre{border-radius:4px}
+.wbody .need{margin:0;padding:0;border:0}
+.wbody .need > .who,.wbody .need > .q{display:none}
+.wbody .need .d{margin:0 0 10px}
+.wline .dot{width:10px;height:10px;align-self:center;border-radius:4px;border:1px solid var(--strong)}
+.wli.done .dot{background:var(--done);border-color:var(--done)}
+.wli.active .dot{background:var(--abg);border:1.5px solid var(--done)}
+.wli.waiting .dot{border-style:dashed}
+.wline .n{font-weight:500}
+.wli.done .n{font-weight:400;color:var(--ink2)}
+.wline .t{margin-left:4px;font-size:13px;color:var(--muted)}
+.wline .mark{margin-right:8px;font-size:13px;color:var(--yink)}
+.wlines{display:flex;flex-direction:column;gap:4px;margin:0;padding:0;list-style:none;columns:auto}
+.wlines > li{margin:0;font-size:15px;break-inside:auto}
+/* What a click opens below a quiet line: steps done or still to come, more
+   findings, the text of a pull request, the all-time figures. */
+.wfold{align-self:flex-start;display:inline-flex;align-items:center;gap:6px;padding:4px 0;border:0;border-radius:4px;background:none;font-size:13px;color:var(--ink2);text-align:left}
+.wfold:hover:not(:disabled){background:none;color:var(--ink);text-decoration:underline;text-underline-offset:3px}
+.wfold:active:not(:disabled){transform:none}
+.wfold::before{content:"▸";color:var(--muted)}
+.wfold[aria-expanded="true"]::before{content:"▾"}
+.wsub{display:flex;flex-direction:column;gap:8px;padding:12px;border-radius:var(--r);background:var(--card)}
+/* A pull request or a drafted release: title, ready parts, the button. */
+.wblock{display:flex;flex-direction:column;gap:8px;min-width:0}
+.wblock + .wblock{margin-top:16px}
+.wbt{font-weight:600;overflow-wrap:anywhere;text-wrap:balance}
+.wready{display:flex;flex-wrap:wrap;gap:2px 16px;font-size:13px;color:var(--ink2)}
+.wready .ok{color:var(--gink)}
+.wready .failed{color:var(--eink)}
+.wready .waits{color:var(--yink)}
+.wblock .acts,.wstep .acts,.wstep .cmd{margin:0}
+.wblock .finds{margin:0}
+/* The step of hand work in front of the user, and the others as plain lines. */
+.wstep{display:flex;flex-direction:column;gap:8px;min-width:0}
+.wstep .who{display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:13px;color:var(--ink2)}
+.wstep .big{font-weight:500;overflow-wrap:anywhere;text-wrap:pretty}
+.wstep .nt{font-size:13px;color:var(--ink2)}
+.wplain{margin:0;padding:0;list-style:none;columns:auto}
+.wplain li{margin:2px 0;font-size:13px;color:var(--ink2);overflow-wrap:anywhere}
+.wplain code.later{display:block;margin:2px 0 4px 18px;font-family:ui-monospace,Consolas,monospace;font-size:13px;color:var(--muted);overflow-wrap:anywhere}
+.wplain .ans{display:block;margin:2px 0 4px 18px;white-space:pre-wrap}
+/* The answer a step asks for: its words as the label, a box as many lines
+   high as the answer is expected to have (--rows), growing with what is
+   typed up to 20 lines, then scrolling; beside Done the reason it is still
+   off. The height follows the text at once, without motion. */
+.wask{display:flex;flex-direction:column;gap:4px;min-width:0}
+.wask textarea{field-sizing:content;min-height:0;min-height:calc(var(--rows,2) * 1lh + 18px);max-height:60vh;max-height:min(calc(20lh + 18px),60vh);overflow-y:auto}
+.wstep .acts .small{align-self:center}
+.wsum{white-space:pre-wrap;overflow-wrap:anywhere;color:var(--ink2)}
+.clamp2,.clamp3{display:-webkit-box;-webkit-box-orient:vertical;overflow:hidden}
+.clamp2{-webkit-line-clamp:2}
+.clamp3{-webkit-line-clamp:3}
+.winbox .reqs,.winbox .ideas{margin:0}
+.winbox .reqs li{margin:0 0 8px}
+#win-ask-form{display:flex;flex-direction:column;gap:8px}
+#win-ask-form .nfoot{margin:0}
+/* The pull request's own text, drawn from its Markdown and shown in full. */
+.pd{font-size:13px;color:var(--ink2);overflow-wrap:anywhere;margin-top:4px}
+.pd p{margin:6px 0}
+.pd h3,.pd h4,.pd h5,.pd h6{font-size:13px;font-weight:600;color:var(--ink);margin:12px 0 4px}
+.pd h3{font-size:14px}
+.pd ul,.pd ol{margin:4px 0;padding-left:22px;columns:auto}
+.pd li{margin:2px 0}
+.pd code{font-family:ui-monospace,Consolas,monospace;font-size:12px;padding:0 4px;border-radius:4px;background:rgba(127,127,127,.18)}
+.pd pre{margin:6px 0;padding:8px 10px;border-radius:8px;background:rgba(127,127,127,.14);overflow-x:auto}
+.pd pre code{padding:0;background:none;white-space:pre}
+.pd blockquote{margin:6px 0;padding-left:10px;border-left:2px solid var(--line);color:var(--muted)}
+.pd hr{border:0;border-top:1px solid var(--line);margin:10px 0}
+.pd a{color:var(--done)}
+.finds,.files{margin:4px 0 0;padding:0;list-style:none;columns:auto}
+.finds li{font-size:13px;margin:3px 0;padding-left:10px;border-left:2px solid var(--yink);overflow-wrap:anywhere}
+.files li{display:flex;justify-content:space-between;gap:12px;font-size:12px;margin:2px 0;color:var(--ink2);font-family:ui-monospace,Consolas,monospace}
+.files .p{overflow-wrap:anywhere}
+.files .c{flex:none;color:var(--muted)}
+.acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+/* A press answers at once: the button gives a little and comes back. Only
+   what changes is animated, and nothing moves for someone who asked for less
+   motion. */
+button{font:inherit;font-size:13px;padding:6px 12px;border-radius:8px;border:1px solid var(--strong);background:transparent;color:inherit;cursor:pointer;transition:background-color .12s ease-out,border-color .12s ease-out,transform .1s ease-out}
+button:hover:not(:disabled){background:rgba(127,127,127,.18)}
+button:active:not(:disabled){transform:scale(.97)}
+button.primary{background:var(--pri);border-color:var(--pri);color:var(--on-pri)}
+button.primary:hover:not(:disabled){background:var(--pri);filter:brightness(.92)}
+button:disabled{opacity:.55;cursor:default}
+@media (prefers-reduced-motion:reduce){
+  button,.rtile.opens,.wtab{transition:none}
+  button:active:not(:disabled){transform:none}
+}
+input[type=text]{font:inherit;font-size:13px;flex:1;min-width:140px;padding:6px 10px;border-radius:8px;border:1px solid var(--strong);background:var(--bg);color:var(--ink)}
+.steps{margin:10px 0 0;padding:0;list-style:none;columns:auto}
+.steps li{font-size:13px;color:var(--ink2);margin:1px 0}
+details{margin-top:4px}
+summary{font-size:12px;color:var(--muted);cursor:pointer}
+.bad{font-size:12px;color:var(--eink);margin-top:6px;overflow-wrap:anywhere}
+.rank{color:var(--muted);font-weight:400;margin-right:6px}
+.prio{display:inline-flex;margin-top:8px;border:1px solid var(--strong);border-radius:8px;overflow:hidden}
+.prio button{border:0;border-radius:0;font-size:12px;padding:3px 10px;color:var(--ink2)}
+.prio button+button{border-left:1px solid var(--strong)}
+.prio button.on{background:var(--abg);color:var(--aink)}
+.ready{margin:8px 0 0;padding:0;list-style:none;columns:auto}
+.ready li{font-size:12px;margin:1px 0;color:var(--ink2)}
+.ready li.ok{color:var(--gink)}
+.ready li.failed{color:var(--eink)}
+dialog{border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--ink);padding:20px;max-width:460px}
+dialog::backdrop{background:rgba(0,0,0,.45)}
+dialog p{margin:0 0 4px;font-size:14px;overflow-wrap:anywhere;white-space:pre-wrap}
+/* What the user hands in as text: a feature request, a message, a new project. */
+textarea{font:inherit;font-size:13px;display:block;width:100%;box-sizing:border-box;min-height:84px;padding:8px 10px;border-radius:8px;border:1px solid var(--strong);background:var(--bg);color:var(--ink);resize:vertical}
+.acts button.on{border-color:var(--done);background:var(--abg);color:var(--aink)}
+.reqs{margin:10px 0 0;padding:0;list-style:none;columns:auto}
+.reqs li{display:grid;grid-template-columns:auto minmax(0,1fr);gap:2px 8px;align-items:baseline;font-size:13px;margin:8px 0}
+.reqs .x{white-space:pre-wrap;overflow-wrap:anywhere}
+.reqs .s{grid-column:2;font-size:12px;color:var(--muted);overflow-wrap:anywhere}
+/* A state that asks for nothing (idle, built) is quiet by its own colours,
+   not by fading: faded text falls under the contrast it needs. */
+.pill.dim{background:transparent;color:var(--ink2);box-shadow:inset 0 0 0 1px var(--line)}
+/* Ideas a session offers. An offer, not a question: no box, and buttons that
+   stay quieter than an answer or a merge. */
+.ideas{margin:10px 0 0;padding:0;list-style:none;columns:auto}
+.ideas li{margin:0 0 16px}
+.ideas li:last-child{margin-bottom:0}
+.ideas .t{font-size:14px;font-weight:500;overflow-wrap:anywhere}
+.ideas .x{font-size:13px;color:var(--ink2);white-space:pre-wrap;overflow-wrap:anywhere;margin-top:2px;max-width:72ch}
+.ideas .acts{align-items:center;margin-top:8px}
+button.quiet{border-color:transparent;color:var(--ink2)}
+.wishes{margin:0 0 28px}
+.wish{border-top:1px solid var(--line);padding:12px 0}
+.wish .x{font-size:13px;color:var(--ink2);white-space:pre-wrap;overflow-wrap:anywhere;margin-top:4px}
+/* The user's own answers, newest first, with a search over all of them. */
+#answers{width:min(720px,calc(100vw - 32px));max-width:none;max-height:min(86vh,900px);box-sizing:border-box}
+#answers[open]{display:flex;flex-direction:column}
+#answers .anhead{display:flex;align-items:center;justify-content:space-between;gap:12px}
+#answers .t{font-size:15px;font-weight:500;margin:0}
+#answers input[type=text]{flex:none;width:100%;box-sizing:border-box;margin:12px 0 6px}
+#an-list{list-style:none;margin:6px 0 0;padding:0 8px 0 0;overflow:auto;flex:1;min-height:0;scrollbar-width:thin;scrollbar-color:var(--strong) transparent}
+#an-list li{padding:10px 0;border-top:1px solid var(--line)}
+#an-list .who{display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+#an-list .q{font-size:13px;color:var(--ink2);margin:6px 0 2px;overflow-wrap:anywhere}
+#an-list .a{font-size:14px;font-weight:500;overflow-wrap:anywhere}
+#newproject{width:min(460px,100%)}
+#newproject input[type=text]{display:block;width:100%;box-sizing:border-box;margin:10px 0 8px}
+#newproject .t{font-size:15px;font-weight:500}
+/* Hit areas. With a mouse nothing that can be clicked is under 24 px high.
+   Where the pointer is a finger, or the window is as narrow as a phone, a
+   button is at least 44 px, and the small ones get a larger area to hit
+   than they show. */
+.nav button,.prio button{min-height:24px}
+.chip,.namebtn{display:inline-flex;align-items:center;min-height:24px}
+summary{padding:3px 0}
+@media (pointer:coarse),(max-width:600px){
+  button,input[type=text],.winbox button,.winbox .prio button{min-height:44px}
+  .prio button{min-height:44px;padding:3px 14px}
+  .nav button{min-width:44px}
+  .namebtn{min-height:44px}
+  summary{padding:13px 0}
+  button.chip{min-height:32px;padding:1px 12px;position:relative}
+  button.chip::after{content:"";position:absolute;inset:-6px 0}
+}
+/* A phone. The figures stand two abreast and the head's buttons keep their
+   words on one line. A project is two short lines, its name and state and
+   what it is doing; the bar, the priority and the pull request are in its
+   window. The window is a page of its own, and its head with "Close" stays
+   in view. */
+@media (max-width:600px){
+  main{padding:16px 16px 32px}
+  .kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:0 16px}
+  .kpi{padding:8px 0}
+  .kpi .v{font-size:20px}
+  .hside{flex-wrap:wrap}
+  .hside button{white-space:nowrap}
+  .rtile{padding:12px 0}
+  .rt-top .meta,.rt-top .chips,.rt-side .prio,.rtile .bar,.rt-act,.rt-now .small{display:none}
+  /* The whole row is the thing to hit here, so its name need not be 44 px by itself. */
+  .rtile .namebtn{min-height:24px}
+  .rt-line{min-height:0;margin-top:2px}
+  .rt-now .status{font-size:14px;color:var(--ink2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .win{padding:0}
+  .winbox{width:100%;height:100%;height:100dvh;border:0;border-radius:0}
+  .whead{padding:12px 16px 8px}
+  .wside{margin-left:0;width:100%}
+  .wside #win-close{margin-left:auto}
+  .wtabs{padding:0 6px}
+  .wview{padding:16px 16px 32px}
+  .wrow,.wline.wh{grid-template-columns:minmax(0,1fr) auto 12px}
+  .wrow .k,.wline.wh .k{grid-column:1;grid-row:1}
+  .wrow .a,.wline.wh .a{grid-column:2;grid-row:1}
+  .wrow .c,.wline.wh .c{grid-column:3;grid-row:1}
+  .wrow .x,.wline.wh .x{grid-column:1/-1;grid-row:2}
+  .wline:not(.wh){grid-template-columns:16px minmax(0,1fr) 12px}
+  .wline:not(.wh) .a{grid-column:2;grid-row:2;text-align:left;white-space:normal}
+  .wline:not(.wh) .c{grid-column:3;grid-row:1}
+}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Dashboard</h1>
+    <div class="hside">
+      <p class="sub" id="fresh">Connecting…</p>
+      <button id="answers-open" type="button">Your answers</button>
+      <button id="project-add" type="button" hidden>Add a project</button>
+      <button id="hold-all" type="button" hidden>Hold all</button>
+      <button id="restart-ask" type="button" hidden>Request restart</button>
+    </div>
+  </header>
+  <div id="banners"></div>
+  <div id="hold-band" hidden></div>
+  <div id="restart-band" hidden></div>
+  <div class="layout">
+    <div id="tiles"></div>
+    <aside id="needs" aria-label="What waits for you">
+      <div class="nhead">
+        <span class="t" id="needs-title">Needs you</span>
+        <span class="nav"><span id="needs-count"></span></span>
+      </div>
+      <div id="needs-slot"><p class="none">Nothing waits for you.</p></div>
+    </aside>
+    <div id="body"><p class="empty">Loading the dashboard…</p></div>
+  </div>
+  <footer id="foot" hidden>
+    <span id="alerts-line"></span>
+    <button id="test-alert" type="button">Send a test alert</button>
+  </footer>
+</main>
+<div id="win" class="win" hidden>
+  <div class="winbox" role="dialog" aria-modal="true" aria-labelledby="win-name">
+    <div class="whead">
+      <div class="wl1">
+        <h2 class="wtitle" id="win-name"></h2>
+        <span class="wmeta" id="win-meta"></span>
+        <span class="wside">
+          <span id="win-badge" class="pill"></span>
+          <span id="win-prio-wrap"></span>
+          <button id="win-close" type="button">Close</button>
+        </span>
+      </div>
+      <div id="win-headmore" class="wgroup">
+        <p class="wstatus"><span id="win-status"></span> <span id="win-status-age" class="wq"></span></p>
+        <div id="win-bar" class="bar" role="img"></div>
+        <p id="win-caption" class="wq"></p>
+      </div>
+      <p id="win-link" class="wwarn" role="status" hidden></p>
+    </div>
+    <p id="win-old" class="wold" hidden>This window needs the newer dashboard: restart the Claude app once.</p>
+    <div id="win-tabs" class="wtabs" role="tablist" aria-label="Views of this project">
+      <button type="button" class="wtab" role="tab" id="tab-now" aria-controls="view-now" aria-selected="true"><span class="tl" data-label="Now">Now</span><span class="tc" id="tab-now-count" aria-hidden="true"></span></button>
+      <button type="button" class="wtab" role="tab" id="tab-plan" aria-controls="view-plan" aria-selected="false" tabindex="-1"><span class="tl" data-label="Plan">Plan</span></button>
+      <button type="button" class="wtab" role="tab" id="tab-history" aria-controls="view-history" aria-selected="false" tabindex="-1"><span class="tl" data-label="History">History</span></button>
+      <button type="button" class="wtab" role="tab" id="tab-requests" aria-controls="view-requests" aria-selected="false" tabindex="-1"><span class="tl" data-label="Requests">Requests</span><span class="tc" id="tab-requests-count" aria-hidden="true"></span></button>
+    </div>
+    <div id="win-views" class="wviews">
+      <section class="wview" id="view-now" role="tabpanel" aria-labelledby="tab-now" tabindex="0">
+        <div class="wgroup" id="now-waits-group">
+          <p class="wlabel">Waits for you</p>
+          <div class="wrows" id="now-waits"></div>
+        </div>
+        <div class="wgroup" id="now-empty"></div>
+        <div class="wgroup" id="now-pulls"></div>
+        <div class="wgroup" id="now-problems"></div>
+        <p class="wq" id="now-session"></p>
+      </section>
+      <section class="wview" id="view-plan" role="tabpanel" aria-labelledby="tab-plan" tabindex="0" hidden>
+        <div class="wgroup" id="plan-about"></div>
+        <div class="wgroup" id="plan-steps">
+          <p class="wlabel">The plan</p>
+          <div class="pd" id="plan-intro"></div>
+          <p class="wq" id="plan-facts"></p>
+          <ol class="wlines" id="plan-lines"></ol>
+        </div>
+        <div class="wgroup" id="plan-extras"></div>
+      </section>
+      <section class="wview" id="view-history" role="tabpanel" aria-labelledby="tab-history" tabindex="0" hidden>
+        <div class="wgroup" id="hist-week"></div>
+        <ul class="wlines" id="hist-lines"></ul>
+        <div class="acts" id="hist-older"><button id="win-older" type="button" hidden>Show older</button></div>
+      </section>
+      <section class="wview" id="view-requests" role="tabpanel" aria-labelledby="tab-requests" tabindex="0" hidden>
+        <div class="wgroup" id="req-ask">
+          <div class="acts">
+            <button id="win-ask-request" type="button" class="primary" aria-expanded="false" aria-controls="win-ask-form">New feature request</button>
+            <button id="win-ask-message" type="button" aria-expanded="false" aria-controls="win-ask-form">Message to this project</button>
+          </div>
+          <div id="win-ask-form" hidden>
+            <p class="small" id="win-ask-hint"></p>
+            <textarea id="win-ask-text" rows="4" maxlength="2000" aria-labelledby="win-ask-hint"></textarea>
+            <div class="nfoot">
+              <p class="small" id="win-ask-count"></p>
+              <span class="acts">
+                <button id="win-ask-cancel" type="button">Cancel</button>
+                <button id="win-ask-send" type="button" class="primary">Send</button>
+              </span>
+            </div>
+          </div>
+          <p class="wq" id="win-ask-state" role="status"></p>
+          <div id="win-ask-problems"></div>
+        </div>
+        <div class="wgroup" id="req-list"></div>
+        <div class="wgroup" id="win-sec-ideas" hidden>
+          <p class="wlabel" id="win-ideas-head"></p>
+          <p class="wq">Take one and it is saved as a feature request; its plan comes back to you as a question.</p>
+          <ul id="win-ideas" class="ideas"></ul>
+        </div>
+      </section>
+    </div>
+  </div>
+</div>
+<dialog id="newproject" aria-labelledby="np-title">
+  <p class="t" id="np-title">Ask for a new project</p>
+  <p class="small">Nothing is created by this. The orchestrator asks what it still needs to know and shows you everything it would create before it creates anything.</p>
+  <input type="text" id="np-name" maxlength="40" autocomplete="off" spellcheck="false" placeholder="Name: small letters, digits and dashes" aria-label="Name of the project">
+  <textarea id="np-text" rows="5" maxlength="2000" placeholder="What should it do?" aria-label="What the project should do"></textarea>
+  <p class="small" id="np-state"></p>
+  <div class="acts">
+    <button id="np-no" type="button">Cancel</button>
+    <button id="np-yes" type="button" class="primary">Ask for it</button>
+  </div>
+</dialog>
+<dialog id="answers" aria-labelledby="an-title">
+  <div class="anhead">
+    <div class="t" id="an-title">Your answers</div>
+    <button id="an-close" type="button">Close</button>
+  </div>
+  <input type="text" id="an-search" maxlength="200" autocomplete="off" spellcheck="false" placeholder="Search questions, answers and projects" aria-label="Search your answers">
+  <div class="small" id="an-state" role="status"></div>
+  <ol id="an-list"></ol>
+</dialog>
+<dialog id="confirm">
+  <p id="confirm-text"></p>
+  <div class="acts">
+    <button id="confirm-no" type="button">Cancel</button>
+    <button id="confirm-yes" type="button" class="primary">Merge</button>
+  </div>
+</dialog>
+<script>
+// Draws whatever the dashboard mod last handed the helper. Everything is
+// written with textContent, so no text from GitHub or a plan file is ever
+// read as HTML.
+const POLL_MS = 3000
+// The mod sends a board at least every 15 seconds. After a minute of silence
+// the numbers are old, and the page must say so rather than look live.
+const SILENT_AFTER_MS = 60000
+
+let last = null        // the last answer of /board
+let skew = 0           // the helper's clock minus this page's clock
+let isReachable = true
+// What the user did here that the next board has not shown yet. Kept so a
+// redraw does not wipe a half-typed answer or let a button be pressed twice.
+const panels = new Map()    // decision id -> its question panel, built once and kept
+let showing = null          // id of the question the column shows
+const sent = new Set()      // decision ids answered from this page
+const merging = new Set()   // "repo#pr" merges asked from this page
+// "repo@tag" of each drafted release asked to be published from this page,
+// with the time of the click by the helper's clock.
+const publishing = new Map()
+const PUBLISH_SHOWN_MS = 120000
+const asked = new Map()     // repo -> priority clicked here, until a board shows it
+let problem = ''            // a click the helper would not take
+// How long the dashboard takes no further test alert click, as the newest
+// board says (`alerts.testWaitMs`, counted from when it was sent). The page
+// never guesses from its own clicks: one the dashboard did not take must
+// not read as asked for.
+const testWaitLeft = () => {
+  const wait = last && last.view && last.view.alerts && last.view.alerts.testWaitMs
+  if (!wait || !last.sentAt) return 0
+  return Math.max(0, wait - (Date.now() + skew - last.sentAt))
+}
+
+// Hands a click to the helper, which passes it to the dashboard mod. The
+// mod checks it again; the page decides nothing.
+const act = async action => {
+  try {
+    const answer = await fetch('/action', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-dashboard-action': last.actionToken },
+      body: JSON.stringify(action),
+    })
+    problem = answer.ok ? '' : 'That click was not accepted. Reload the page and try again.'
+    return answer.ok
+  } catch {
+    problem = 'That click did not reach the dashboard helper. Nothing was changed.'
+    return false
+  }
+}
+
+const el = (tag, className, text) => {
+  const node = document.createElement(tag)
+  if (className) node.className = className
+  if (text !== undefined) node.textContent = text
+  return node
+}
+
+const ago = ms => {
+  const seconds = Math.max(0, Math.round(ms / 1000))
+  if (seconds < 5) return 'just now'
+  if (seconds < 90) return seconds + ' s ago'
+  const minutes = Math.round(seconds / 60)
+  return minutes < 90 ? minutes + ' min ago' : Math.round(minutes / 60) + ' h ago'
+}
+
+const tile = one => {
+  const node = el('div', 'kpi' + (one.tone === 'warn' || one.tone === 'bad' ? ' ' + one.tone : ''))
+  node.append(el('div', 'l', one.label), el('div', 'v', one.value), el('div', 's', one.sub))
+  return node
+}
+
+// Markdown drawn as elements, never as HTML: every piece of text is set as
+// text, so nothing in a pull request can become markup or a script.
+const inline = (text, into) => {
+  const pattern = /(`[^`]+`)|(\*\*[^*]+\*\*)|(\*[^*\s][^*]*\*)|(\[[^\]]+\]\(https?:\/\/[^\s)]+\))/g
+  let last = 0
+  for (const match of text.matchAll(pattern)) {
+    const piece = match[0]
+    if (match.index > last) into.append(document.createTextNode(text.slice(last, match.index)))
+    if (match[1]) into.append(el('code', '', piece.slice(1, -1)))
+    else if (match[2]) into.append(el('strong', '', piece.slice(2, -2)))
+    else if (match[3]) into.append(el('em', '', piece.slice(1, -1)))
+    else {
+      const cut = piece.indexOf('](')
+      const link = el('a', '', piece.slice(1, cut))
+      link.href = piece.slice(cut + 2, -1)
+      link.target = '_blank'
+      link.rel = 'noopener noreferrer'
+      into.append(link)
+    }
+    last = match.index + piece.length
+  }
+  if (last < text.length) into.append(document.createTextNode(text.slice(last)))
+  return into
+}
+// With keepsLines, a line break inside a paragraph stays one: a question's
+// text is written line by line, and was shown that way before it was drawn
+// as Markdown.
+const markdown = (text, keepsLines = false) => {
+  const out = document.createDocumentFragment()
+  let para = []
+  let list = null
+  let code = null
+  const flush = () => {
+    if (para.length > 0) out.append(inline(para.join(keepsLines ? '\n' : ' '), el('p')))
+    para = []
+  }
+  const endCode = () => {
+    const pre = el('pre')
+    pre.append(el('code', '', code.join('\n')))
+    out.append(pre)
+    code = null
+  }
+  for (const raw of text.split('\n')) {
+    if (code) {
+      if (/^\s*```/.test(raw)) endCode()
+      else code.push(raw)
+      continue
+    }
+    const head = /^(#{1,6})\s+(.*)$/.exec(raw)
+    const item = /^\s*(?:[-*+]|\d+[.)])\s+(.*)$/.exec(raw)
+    const quote = /^>\s?(.*)$/.exec(raw)
+    if (/^\s*```/.test(raw)) {
+      flush()
+      list = null
+      code = []
+    } else if (raw.trim() === '') {
+      flush()
+      list = null
+    } else if (/^\s*(-{3,}|\*{3,}|_{3,})\s*$/.test(raw)) {
+      flush()
+      list = null
+      out.append(el('hr'))
+    } else if (head) {
+      flush()
+      list = null
+      out.append(inline(head[2], el('h' + Math.min(6, head[1].length + 2))))
+    } else if (item) {
+      flush()
+      const tag = /^\s*\d/.test(raw) ? 'ol' : 'ul'
+      if (!list || list.tagName.toLowerCase() !== tag) {
+        list = el(tag)
+        out.append(list)
+      }
+      const task = /^\[( |x|X)\]\s+(.*)$/.exec(item[1])
+      list.append(inline(task ? (task[1] === ' ' ? '☐ ' : '☑ ') + task[2] : item[1], el('li')))
+    } else if (list && list.lastChild && /^\s{2,}\S/.test(raw)) {
+      // An indented line goes on with the item above it.
+      inline(' ' + raw.trim(), list.lastChild)
+    } else if (quote) {
+      flush()
+      list = null
+      out.append(inline(quote[1], el('blockquote')))
+    } else {
+      list = null
+      para.push(raw.trim())
+    }
+  }
+  if (code) endCode()
+  flush()
+  return out
+}
+
+// What the ready lines say is lacking, for a board whose dashboard does not
+// send `lacks`: the page file is live before the app loads new hooks.
+const lacksFromLines = ready => {
+  if (!ready || ready.length === 0) return null
+  const nameOf = line => line.text.split(':')[0].toLowerCase()
+  return {
+    waits: null,
+    failed: ready.filter(line => line.state === 'failed').map(nameOf),
+    missing: ready.filter(line => line.state === 'missing').map(nameOf),
+  }
+}
+
+// What a pull request still lacks, in a few words: what it waits for
+// first, then what failed, then what is missing. The dashboard names them
+// (`lacks`, null when nothing lacks or there is no pull request).
+const lacking = (given, ready) => {
+  const lacks = given === undefined ? lacksFromLines(ready) : given
+  if (!lacks) return null
+  const parts = []
+  if (lacks.waits) parts.push(lacks.waits)
+  if (lacks.failed.length > 0) parts.push('✗ ' + lacks.failed.join(', '))
+  if (lacks.missing.length > 0) parts.push('– ' + lacks.missing.join(', ') + ' missing')
+  if (parts.length === 0) return null
+  return { text: parts.join(' · '), isFailed: lacks.failed.length > 0 }
+}
+
+const card = one => {
+  // One row per project, two lines of text: who it is, how far and its
+  // state; then what it does now beside the one thing to press. The step
+  // bar runs between them. Everything else about it is in its window.
+  const node = el('div', 'rtile opens')
+  let opening = null
+  // A click anywhere on the row opens the project's window, except on
+  // something that has a click of its own, or while text is being marked.
+  // It waits a moment, so that a double-click can mark a word instead.
+  node.onclick = event => {
+    if (event.target.closest('button, a, input, select, summary, details')) return
+    clearTimeout(opening)
+    if (event.detail > 1 || String(window.getSelection())) return
+    opening = setTimeout(() => { if (!String(window.getSelection())) openWin(one.repo) }, 220)
+  }
+  // The name opens the window at once, also by keyboard.
+  const name = el('button', 'namebtn')
+  name.type = 'button'
+  if (one.rank) name.append(el('span', 'rank', one.rank))
+  name.append(document.createTextNode(one.repo))
+  name.onclick = () => openWin(one.repo)
+  const bar = el('div', 'bar')
+  bar.setAttribute('role', 'img')
+  bar.setAttribute('aria-label', one.repo + ': ' + one.progress)
+  for (const segment of one.segments) bar.append(segmentBlock(segment))
+  // What waits in the window: questions, hand work, and what is new.
+  const chips = el('div', 'chips')
+  const chip = (text, onclick) => {
+    const made = el('button', 'chip warn', text)
+    made.type = 'button'
+    made.onclick = onclick
+    chips.append(made)
+  }
+  const asked = questionsOf(one.repo)
+  if (asked.length > 0) chip(asked.length === 1 ? '1 question' : asked.length + ' questions', () => openWin(one.repo, asked[0].id))
+  if (stepsFor(one.repo).length > 0) chip('steps for you', () => openWin(one.repo))
+  if (one.unread > 0) chips.append(el('span', 'chip', one.unread + ' new'))
+  // Ideas are offers, so their chip is plain; it opens the window at them.
+  if (one.ideas) {
+    const made = el('button', 'chip idea', one.ideas)
+    made.type = 'button'
+    made.onclick = () => {
+      openWin(one.repo, null, 'requests')
+      document.getElementById('win-sec-ideas').scrollIntoView({ block: 'start' })
+    }
+    chips.append(made)
+  }
+  // What the row no longer spells out but its window holds: further open
+  // pull requests, and a drafted release that cannot be published yet.
+  const plainChip = text => {
+    const made = el('button', 'chip', text)
+    made.type = 'button'
+    made.onclick = () => openWin(one.repo)
+    chips.append(made)
+  }
+  const more = /^([0-9]+) more open/.exec(one.otherPulls || '')
+  if (more) plainChip(more[1] === '1' ? '1 more pull request' : more[1] + ' more pull requests')
+  if (one.draft && !one.draft.canPublish && one.draft.note) plainChip('release drafted')
+  // First line: the name, how far it is and what is left, the chips; its
+  // state and priority on the right.
+  const top = el('div', 'rt-top')
+  const side = el('div', 'rt-side')
+  side.append(el('span', 'pill ' + one.badge.tone, one.badge.label))
+  if (one.priority) side.append(priority(one))
+  // "1 of 3 merged" says it; the percentage beside it would say it twice.
+  const far = [String(one.progress || '').replace(/, [0-9]+%$/, ''), one.left, one.waits].filter(Boolean).join(' · ')
+  const meta = el('span', 'meta far', far)
+  meta.title = far
+  top.append(name, meta)
+  if (chips.childNodes.length > 0) top.append(chips)
+  top.append(side)
+  // Second line: what it works on now, cut to one line (the whole of it is
+  // in the window and in the tip), and since when.
+  const now = el('div', 'rt-now')
+  const status = el('span', 'status', one.status)
+  status.title = one.status
+  now.append(status)
+  if (one.statusAge) now.append(el('span', 'small', one.statusAge))
+  // Beside it the one thing to press, with what its pull request still
+  // lacks. The four ready lines, further pull requests and a draft's note
+  // are in the window.
+  const act = el('div', 'rt-act')
+  const lacks = lacking(one.lacks, one.ready)
+  if (lacks) act.append(el('span', 'small' + (lacks.isFailed ? ' lacks-bad' : ''), lacks.text))
+  for (const bit of [...mergeBits(one), ...publishBits(one)]) {
+    if (bit.classList.contains('acts')) act.append(...bit.children)
+  }
+  const line = el('div', 'rt-line')
+  line.append(now)
+  if (act.childNodes.length > 0) line.append(act)
+  node.append(top, bar, line)
+  // A click that failed must not hide in the window.
+  if (one.mergeNote) node.append(el('div', 'bad', one.mergeNote))
+  if (one.publishNote) node.append(el('div', 'bad', one.publishNote))
+  return node
+}
+
+// The ready check and the Merge button of a pull request, for a project's
+// row on the board.
+const mergeBits = one => {
+  const bits = []
+  if (one.ready && one.ready.length > 0) {
+    // The four things a pull request needs before the button reads "Merge".
+    const ready = el('ul', 'ready')
+    const marks = { ok: '✓ ', failed: '✗ ', missing: '– ' }
+    for (const line of one.ready) ready.append(el('li', line.state, (marks[line.state] || '') + line.text))
+    bits.push(ready)
+  }
+  if (one.merge) {
+    const key = one.merge.repo + '#' + one.merge.pr
+    const acts = el('div', 'acts')
+    const button = el('button', one.merge.label === 'Merge' ? 'primary' : '',
+      merging.has(key) ? 'Merging…' : one.merge.label + ' #' + one.merge.pr)
+    button.type = 'button'
+    button.disabled = merging.has(key)
+    button.onclick = () => askMerge(one.merge, key)
+    acts.append(button)
+    bits.push(acts)
+  }
+  if (one.mergeNote) bits.push(el('div', 'bad', one.mergeNote))
+  return bits
+}
+
+// A project's drafted release, for its row on the board: the Publish
+// button when the checks of its tag passed, the reason when they did not,
+// and why the last click did nothing. Beside a pull request that is ready
+// to merge it steps back, so one action leads.
+const publishBits = one => {
+  const bits = []
+  const draft = one.draft
+  if (draft && draft.canPublish) {
+    const key = draft.repo + '@' + draft.tag
+    const acts = el('div', 'acts')
+    const leads = !(one.merge && one.merge.label === 'Merge')
+    const button = el('button', leads ? 'primary' : '', publishing.has(key) ? 'Publishing…' : draft.label)
+    button.type = 'button'
+    button.disabled = publishing.has(key)
+    button.onclick = () => askPublish(draft, key)
+    acts.append(button)
+    bits.push(acts)
+  } else if (draft && draft.note) {
+    bits.push(el('div', 'small', draft.note))
+  }
+  if (one.publishNote) bits.push(el('div', 'bad', one.publishNote))
+  return bits
+}
+
+const questionsOf = repo => {
+  const open = last && last.view && last.view.decisions ? last.view.decisions : []
+  return open.filter(one => one.project === repo)
+}
+
+// A question can belong to no project: the dashboard marks it with a star.
+const NO_PROJECT = '*'
+const projectLabel = project => (project === NO_PROJECT ? 'Dashboard' : project)
+
+// The lines of the board's warnings that start with one of these words.
+const warningsWith = starts => {
+  const view = last && last.view
+  return ((view && view.sections) || []).filter(part => part.title === 'Warnings')
+    .flatMap(part => part.items)
+    .filter(text => starts.some(start => text.startsWith(start)))
+}
+
+const stepsFor = repo => {
+  const all = last && last.view && last.view.steps ? last.view.steps : []
+  return all.filter(one => one.project === repo)
+}
+
+// Puts a text on the clipboard: the browser's own way first, and where that
+// is not allowed (a browser inside another app, a page that is not in
+// front), the older way through a hidden box. False when neither worked.
+const copyText = async text => {
+  // First through the dashboard's helper on this PC, which works in every
+  // browser, also one that lets a page copy nothing.
+  try {
+    const answer = await fetch('/copy', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-dashboard-action': last.actionToken },
+      body: JSON.stringify({ text }),
+      // Never wait long for it: the browser's own ways come next.
+      signal: AbortSignal.timeout(4000),
+    })
+    if (answer.ok) return true
+  } catch {
+    // The helper is an older one or cannot be reached: the browser's ways follow.
+  }
+  try {
+    await navigator.clipboard.writeText(text)
+    return true
+  } catch {
+    // Fall through to the older way.
+  }
+  const box = document.createElement('textarea')
+  box.value = text
+  box.readOnly = true
+  box.style.position = 'fixed'
+  box.style.top = '0'
+  box.style.opacity = '0'
+  // Inside the open window or dialog, or its focus trap would keep the box
+  // from being selected.
+  const home = document.querySelector('dialog[open]') || document.body
+  home.append(box)
+  box.select()
+  let isCopied = false
+  try {
+    isCopied = document.execCommand('copy')
+  } catch {
+    isCopied = false
+  }
+  box.remove()
+  return isCopied
+}
+
+// One box for a yes or no: a merge, a command that cannot be undone, the
+// restart request.
+const confirmBox = (text, yes, onYes) => {
+  const box = document.getElementById('confirm')
+  const ok = document.getElementById('confirm-yes')
+  document.getElementById('confirm-text').textContent = text
+  ok.textContent = yes
+  document.getElementById('confirm-no').onclick = () => box.close()
+  ok.onclick = () => { box.close(); onYes() }
+  box.showModal()
+}
+
+// Run clicks this page has sent and the board does not show as running yet,
+// so the button cannot be pressed twice in between.
+const runAsked = new Map()
+const RUN_SHOWN_MS = 8000
+// Steps the user has just marked done or skipped, as "checklist:step", until
+// the board shows another step in front.
+const stepAsked = new Set()
+// What the user is writing under "Did not work", as "checklist:step" ->
+// { isOpen, text, typedAt }, kept across redraws of the step.
+const failNotes = new Map()
+// What the user is typing for a step that asks for an answer, as
+// "checklist:step" -> { text, typedAt }, kept the same way.
+const stepAnswers = new Map()
+const MAX_STEP_ANSWER = 4000
+// The most lines the answer box starts with, and whether the browser sizes
+// it to its text by itself; otherwise `fitBox` does.
+const MAX_ANSWER_ROWS = 20
+const SIZES_ITSELF = window.CSS && CSS.supports('field-sizing', 'content')
+const fitBox = box => {
+  box.style.height = ''
+  if (box.scrollHeight > box.clientHeight) box.style.height = (box.scrollHeight + box.offsetHeight - box.clientHeight) + 'px'
+}
+
+// The step of a checklist in front of the user, with everything it has: its
+// command and buttons, what the last run left, and "Did not work". A command
+// is shown exactly as it will be typed; a Run click sends only its
+// fingerprint, never the command.
+const stepNow = (list, step) => {
+  const item = el('div', 'wstep')
+  const key = list.id + ':' + step.number
+  const isBusy = step.isRunning || (runAsked.has(key) && Date.now() - runAsked.get(key) < RUN_SHOWN_MS)
+  const who = el('div', 'who')
+  who.append(el('span', 'pill warn', step.label), el('span', '', 'Step ' + step.number + ' of ' + list.steps.length))
+  item.append(who, el('p', 'big', step.text))
+  if (step.note) item.append(el('p', 'nt', step.note))
+  if (step.command) {
+    const line = el('div', 'cmd')
+    const run = el('button', step.result ? '' : 'primary', isBusy ? 'Asked…' : (step.result ? 'Run again' : 'Run'))
+    run.type = 'button'
+    run.dataset.fkey = 'run:' + key
+    run.disabled = isBusy
+    const send = confirmed => {
+      runAsked.set(key, Date.now())
+      draw()
+      act({ type: 'run', checklist: list.id, step: step.number, fingerprint: step.fingerprint, confirmed })
+        .then(isTaken => {
+          if (!isTaken) runAsked.delete(key)
+          draw()
+          drawStatus()
+        })
+    }
+    run.onclick = () => (step.cannotUndo
+      ? confirmBox('This cannot be undone. Run this command?\n\n' + step.command, 'Run it', () => send(true))
+      : send(false))
+    // A command for another machine is copied and run there: no Run button.
+    const copy = el('button', step.where ? 'primary' : '', 'Copy')
+    copy.type = 'button'
+    copy.dataset.fkey = 'copy:' + key
+    const shown = el('code', '', step.command)
+    copy.onclick = async () => {
+      if (await copyText(step.command)) {
+        copy.textContent = 'Copied'
+        return
+      }
+      // Neither way is allowed here: mark the command, so Ctrl+C takes it.
+      const range = document.createRange()
+      range.selectNodeContents(shown)
+      const marked = window.getSelection()
+      marked.removeAllRanges()
+      marked.addRange(range)
+      copy.textContent = 'Marked: press Ctrl+C'
+    }
+    line.append(shown, ...(step.where ? [] : [run]), copy)
+    item.append(line)
+    if (step.where) item.append(el('p', 'small', 'Run it ' + step.where + ', not on this PC. Then press Done.'))
+    if (step.cannotUndo) item.append(el('div', 'bad', 'This command cannot be undone.'))
+    if (isBusy) item.append(el('p', 'small', 'The orchestrator types it into the Terminal panel. Watch it there.'))
+  }
+  if (step.result) {
+    const out = el('div', 'out')
+    out.append(el('span', 'oh', step.result.title + ' · ' + step.result.age),
+      document.createTextNode(step.result.tail.join('\n') || '(nothing was printed)'))
+    item.append(out)
+  }
+  // A step that asks for an answer: a box for it, and Done stays off until
+  // something is typed. A board from older hooks has no `asks`. Once the
+  // orchestrator kept what its run printed, that is the answer: no box,
+  // unless it said it could not read the result (`keepAsks`).
+  const asks = typeof step.asks === 'string' && step.asks !== '' && (!step.result || step.keepAsks === true) ? step.asks : null
+  const typed = stepAnswers.get(key) || { text: '', typedAt: 0 }
+  const isBlank = () => asks !== null && typed.text.trim() === ''
+  let answerBox = null
+  const hint = el('span', 'small', 'Type the answer first')
+  hint.id = 'sh' + (++winIds)
+  if (asks) {
+    stepAnswers.set(key, typed)
+    const field = el('div', 'wask')
+    const label = el('label', 'wlabel', asks.charAt(0).toUpperCase() + asks.slice(1))
+    answerBox = el('textarea')
+    answerBox.id = 'sa' + (++winIds)
+    label.htmlFor = answerBox.id
+    // As many lines as the answer is expected to have (2 from older hooks),
+    // or as many as are typed already.
+    const rows = Math.min(MAX_ANSWER_ROWS, Math.max(step.asksLines || 2, typed.text.split('\n').length))
+    answerBox.rows = rows
+    answerBox.style.setProperty('--rows', String(rows))
+    answerBox.maxLength = MAX_STEP_ANSWER
+    answerBox.value = typed.text
+    answerBox.dataset.fkey = 'answer:' + key
+    field.append(label, answerBox)
+    item.append(field)
+  }
+  const acts = el('div', 'acts')
+  let done = null
+  for (const [label, action] of [['Done', 'done'], ['Skip', 'skip']]) {
+    // Done leads once there is nothing left to run.
+    const button = el('button', action === 'done' && (!step.command || step.result) && !step.where ? 'primary' : '', label)
+    button.type = 'button'
+    button.dataset.fkey = action + ':' + key
+    // After a click both are off until the board has moved on, so a second
+    // click cannot land on the next step.
+    button.disabled = stepAsked.has(key) || (action === 'done' && isBlank())
+    button.onclick = () => {
+      if (action === 'done' && isBlank()) return
+      stepAsked.add(key)
+      draw()
+      const answer = action === 'done' && asks ? { answer: typed.text } : {}
+      act({ type: 'step', checklist: list.id, step: step.number, action, ...answer }).then(isTaken => {
+        // Taken: the answer is on its way. Not taken: it stays for another try.
+        if (isTaken && action === 'done') stepAnswers.delete(key)
+        if (!isTaken) stepAsked.delete(key)
+        draw()
+        drawStatus()
+        poll()
+      })
+    }
+    acts.append(button)
+    if (action === 'done' && asks) {
+      done = button
+      button.setAttribute('aria-describedby', hint.id)
+      hint.hidden = !isBlank()
+      acts.append(hint)
+    }
+  }
+  if (answerBox) {
+    // Done follows the box as the user types; nothing is drawn anew for it.
+    answerBox.oninput = () => {
+      typed.text = answerBox.value
+      typed.typedAt = Date.now()
+      if (!SIZES_ITSELF) fitBox(answerBox)
+      done.disabled = stepAsked.has(key) || isBlank()
+      hint.hidden = !isBlank()
+    }
+    // A box drawn anew around long lines grows to them once it is on the page.
+    if (!SIZES_ITSELF && typed.text !== '') setTimeout(() => { if (answerBox.isConnected) fitBox(answerBox) }, 0)
+    const failed = failNotes.get(key)
+    if (Date.now() - typed.typedAt < 15000 && !(failed && failed.isOpen && failed.typedAt > typed.typedAt)) {
+      // Back to where the user was typing, once the new box is on the page.
+      setTimeout(() => {
+        if (answerBox.isConnected && document.activeElement !== answerBox) {
+          answerBox.focus()
+          answerBox.setSelectionRange(answerBox.value.length, answerBox.value.length)
+        }
+      }, 0)
+    }
+  }
+  // "Did not work": opens a line to say what happened, then tells the
+  // orchestrator. The step stays in front. Only when the dashboard behind
+  // this page takes it.
+  if (list.canFail) {
+    // The step is built anew whenever the list changes, so what is typed
+    // here is kept outside it and put back: the text, whether the line is
+    // open, and the cursor while the user is typing.
+    const kept = failNotes.get(key) || { isOpen: false, text: '', typedAt: 0 }
+    failNotes.set(key, kept)
+    const failed = el('button', '', 'Did not work')
+    failed.type = 'button'
+    failed.dataset.fkey = 'fail:' + key
+    failed.disabled = stepAsked.has(key)
+    failed.setAttribute('aria-expanded', String(kept.isOpen))
+    const tell = el('div', 'own')
+    tell.hidden = !kept.isOpen
+    const what = el('input')
+    what.type = 'text'
+    what.maxLength = 500
+    what.value = kept.text
+    what.placeholder = 'What happened? Paste the error if there is one.'
+    what.setAttribute('aria-label', 'What happened')
+    what.dataset.fkey = 'what:' + key
+    what.oninput = () => {
+      kept.text = what.value
+      kept.typedAt = Date.now()
+    }
+    const sendIt = el('button', 'primary', 'Send')
+    sendIt.type = 'button'
+    sendIt.dataset.fkey = 'tell:' + key
+    const report = () => {
+      stepAsked.add(key)
+      draw()
+      act({ type: 'step', checklist: list.id, step: step.number, action: 'failed', note: kept.text }).then(isTaken => {
+        // Taken: the line is done with. Not taken: the text stays for
+        // another try. The step stays in front either way.
+        if (isTaken) failNotes.delete(key)
+        stepAsked.delete(key)
+        draw()
+        drawStatus()
+        poll()
+      })
+    }
+    sendIt.onclick = report
+    what.onkeydown = event => { if (event.key === 'Enter') report() }
+    failed.onclick = () => {
+      kept.isOpen = !kept.isOpen
+      tell.hidden = !kept.isOpen
+      failed.setAttribute('aria-expanded', String(kept.isOpen))
+      if (kept.isOpen) what.focus()
+    }
+    tell.append(what, sendIt)
+    acts.append(failed)
+    item.append(acts, tell)
+    // Unless the answer box above was typed into later: that one gets it.
+    if (kept.isOpen && Date.now() - kept.typedAt < 15000 && kept.typedAt >= typed.typedAt) {
+      // Back to where the user was typing, once the new box is on the page.
+      setTimeout(() => {
+        if (what.isConnected && document.activeElement !== what) {
+          what.focus()
+          what.setSelectionRange(what.value.length, what.value.length)
+        }
+      }, 0)
+    }
+  } else {
+    item.append(acts)
+  }
+  if (step.userNote) item.append(el('div', 'bad', 'You said it did not work: ' + step.userNote))
+  return item
+}
+
+// One checklist opened in "Now": only its current step, with the steps
+// before and after it behind a quiet click each. `row` is the list's line
+// from the window's views, which counts them.
+const handNow = (list, row) => {
+  const marks = { done: '✓ ', skipped: '– ', failed: '✗ ' }
+  const plain = number => {
+    const step = list.steps.find(one => one.number === number)
+    if (!step) return null
+    const line = el('li', step.state,
+      (marks[step.state] || '') + step.number + '. ' + step.text + (step.state === 'skipped' ? ' (skipped)' : ''))
+    // A step still to come shows its command already, so the whole road can
+    // be read before the first step is taken.
+    if (step.command && step.state === 'waiting') {
+      line.append(el('code', 'later', (step.where ? '[' + step.where + '] ' : '') + step.command))
+    }
+    // What the user typed when they marked it done; boards from older hooks have none.
+    if (step.answer && step.state === 'done') line.append(el('span', 'ans', 'Your answer: ' + step.answer))
+    return line
+  }
+  const fold = (words, numbers, part) => {
+    if (!words) return []
+    const key = row.key + ':' + part
+    const bits = [disclose(key, words)]
+    if (winOpen.has(key)) {
+      const lines = el('ol', 'wplain')
+      lines.append(...numbers.map(plain).filter(Boolean))
+      bits.push(lines)
+    }
+    return bits
+  }
+  const current = list.steps.find(step => step.isActive)
+  return [
+    ...fold(row.doneWords, row.done, 'done'),
+    ...(current ? [stepNow(list, current)] : []),
+    ...fold(row.laterWords, row.later, 'later'),
+  ]
+}
+
+// The user's switch over every session: a button in the head while they may
+// run, a band with the way back while they are held. The band is built once
+// and only its texts change, so its button keeps the focus between boards.
+// The line is a status that is read out when it appears; the age beside it
+// ticks on without being read out each minute.
+const drawHold = () => {
+  const held = last && last.view && last.view.holdAll
+  const band = document.getElementById('hold-band')
+  // The button shows only when the dashboard knows the switch.
+  document.getElementById('hold-all').hidden = !held || held.isOn
+  band.hidden = !held || !held.isOn
+  if (band.hidden) return
+  if (!band.firstChild) {
+    const line = el('div', 'rt')
+    line.setAttribute('role', 'status')
+    const acts = el('div', 'acts')
+    const run = el('button', '', 'Let sessions run')
+    run.type = 'button'
+    run.onclick = () => act({ type: 'holdAll', on: false }).then(() => drawStatus())
+    acts.append(run)
+    band.append(line, el('div', 'small'), acts)
+  }
+  const [line, since] = band.children
+  if (line.textContent !== (held.text || '')) line.textContent = held.text || ''
+  if (since.textContent !== (held.age || '')) since.textContent = held.age || ''
+}
+
+// The restart band: who was asked to save, who has, and whether it is safe.
+const drawRestart = () => {
+  const view = last && last.view
+  const band = document.getElementById('restart-band')
+  const held = view && view.restart
+  // The button shows only when the dashboard knows about restart requests.
+  document.getElementById('restart-ask').hidden = !view || view.restart === undefined || Boolean(held)
+  band.hidden = !held
+  if (!held) return
+  band.className = held.isSafe ? 'safe' : ''
+  const lines = el('ul')
+  lines.append(...held.lines.map(line => el('li', '', line.project + ': ' + line.text)))
+  const bits = [el('div', 'rt', held.title), lines]
+  if (!held.isOver) {
+    const acts = el('div', 'acts')
+    const cancel = el('button', '', 'Cancel the request')
+    cancel.type = 'button'
+    cancel.onclick = () => act({ type: 'restart', want: 'cancel' }).then(() => drawStatus())
+    acts.append(cancel)
+    bits.push(acts)
+  }
+  band.replaceChildren(...bits)
+}
+
+// The project window. `openRepo` is the project it shows, or null when it is
+// closed. What was new stays marked while the window is open; closing it
+// tells the dashboard that the user has seen it.
+let openRepo = null
+const TABS = ['now', 'plan', 'history', 'requests']
+let winTab = 'now'
+// What is open in the window, by a key that stays the same from board to
+// board (a question's id, a step's name, a pull request's number), so a new
+// board leaves every row and fold as the user left it.
+const winOpen = new Set()
+// Where the keyboard was when the window opened.
+let winOpener = null
+let winIds = 0
+const winEl = id => document.getElementById(id)
+const setText = (node, text) => {
+  if (node.textContent !== text) node.textContent = text
+}
+const sep = () => el('span', 'sr', ', ')
+
+// Builds a part of the window anew only when what it shows has changed, and
+// puts the keyboard back on the same control afterwards (`data-fkey`).
+const fill = (node, sig, build) => {
+  if (node.dataset.sig === sig) return false
+  node.dataset.sig = sig
+  const focused = document.activeElement
+  const fkey = focused && node.contains(focused) && focused.dataset ? focused.dataset.fkey : null
+  node.replaceChildren(...build())
+  if (fkey) {
+    const again = [...node.querySelectorAll('[data-fkey]')].find(one => one.dataset.fkey === fkey)
+    if (again) again.focus({ preventScroll: true })
+  }
+  return true
+}
+
+// Ages and figures move with the clock. They are written into their own
+// places (`data-fig`), so a ticking figure builds nothing anew and loses no
+// marked text, open fold or keyboard place.
+const writeFigures = (node, figures) => {
+  for (const place of node.querySelectorAll('[data-fig]')) {
+    const text = figures[place.dataset.fig]
+    if (text !== undefined) setText(place, text)
+  }
+}
+
+// A quiet line that opens what stands under it.
+const disclose = (key, label) => {
+  const button = el('button', 'wfold', label)
+  button.type = 'button'
+  button.dataset.fkey = 'fold:' + key
+  button.setAttribute('aria-expanded', String(winOpen.has(key)))
+  button.onclick = () => toggleOpen(key)
+  return button
+}
+const toggleOpen = key => {
+  if (winOpen.has(key)) winOpen.delete(key)
+  else winOpen.add(key)
+  drawWin()
+  markKeys()
+}
+
+// The view last used for a project, kept in the browser. The window works
+// the same without it (a private window, blocked storage).
+const tabKey = repo => 'dashboard.window.' + repo
+const rememberTab = (repo, tab) => {
+  try {
+    localStorage.setItem(tabKey(repo), tab)
+  } catch {
+    // Nothing is kept; the window opens at "Now" next time.
+  }
+}
+const recalledTab = repo => {
+  try {
+    const tab = localStorage.getItem(tabKey(repo))
+    return TABS.includes(tab) ? tab : null
+  } catch {
+    return null
+  }
+}
+
+const showTab = (tab, isChosen) => {
+  winTab = tab
+  for (const name of TABS) {
+    const isOn = name === tab
+    const button = winEl('tab-' + name)
+    button.setAttribute('aria-selected', String(isOn))
+    button.tabIndex = isOn ? 0 : -1
+    winEl('view-' + name).hidden = !isOn
+  }
+  if (isChosen && openRepo) rememberTab(openRepo, tab)
+  markKeys()
+}
+for (const name of TABS) winEl('tab-' + name).onclick = () => showTab(name, true)
+// Left and Right move to the next view and show it, Home and End to the
+// first and the last. Only on the tabs: in a box or on a button of a view
+// the keys keep their own meaning.
+winEl('win-tabs').addEventListener('keydown', event => {
+  if (!(event.target instanceof Element) || event.target.getAttribute('role') !== 'tab') return
+  const index = TABS.indexOf(winTab)
+  const to = { ArrowRight: (index + 1) % TABS.length, ArrowLeft: (index + TABS.length - 1) % TABS.length, Home: 0, End: TABS.length - 1 }[event.key]
+  if (to === undefined) return
+  event.preventDefault()
+  showTab(TABS[to], true)
+  winEl('tab-' + TABS[to]).focus()
+})
+
+// What the window shows: the project's card with its views, or, for a
+// question whose project has no card (it left the plan, the user asked for
+// it and it does not exist yet, or it belongs to no project), a stand-in with
+// its questions alone, so they can still be answered.
+const winSubject = () => {
+  const view = last && last.view
+  if (!openRepo || !view) return null
+  const card = view.cards ? view.cards.find(item => item.repo === openRepo) : null
+  if (card) {
+    const views = card.detail && card.detail.views
+    const isWhole = Boolean(views && views.head && views.now && views.plan && views.history && views.requests)
+    return { one: card, isBare: false, views: isWhole ? views : null }
+  }
+  const asked = questionsOf(openRepo)
+  if (asked.length === 0) return null
+  const wish = view.proposals ? view.proposals.find(item => item.name === openRepo) : null
+  const isGeneral = openRepo === NO_PROJECT
+  const waits = asked.map(one => ({
+    key: 'question:' + one.id, kind: 'question', label: one.kind, text: one.question, age: one.age, decision: one.id,
+  }))
+  return {
+    isBare: true,
+    one: {
+      repo: openRepo,
+      title: projectLabel(openRepo),
+      rank: '',
+      meta: isGeneral ? 'about the dashboard or the setup itself' : wish ? 'asked for by you, not created yet' : 'not on the board',
+      badge: { tone: 'warn', label: 'Your turn' },
+      status: isGeneral ? 'A question that belongs to no project.' : wish ? wish.text : 'This project has no card on the board.',
+      statusAge: null,
+      detail: null,
+    },
+    views: {
+      now: {
+        count: waits.length, waits, openFirst: waits.length === 1 ? waits[0].key : null,
+        pulls: [], release: null, problems: [], session: null, empty: null,
+      },
+    },
+  }
+}
+
+const openWin = (repo, questionId, tab) => {
+  if (!openRepo) winOpener = document.activeElement
+  openRepo = repo
+  if (questionId) showing = questionId
+  winOpen.clear()
+  const subject = winSubject()
+  const views = subject ? subject.views : null
+  // What is open from the start: the question asked for, or the one thing
+  // that waits; and the step of the plan in work.
+  if (views && views.now) {
+    const first = questionId ? 'question:' + questionId : views.now.openFirst
+    if (first) winOpen.add(first)
+  }
+  if (views && views.plan && views.plan.openFirst) winOpen.add('plan:' + views.plan.openFirst)
+  // "Now" when something waits here; else the view used last for it.
+  const waits = Boolean(views && views.now && views.now.count > 0)
+  winTab = TABS.includes(tab)
+    ? tab
+    : questionId || waits || !subject || subject.isBare ? 'now' : recalledTab(repo) || 'now'
+  for (const name of TABS) winEl('view-' + name).scrollTop = 0
+  drawWin()
+  showTab(winTab, false)
+  const into = winEl('tab-' + winTab)
+  ;(into.offsetParent !== null ? into : winEl('win-close')).focus()
+}
+const closeWin = () => {
+  const repo = openRepo
+  openRepo = null
+  drawWin()
+  markKeys()
+  if (repo) act({ type: 'seen', repo })
+  // The keyboard goes back to the project's name on the board, which is
+  // drawn anew with each board, so it is looked up by its name.
+  const name = [...document.querySelectorAll('.namebtn')]
+    .find(button => button.lastChild && button.lastChild.textContent === repo)
+  const back = name || (winOpener && winOpener.isConnected ? winOpener : null)
+  winOpener = null
+  if (back) back.focus()
+}
+
+// "Ask this project": a feature request or a message, typed in the window.
+// `askMode` is the form that is open, `askRepo` the project the box belongs
+// to, `askSent` the last text sent, kept so it can be put back if the
+// dashboard says it did not take it.
+let askMode = null
+let askRepo = null
+let askSent = null
+// What was typed in another project's window, kept until that window opens
+// again: project -> { mode, text, sent, state }.
+const askDrafts = new Map()
+const ASK = {
+  request: {
+    hint: 'What should this project be able to do? The request is saved here and planned when the project has a free slot; its plan comes back to you as a question.',
+    min: 10,
+    send: 'Save the request',
+    sent: 'Saved. It shows in the list below in a moment.',
+  },
+  message: {
+    hint: 'A message for the session of this project. The orchestrator passes it on in your words.',
+    min: 1,
+    send: 'Send the message',
+    sent: 'Sent. It shows under History in a moment.',
+  },
+}
+
+const drawAsk = one => {
+  const byId = id => document.getElementById(id)
+  const box = byId('win-ask-text')
+  if (askRepo !== one.repo) {
+    // Another project's window. What was typed for the last one is kept for
+    // when its window opens again, and this project gets its own back.
+    if (askRepo !== null) {
+      askDrafts.set(askRepo, { mode: askMode, text: box.value, sent: askSent, state: byId('win-ask-state').textContent })
+    }
+    const kept = askDrafts.get(one.repo) || { mode: null, text: '', sent: null, state: '' }
+    askRepo = one.repo
+    askMode = kept.mode
+    askSent = kept.sent
+    box.value = kept.text
+    byId('win-ask-state').textContent = kept.state
+  }
+  byId('win-ask-form').hidden = askMode === null
+  for (const mode of ['request', 'message']) {
+    const button = byId('win-ask-' + mode)
+    button.classList.toggle('on', askMode === mode)
+    button.setAttribute('aria-expanded', String(askMode === mode))
+  }
+  if (askMode !== null) {
+    const length = box.value.trim().length
+    byId('win-ask-hint').textContent = ASK[askMode].hint
+    byId('win-ask-send').textContent = ASK[askMode].send
+    byId('win-ask-send').disabled = length < ASK[askMode].min
+    byId('win-ask-count').textContent = length < ASK[askMode].min && askMode === 'request'
+      ? 'At least 10 characters.'
+      : length + ' of 2,000 characters'
+  }
+  // What the dashboard said about a text it did not take, with a way to get
+  // the text back into the box.
+  // Only a line that fits the last text sent from here counts: an older one
+  // about something else would call a delivered text refused.
+  const starts = !askSent || askSent.repo !== one.repo
+    ? []
+    : askSent.mode === 'request'
+      ? ['Request not saved:']
+      : ['Message not sent:', 'Your message to ' + one.repo + ' ']
+  const refused = starts.length > 0 ? warningsWith(starts) : []
+  // "Sent" and "not taken" must not stand side by side.
+  if (refused.length > 0) byId('win-ask-state').textContent = ''
+  // Built anew only when it changed, so the button keeps the keyboard focus.
+  const problems = byId('win-ask-problems')
+  const said = JSON.stringify(refused)
+  if (problems.dataset.sig !== said) {
+    problems.dataset.sig = said
+    const lines = refused.map(text => el('div', 'bad', text))
+    if (refused.length > 0) {
+      const back = el('button', '', 'Put my text back')
+      back.type = 'button'
+      back.onclick = () => {
+        if (!askSent) return
+        askMode = askSent.mode
+        // Beside what is in the box already, never over it.
+        box.value = box.value.trim() === '' ? askSent.text : box.value + '\n\n' + askSent.text
+        askSent = null
+        drawWin()
+        box.focus()
+      }
+      lines.push(back)
+    }
+    problems.replaceChildren(...lines)
+  }
+}
+
+for (const mode of ['request', 'message']) {
+  document.getElementById('win-ask-' + mode).onclick = () => {
+    askMode = askMode === mode ? null : mode
+    document.getElementById('win-ask-state').textContent = ''
+    drawWin()
+    if (askMode !== null) document.getElementById('win-ask-text').focus()
+  }
+}
+// Only the form follows the typing: the rest of the window is left alone.
+document.getElementById('win-ask-text').oninput = () => {
+  const view = last && last.view
+  const card = openRepo && view && view.cards ? view.cards.find(item => item.repo === openRepo) : null
+  if (card) drawAsk(card)
+}
+document.getElementById('win-ask-cancel').onclick = () => {
+  askMode = null
+  drawWin()
+}
+document.getElementById('win-ask-send').onclick = async () => {
+  const box = document.getElementById('win-ask-text')
+  const state = document.getElementById('win-ask-state')
+  const mode = askMode
+  const repo = openRepo
+  const text = box.value
+  if (mode === null || !repo || text.trim().length < ASK[mode].min) return
+  // Shut at once, so a second click cannot send it twice.
+  askMode = null
+  drawWin()
+  const isTaken = await act({ type: mode, repo, text })
+  if (openRepo === repo) {
+    if (isTaken) {
+      askSent = { mode, repo, text }
+      box.value = ''
+      state.textContent = ASK[mode].sent
+    } else {
+      askMode = mode
+      state.textContent = 'Not sent. Your text is still in the box.'
+    }
+  }
+  drawWin()
+  drawStatus()
+}
+
+// The priority in the head: the row's three buttons, Auto, Do first and
+// Hold. A button acts only on a click, Enter or Space; a menu would change on
+// any arrow or letter key that reaches it.
+const drawPrio = (one, isShown) => {
+  const wrap = winEl('win-prio-wrap')
+  wrap.hidden = !isShown || !one.priority
+  if (wrap.hidden) return
+  const current = asked.has(one.repo) ? asked.get(one.repo).value : one.priority.value
+  fill(wrap, JSON.stringify([one.repo, current, one.priority.options]), () => {
+    const group = priority(one)
+    group.setAttribute('aria-label', 'Priority')
+    return [group]
+  })
+}
+
+// When the page cannot get new boards, the window says so: what it shows
+// may be old, and the page keeps trying.
+const drawWinLink = () => {
+  const line = winEl('win-link')
+  const silentFor = last && last.sentAt ? Date.now() + skew - last.sentAt : null
+  const text = !openRepo
+    ? ''
+    : !isReachable
+      ? 'Not updating: the dashboard helper on this PC cannot be reached. What you see came ' +
+        (silentFor === null ? 'earlier' : ago(silentFor)) + '; the page tries again every few seconds.'
+      : silentFor !== null && silentFor > SILENT_AFTER_MS
+        ? 'Not updating: the managing session has sent nothing for ' + ago(silentFor).replace(' ago', '') +
+          '. What you see may be old; the page tries again every few seconds.'
+        : ''
+  setText(line, text)
+  line.hidden = text === ''
+}
+
+// One thing that waits, as a row that opens in place. The row and what it
+// holds are made once per key and kept, so a question's typed answer and
+// picked option, and the keyboard's place in them, survive every board.
+const waitRows = new Map()
+const waitRow = wait => {
+  const node = el('div', 'wwait')
+  const head = el('button', 'wrow')
+  head.type = 'button'
+  head.dataset.fkey = 'row:' + wait.key
+  const kind = el('span', 'k')
+  const what = el('span', 'x')
+  const words = el('span', '')
+  const note = el('span', 'h')
+  what.append(words, note)
+  const age = el('span', 'a')
+  const mark = el('span', 'c')
+  mark.setAttribute('aria-hidden', 'true')
+  head.append(kind, sep(), what, sep(), age, mark)
+  const body = el('div', 'wbody')
+  body.id = 'wb' + (++winIds)
+  head.setAttribute('aria-controls', body.id)
+  head.onclick = () => toggleOpen(wait.key)
+  node.append(head, body)
+  return { node, head, body, kind, words, note, age }
+}
+
+const drawWaits = (one, waits, said) => {
+  const box = winEl('now-waits')
+  const keys = new Set(waits.map(wait => wait.key))
+  let hadFocus = false
+  let wasOpen = false
+  for (const [key, entry] of waitRows) {
+    if (keys.has(key)) continue
+    hadFocus = hadFocus || entry.node.contains(document.activeElement)
+    wasOpen = wasOpen || (key.startsWith('question:') && winOpen.has(key))
+    winOpen.delete(key)
+    entry.node.remove()
+    waitRows.delete(key)
+  }
+  // An answered question that was open hands over to the next one that
+  // waits, so the keys 1 to 4 go on answering as before.
+  const questions = waits.filter(wait => wait.kind === 'question' && !sent.has(wait.decision))
+  let next = null
+  if (wasOpen && !questions.some(wait => winOpen.has(wait.key))) {
+    next = questions.find(wait => wait.decision === showing) || questions[0] || null
+    if (next) winOpen.add(next.key)
+  }
+  const lists = stepsFor(one.repo)
+  waits.forEach((wait, index) => {
+    let entry = waitRows.get(wait.key)
+    if (!entry) {
+      entry = waitRow(wait)
+      waitRows.set(wait.key, entry)
+      box.append(entry.node)
+    }
+    // The order is only drawn: a row is never taken out and put back,
+    // because that takes the cursor out of an answer being typed in it.
+    entry.node.style.order = String(index)
+    const isOpen = winOpen.has(wait.key)
+    setText(entry.kind, wait.label)
+    setText(entry.words, wait.text)
+    setText(entry.age, wait.age || '')
+    entry.head.setAttribute('aria-expanded', String(isOpen))
+    entry.body.hidden = !isOpen
+    if (hadFocus && next && next.key === wait.key) entry.head.focus({ preventScroll: true })
+    if (wait.kind === 'question') {
+      setText(entry.note, sent.has(wait.decision) ? 'Sent. Waiting for the dashboard to take it…' : '')
+      const panel = panels.get(wait.decision)
+      if (panel && panel.node.parentNode !== entry.body) entry.body.append(panel.node)
+      return
+    }
+    setText(entry.note, '')
+    const list = lists.find(item => item.id === wait.checklist)
+    if (!list) return
+    // The age of a result changes with every board; it is left out here, so
+    // the step is not built anew (and marked text lost) just for that.
+    const plain = { ...list, steps: list.steps.map(step => ({ ...step, result: step.result && { ...step.result, age: '' } })) }
+    const folds = [winOpen.has(wait.key + ':done'), winOpen.has(wait.key + ':later')]
+    // The row's age is written into its head alone, so the clock never
+    // builds the step anew: a marked command, "Copied", the caret and a
+    // half-typed "Did not work" stay.
+    const sig = JSON.stringify([plain, { ...wait, age: '' }, said, [...runAsked.keys()], [...stepAsked], folds])
+    fill(entry.body, sig, () => [...handNow(list, wait), ...said.map(text => el('div', 'bad', text))])
+  })
+  if (hadFocus && !next) winEl('view-now').focus({ preventScroll: true })
+}
+
+// The look into a pull request, behind "Text and files": its own text and
+// the files it changes.
+const pullText = pull => {
+  const box = el('div', 'wsub')
+  const text = el('div', 'pd')
+  text.append(markdown(!pull
+    ? 'Not looked up yet.'
+    : pull.summary || (pull.total
+      ? 'The pull request has no text.'
+      : 'Its text and its files are not looked up yet. They come with the next check of GitHub.')))
+  box.append(text)
+  if (pull && pull.total) {
+    const files = el('ul', 'files')
+    files.append(
+      ...pull.files.map(file => {
+        const item = el('li')
+        item.append(el('span', 'p', file.path), el('span', 'c', file.change))
+        return item
+      }),
+      ...(pull.more ? [el('li', '', pull.more)] : []),
+    )
+    box.append(el('p', 'wq', pull.total), files)
+  }
+  return box
+}
+
+// The pull request a block of "Now" stands for: the card's first one with
+// its own merge button, or a further one.
+const pullOf = (one, block) => {
+  const detail = one.detail || {}
+  if (block.source === 0) return detail.pull ? { ...detail.pull, merge: one.merge, mergeNote: one.mergeNote } : null
+  return (detail.morePulls || [])[block.source - 1] || null
+}
+
+// Each open pull request as one block: title, ready parts, the button, the
+// findings, and its text behind a click. A drafted release has the same
+// shape.
+const pullBlocks = (one, now) => {
+  const blocks = now.pulls.flatMap(block => {
+    const pull = pullOf(one, block)
+    if (!pull) return []
+    const node = el('div', 'wblock')
+    node.append(el('p', 'wbt', pull.title))
+    if (block.ready.length > 0) {
+      const ready = el('p', 'wready')
+      for (const part of block.ready) {
+        ready.append(el('span', part.state + (part.text.startsWith('waits for ') ? ' waits' : ''), part.mark + ' ' + part.text))
+      }
+      node.append(ready)
+    }
+    if (pull.merge) {
+      const merge = pull.merge
+      const key = merge.repo + '#' + merge.pr
+      const acts = el('div', 'acts')
+      // The filled button only when it is ready; "Merge anyway" stays quieter.
+      const button = el('button', block.isReady ? 'primary' : '',
+        merging.has(key) ? 'Merging…' : merge.label + ' #' + merge.pr)
+      button.type = 'button'
+      button.dataset.fkey = 'merge:' + key
+      button.disabled = merging.has(key)
+      button.onclick = () => askMerge(merge, key)
+      acts.append(button)
+      node.append(acts)
+    }
+    if (pull.mergeNote) node.append(el('div', 'bad', pull.mergeNote))
+    if (pull.findings.length > 0) {
+      const key = 'pull:' + block.key + ':findings'
+      const finds = el('ul', 'finds')
+      const shown = winOpen.has(key) ? pull.findings : pull.findings.slice(0, block.findingsShown)
+      finds.append(...shown.map(line => el('li', '', line)))
+      node.append(el('p', 'wq', 'What the review found'), finds)
+      if (block.allFindings) node.append(disclose(key, block.allFindings))
+    }
+    const textKey = 'pull:' + block.key + ':text'
+    node.append(disclose(textKey, 'Text and files'))
+    if (winOpen.has(textKey)) node.append(pullText(pull))
+    return [node]
+  })
+  const release = now.release
+  if (release) {
+    const node = el('div', 'wblock')
+    node.append(el('p', 'wbt', release.title))
+    const draft = one.draft
+    if (release.canPublish && draft) {
+      const key = draft.repo + '@' + draft.tag
+      const acts = el('div', 'acts')
+      // Beside a pull request that is ready to merge it steps back, so one action leads.
+      const button = el('button', now.pulls.some(block => block.isReady) ? '' : 'primary',
+        publishing.has(key) ? 'Publishing…' : draft.label)
+      button.type = 'button'
+      button.dataset.fkey = 'publish:' + key
+      button.disabled = publishing.has(key)
+      button.onclick = () => askPublish(draft, key)
+      acts.append(button)
+      node.append(acts)
+    } else if (release.note) {
+      node.append(el('p', 'wq', release.note))
+    }
+    if (release.publishNote) node.append(el('div', 'bad', release.publishNote))
+    blocks.push(node)
+  }
+  return [...(now.pulls.length > 0 ? [el('p', 'wlabel', now.pulls.length === 1 ? 'Pull request' : 'Pull requests')] : []), ...blocks]
+}
+
+const drawNow = (one, now) => {
+  const view = last.view
+  // A click is forgotten once the board shows the run, or after a moment:
+  // then the board alone says whether the button is free.
+  const lists = stepsFor(one.repo)
+  for (const [key, at] of runAsked) {
+    const isShown = lists.some(list => list.steps.some(step => step.isRunning && list.id + ':' + step.number === key))
+    if (isShown || Date.now() - at >= RUN_SHOWN_MS) runAsked.delete(key)
+  }
+  // A marked step is forgotten once it is no longer the one in front.
+  for (const key of stepAsked) {
+    const isStillFront = lists.some(list => list.steps.some(step => step.isActive && list.id + ':' + step.number === key))
+    if (!isStillFront) stepAsked.delete(key)
+  }
+  // What the dashboard said about a Run click.
+  const said = (view.sections || []).filter(part => part.title === 'Warnings')
+    .flatMap(part => part.items)
+    .filter(text => text.startsWith('Not run:') || text.startsWith('No report came back'))
+  winEl('now-waits-group').hidden = now.waits.length === 0
+  drawWaits(one, now.waits, lists.length > 0 ? said : [])
+  const detail = one.detail || {}
+  const pullSig = JSON.stringify([
+    one.repo, now.pulls, now.release, detail.pull || null, detail.morePulls || [], one.draft || null, one.merge, one.mergeNote,
+    [...merging], [...publishing.keys()], [...winOpen].filter(key => key.startsWith('pull:')),
+  ])
+  fill(winEl('now-pulls'), pullSig, () => pullBlocks(one, now))
+  fill(winEl('now-problems'), JSON.stringify(now.problems), () => now.problems.map(text => el('div', 'bad', text)))
+  const empty = now.empty
+  fill(winEl('now-empty'), JSON.stringify(empty && [empty.text, empty.last && [empty.last.kind, empty.last.text]]), () => {
+    if (!empty) return []
+    const bits = [el('p', '', empty.text)]
+    if (empty.last) {
+      const line = el('p', 'wq')
+      const when = el('span')
+      when.dataset.fig = 'last'
+      line.append('Last in its history: ' + empty.last.text + ' (' + empty.last.kind + ', ', when, ')')
+      bits.push(line)
+    }
+    return bits
+  })
+  if (empty && empty.last) writeFigures(winEl('now-empty'), { last: empty.last.age })
+  setText(winEl('now-session'), now.session || '')
+}
+
+// One step on a plan's bar; the bar's own label says how many are merged.
+const segmentBlock = segment => {
+  const block = el('span', 'b ' + segment.state)
+  block.title = segment.title
+  return block
+}
+
+// One step of the plan: its state, name and state in words, and what it
+// took. A click opens its text from the plan, with the tokens as the last
+// line. The figures, which move with the clock, are written by `planFigures`.
+const planLine = (line, step, index) => {
+  const key = 'plan:' + line.key
+  const item = el('li', 'wli ' + line.state)
+  const canOpen = line.hasText || line.more.length > 0 || line.tokens !== null
+  const head = el(canOpen ? 'button' : 'div', 'wline')
+  const isDone = line.state === 'done'
+  const dot = el('span', 'dot')
+  dot.setAttribute('aria-hidden', 'true')
+  const what = el('span', 'x')
+  // The filled dot is for the eye; a screen reader hears the word.
+  if (isDone) what.append(el('span', 'sr', 'Finished: '))
+  what.append(el('span', 'n', line.name), ' ', el('span', 't', line.words))
+  const mark = el('span', 'c')
+  mark.setAttribute('aria-hidden', 'true')
+  const took = el('span', 'a')
+  took.dataset.fig = 'r' + index
+  head.append(dot, what, ...(line.took || line.rounds ? [sep()] : []), took, mark)
+  item.append(head)
+  if (!canOpen) return item
+  const isOpen = winOpen.has(key)
+  head.type = 'button'
+  head.dataset.fkey = key
+  head.setAttribute('aria-expanded', String(isOpen))
+  head.onclick = () => toggleOpen(key)
+  if (!isOpen) return item
+  const body = el('div', 'wbody')
+  body.id = 'wb' + (++winIds)
+  head.setAttribute('aria-controls', body.id)
+  if (line.hasText && step && step.detail) {
+    const text = el('div', 'pd')
+    text.append(markdown(step.detail))
+    body.append(text)
+  }
+  if (line.more.length > 0) {
+    const more = el('p', 'wq')
+    more.dataset.fig = 'm' + index
+    body.append(more)
+  }
+  if (line.tokens) {
+    const tokens = el('p', 'wq')
+    tokens.dataset.fig = 't' + index
+    body.append(tokens)
+  }
+  item.append(body)
+  return item
+}
+const planFigures = lines => Object.fromEntries(lines.flatMap((line, index) => {
+  const more = line.more.join(', ')
+  return [
+    ['r' + index, [line.took, line.rounds].filter(Boolean).join(', ')],
+    ['m' + index, more.charAt(0).toUpperCase() + more.slice(1) + '.'],
+    ['t' + index, 'Tokens: ' + line.tokens],
+  ]
+}))
+
+const SUMMARY_LONG = 280
+const drawPlan = (one, plan) => {
+  const detail = one.detail
+  const summary = detail.summary || 'No summary yet. The project\'s session writes one with its next step.'
+  const isLong = summary.length > SUMMARY_LONG || summary.split('\n').length > 3
+  const isWhole = winOpen.has('plan:summary')
+  fill(winEl('plan-about'), JSON.stringify([summary, plan.note, isWhole]), () => [
+    el('p', 'wlabel', 'What it is'),
+    el('p', 'wsum' + (isLong && !isWhole ? ' clamp3' : ''), summary),
+    ...(isLong ? [disclose('plan:summary', isWhole ? 'Less' : 'More')] : []),
+    ...(plan.note ? [el('p', 'wq', 'Note in the plan: ' + plan.note)] : []),
+  ])
+  fill(winEl('plan-intro'), JSON.stringify(detail.planIntro || ''),
+    () => (detail.planIntro ? [markdown(detail.planIntro)] : []))
+  setText(winEl('plan-facts'), plan.facts || '')
+  const open = [...winOpen].filter(key => key.startsWith('plan:'))
+  // What a line shows and whether it opens; not its figures.
+  const shape = plan.lines.map(line => [
+    line.key, line.state, line.name, line.words, line.hasText,
+    Boolean(line.took || line.rounds), line.more.length > 0, line.tokens !== null,
+  ])
+  const lines = winEl('plan-lines')
+  fill(lines, JSON.stringify([shape, detail.track.map(step => step.detail), plan.empty, open]), () =>
+    plan.lines.length > 0
+      ? plan.lines.map((line, index) => planLine(line, detail.track[index], index))
+      : [el('li', 'wq', plan.empty || '')])
+  writeFigures(lines, planFigures(plan.lines))
+  // What the plan text holds beyond its steps, at the end behind a click.
+  fill(winEl('plan-extras'), JSON.stringify([plan.extras, detail.planExtras, winOpen.has('plan:extras')]), () => {
+    if (!plan.extras) return []
+    const bits = [disclose('plan:extras', plan.extras)]
+    if (winOpen.has('plan:extras')) {
+      const box = el('div', 'wsub')
+      for (const extra of detail.planExtras) {
+        const text = el('div', 'pd')
+        text.append(markdown(extra.text))
+        box.append(el('p', 'wlabel', extra.name), text)
+      }
+      bits.push(box)
+    }
+    return bits
+  })
+}
+
+const FIGURES_SAID = 'Tokens of the project\'s own sessions: "out" is what they wrote, "new in" what they read for the first time, "cached" what they read again. Tokens are counted in blocks of five minutes, so a figure can be a few minutes off. A step\'s time runs from the merge of the step before it.'
+
+// One entry of the history: kind, what, when, from `entry` (the window's
+// history); `line` says what it took. A click opens the session's own
+// account, with what the entry took and its tokens as the last lines.
+const historyLine = (line, entry, index) => {
+  const key = 'hist:' + entry.at + '|' + entry.kind + '|' + entry.text
+  const item = el('li', 'wli')
+  const canOpen = line.hasAccount || line.took !== null || line.tokens !== null
+  const head = el(canOpen ? 'button' : 'div', 'wline wh')
+  const what = el('span', 'x')
+  if (entry.isNew) what.append(el('span', 'mark', 'new'), ' ')
+  what.append(entry.text)
+  const when = el('span', 'a')
+  when.dataset.fig = String(index)
+  const mark = el('span', 'c')
+  mark.setAttribute('aria-hidden', 'true')
+  head.append(el('span', 'k', entry.kind), sep(), what, sep(), when, mark)
+  item.append(head)
+  if (!canOpen) return item
+  const isOpen = winOpen.has(key)
+  head.type = 'button'
+  head.dataset.fkey = key
+  head.setAttribute('aria-expanded', String(isOpen))
+  head.onclick = () => toggleOpen(key)
+  if (!isOpen) return item
+  const body = el('div', 'wbody')
+  body.id = 'wb' + (++winIds)
+  head.setAttribute('aria-controls', body.id)
+  if (line.hasAccount && entry.detail) {
+    const text = el('div', 'pd')
+    text.append(markdown(entry.detail))
+    body.append(text)
+  }
+  if (line.took) body.append(el('p', 'wq', 'Took ' + line.took + ' since the step before.'))
+  if (line.tokens) body.append(el('p', 'wq', 'Tokens: ' + line.tokens))
+  item.append(body)
+  return item
+}
+
+const drawHistory = (one, history) => {
+  const detail = one.detail
+  const isAll = winOpen.has('hist:all')
+  // This week in one quiet line; all the figures and what they mean behind a
+  // click. The figures move with the clock and are written in place.
+  const week = winEl('hist-week')
+  fill(week, JSON.stringify([history.allTime.length, isAll]), () => {
+    const line = el('p', 'wq')
+    line.dataset.fig = 'week'
+    const bits = [line, disclose('hist:all', 'All time')]
+    if (isAll) {
+      const box = el('div', 'wsub')
+      if (history.allTime.length === 0) box.append(el('p', 'wq', 'No tokens counted for this project yet.'))
+      history.allTime.forEach((_, index) => {
+        const said = el('p', 'wq')
+        said.dataset.fig = 'all' + index
+        box.append(said)
+      })
+      box.append(el('p', 'wq', FIGURES_SAID))
+      bits.push(box)
+    }
+    return bits
+  })
+  writeFigures(week, { week: history.week, ...Object.fromEntries(history.allTime.map((text, index) => ['all' + index, text])) })
+  const open = [...winOpen].filter(key => key.startsWith('hist:'))
+  const entries = detail.history.map(entry => [entry.at, entry.kind, entry.text, entry.isNew, entry.detail])
+  const list = winEl('hist-lines')
+  fill(list, JSON.stringify([one.repo, history.lines, entries, history.empty, open]), () =>
+    history.lines.length > 0
+      ? history.lines.flatMap((line, index) => (detail.history[index] ? [historyLine(line, detail.history[index], index)] : []))
+      : [el('li', 'wq', history.empty || '')])
+  writeFigures(list, Object.fromEntries(detail.history.map((entry, index) => [String(index), entry.age])))
+  const older = winEl('win-older')
+  older.hidden = !history.hasOlder
+  winEl('hist-older').hidden = !history.hasOlder
+  older.onclick = () => act({ type: 'older', repo: one.repo })
+}
+
+// A feature request: where it stands, its words, and its number, age and note.
+const requestItem = (request, place) => {
+  const item = el('li')
+  const sub = el('span', 's')
+  const when = el('span')
+  when.dataset.fig = place
+  sub.append(request.id + ' · ', when, ...(request.note ? [' · ' + request.note] : []))
+  item.append(
+    el('span', 'pill' + (request.tone === 'plain' ? '' : ' ' + request.tone), request.state),
+    el('span', 'x', request.text),
+    sub,
+  )
+  return item
+}
+
+const drawRequests = (one, requests, takesAsk) => {
+  // Requests and messages show only when the dashboard behind this page
+  // takes them: an older one would drop the click without a word.
+  winEl('req-ask').hidden = !takesAsk
+  if (takesAsk) drawAsk(one)
+  winEl('win-ask-state').hidden = winEl('win-ask-state').textContent === ''
+  const isClosedOpen = winOpen.has('req:closed')
+  const all = new Map(one.detail.requests.map(request => [request.id, request]))
+  const open = requests.open.map(id => all.get(id)).filter(Boolean)
+  const closed = requests.closed.map(id => all.get(id)).filter(Boolean)
+  const strip = list => list.map(request => ({ ...request, age: '' }))
+  const box = winEl('req-list')
+  fill(box, JSON.stringify([strip(open), strip(closed), requests.closedWords, requests.empty, isClosedOpen]), () => {
+    const bits = []
+    if (open.length > 0) {
+      const list = el('ul', 'reqs')
+      list.append(...open.map((request, index) => requestItem(request, 'o' + index)))
+      bits.push(el('p', 'wlabel', 'Open requests'), list)
+    }
+    if (requests.empty) bits.push(el('p', 'wq', requests.empty))
+    if (requests.closedWords) {
+      bits.push(disclose('req:closed', requests.closedWords))
+      if (isClosedOpen) {
+        const list = el('ul', 'reqs')
+        list.append(...closed.map((request, index) => requestItem(request, 'c' + index)))
+        bits.push(list)
+      }
+    }
+    return bits
+  })
+  writeFigures(box, Object.fromEntries([
+    ...open.map((request, index) => ['o' + index, request.age]),
+    ...closed.map((request, index) => ['c' + index, request.age]),
+  ]))
+  // Ideas show only when there are some: an empty offer is nothing to read.
+  const ideas = requests.ideas.map(id => one.detail.ideas.find(idea => idea.id === id)).filter(Boolean)
+  winEl('win-sec-ideas').hidden = ideas.length === 0
+  setText(winEl('win-ideas-head'), requests.ideasWords || '')
+  drawIdeas(winEl('win-ideas'), ideas, true)
+}
+
+const drawWin = () => {
+  const win = winEl('win')
+  const subject = winSubject()
+  if (!subject) {
+    openRepo = null
+    win.hidden = true
+    document.querySelector('main').inert = false
+    return
+  }
+  const { one, isBare, views } = subject
+  win.hidden = false
+  // The board under the window takes no clicks and no keyboard while it is open.
+  document.querySelector('main').inert = true
+  const name = winEl('win-name')
+  const title = one.title || one.repo
+  const nameSig = JSON.stringify([one.rank || '', title])
+  if (name.dataset.sig !== nameSig) {
+    name.dataset.sig = nameSig
+    name.replaceChildren(...(one.rank ? [el('span', 'rank', one.rank + ' ')] : []), document.createTextNode(title))
+  }
+  setText(winEl('win-meta'), one.meta || '')
+  const badge = winEl('win-badge')
+  if (badge.className !== 'pill ' + one.badge.tone) badge.className = 'pill ' + one.badge.tone
+  setText(badge, one.badge.label)
+  // A board from a dashboard that does not make the views yet.
+  const isOld = !isBare && !views
+  drawPrio(one, !isBare && !isOld)
+  winEl('win-old').hidden = !isOld
+  for (const id of ['win-headmore', 'win-tabs', 'win-views']) winEl(id).hidden = isOld
+  if (isOld) {
+    drawWinLink()
+    return
+  }
+  setText(winEl('win-status'), one.status)
+  setText(winEl('win-status-age'), one.statusAge || '')
+  const bar = winEl('win-bar')
+  const segments = one.segments || []
+  const barSig = JSON.stringify(segments)
+  if (bar.dataset.sig !== barSig) {
+    bar.dataset.sig = barSig
+    bar.replaceChildren(...segments.map(segmentBlock))
+  }
+  bar.hidden = segments.length === 0
+  bar.setAttribute('aria-label', one.repo + ': ' + (one.progress || ''))
+  const caption = views.head ? views.head.caption : ''
+  setText(winEl('win-caption'), caption)
+  winEl('win-caption').hidden = caption === ''
+  // The counts on the tabs: what waits here, and the open requests and ideas.
+  const waiting = views.now.count
+  const wished = views.requests ? views.requests.count : 0
+  setText(winEl('tab-now-count'), waiting > 0 ? String(waiting) : '')
+  setText(winEl('tab-requests-count'), wished > 0 ? String(wished) : '')
+  winEl('tab-now').setAttribute('aria-label', waiting > 0 ? 'Now, ' + waiting + (waiting === 1 ? ' thing waits' : ' things wait') + ' for you' : 'Now')
+  winEl('tab-requests').setAttribute('aria-label', wished > 0 ? 'Requests, ' + wished + ' open' : 'Requests')
+  // A window for questions alone has only "Now".
+  winEl('win-tabs').hidden = isBare
+  if (isBare && winTab !== 'now') showTab('now', false)
+  drawNow(one, views.now)
+  if (!isBare) {
+    drawPlan(one, views.plan)
+    drawHistory(one, views.history)
+    drawRequests(one, views.requests, last.view.proposals !== undefined)
+  }
+  drawWinLink()
+}
+
+// Auto, Do first, Hold. A click shows at once and is handed to the mod; if
+// the mod does not take it, the next board puts the old choice back.
+const priority = one => {
+  const node = el('div', 'prio')
+  const current = asked.has(one.repo) ? asked.get(one.repo).value : one.priority.value
+  node.setAttribute('role', 'group')
+  node.setAttribute('aria-label', 'Priority of ' + one.repo)
+  for (const option of one.priority.options) {
+    const isOn = option.value === current
+    const button = el('button', isOn ? 'on' : '', option.label)
+    button.type = 'button'
+    button.dataset.fkey = 'prio:' + option.value
+    button.setAttribute('aria-pressed', String(isOn))
+    button.onclick = async () => {
+      if (isOn) return
+      asked.set(one.repo, { value: option.value, at: Date.now() })
+      draw()
+      if (!(await act({ type: 'priority', repo: one.repo, value: option.value }))) asked.delete(one.repo)
+      draw()
+      drawStatus()
+    }
+    node.append(button)
+  }
+  return node
+}
+
+// Nothing is merged without this box: it says exactly what will happen.
+const askMerge = (merge, key) => {
+  const box = document.getElementById('confirm')
+  document.getElementById('confirm-yes').textContent = 'Merge'
+  document.getElementById('confirm-text').textContent = merge.confirm
+  document.getElementById('confirm-no').onclick = () => box.close()
+  document.getElementById('confirm-yes').onclick = async () => {
+    box.close()
+    merging.add(key)
+    draw()
+    // The commit this box described goes along: if the pull request has
+    // moved on since, the mod refuses instead of merging something else.
+    if (!(await act({ type: 'merge', repo: merge.repo, pr: merge.pr, headOid: merge.headOid }))) merging.delete(key)
+    draw()
+    drawStatus()
+  }
+  box.showModal()
+}
+
+// Nothing is published without this box either: a release cannot be taken
+// back from here, and the box says so. The tag it named goes along; the mod
+// publishes only if that draft is still the one it shows.
+const askPublish = (draft, key) => confirmBox(draft.confirm, draft.label, async () => {
+  publishing.set(key, Date.now() + skew)
+  draw()
+  if (!(await act({ type: 'publish', repo: draft.repo, tag: draft.tag }))) publishing.delete(key)
+  draw()
+  drawStatus()
+})
+
+// One question for the user: what it is about, the question, what to know,
+// then the suggested answers as rows to pick from (the first is the
+// recommended one) and a field for an answer of the user's own. Picking does
+// not send; Send does. The panel is built once per question and kept, so a
+// new board never touches what the user picked or typed.
+const need = one => {
+  const node = el('div', 'need')
+  const who = el('div', 'who')
+  const age = el('span', '', one.age)
+  who.append(el('span', 'pill warn', one.kind), el('span', '', projectLabel(one.project)), age)
+  node.append(who, el('div', 'q', one.question))
+  if (one.detail) {
+    // Bold, lists and code in what to know are drawn, not shown as marks.
+    const said = el('div', 'd pd')
+    said.append(markdown(one.detail, true))
+    node.append(said)
+  }
+
+  let pick = null   // the index of the picked answer, or 'own'
+  const rows = []
+  const opts = el('div', 'opts')
+  opts.setAttribute('role', 'radiogroup')
+  one.options.forEach((option, index) => {
+    const label = typeof option === 'string' ? option : option.label
+    const hint = typeof option === 'string' ? null : option.hint
+    const row = el('button', 'opt')
+    row.type = 'button'
+    row.setAttribute('role', 'radio')
+    const line = el('span', 'l')
+    // The key that picks this answer; the row's own name stays the answer.
+    const key = el('kbd', 'key', String(index + 1))
+    key.setAttribute('aria-hidden', 'true')
+    line.append(key, document.createTextNode(label))
+    if (index === 0) line.append(el('span', 'tag', 'Recommended'))
+    row.append(line)
+    if (hint) row.append(el('span', 'h', hint))
+    row.onclick = () => { pick = index; refresh() }
+    rows.push({ row, label })
+    opts.append(row)
+  })
+  const own = el('div', 'own')
+  const box = el('input')
+  box.type = 'text'
+  box.placeholder = 'Or type your own answer'
+  box.maxLength = 2000
+  box.setAttribute('aria-label', 'Your own answer')
+  box.oninput = () => { pick = box.value.trim() ? 'own' : (pick === 'own' ? null : pick); refresh() }
+  box.onfocus = () => { if (box.value.trim()) { pick = 'own'; refresh() } }
+  own.append(box)
+  const foot = el('div', 'nfoot')
+  const state = el('p', 'small', '')
+  const send = el('button', 'primary', 'Send answer')
+  send.type = 'button'
+  foot.append(state, send)
+  node.append(opts, own, foot)
+
+  const chosen = () => (pick === 'own' ? box.value.trim() : pick === null ? '' : rows[pick].label)
+  const refresh = () => {
+    const isSent = sent.has(one.id)
+    rows.forEach((item, index) => {
+      item.row.classList.toggle('on', pick === index)
+      item.row.setAttribute('aria-checked', String(pick === index))
+      item.row.disabled = isSent
+    })
+    own.classList.toggle('on', pick === 'own')
+    box.disabled = isSent
+    send.disabled = isSent || chosen() === ''
+    state.textContent = isSent ? 'Sent. Waiting for the dashboard to take it…' : ''
+  }
+  const submit = async () => {
+    const text = chosen()
+    if (text === '' || sent.has(one.id)) return
+    sent.add(one.id)
+    refresh()
+    const isTaken = await act({ type: 'answer', id: one.id, answer: text })
+    if (!isTaken) sent.delete(one.id)
+    refresh()
+    // On to the next question that still waits, if there is one.
+    if (isTaken) {
+      const open = last && last.view && last.view.decisions ? last.view.decisions : []
+      const next = open.find(other => !sent.has(other.id))
+      if (next) showing = next.id
+    }
+    drawNeeds()
+    drawStatus()
+  }
+  send.onclick = submit
+  box.onkeydown = event => { if (event.key === 'Enter') submit() }
+  refresh()
+  // For the keyboard: pick the answer at a place, and send what is picked.
+  // The focus goes to "Send answer", so the Enter that follows is that
+  // button's own click, wherever the focus was before (on "Close" when the
+  // window has just opened, or on an answer that was clicked).
+  const pickAt = index => {
+    if (sent.has(one.id) || index >= rows.length) return false
+    pick = index
+    refresh()
+    send.focus()
+    return true
+  }
+  return { node, age, refresh, pickAt, submit, hasPick: () => chosen() !== '', keyRows: rows.map(item => item.row) }
+}
+
+// The question the keys act on: the one the window was opened at, or the
+// first one it shows. Keys answer only in an open window, never from the
+// board, so a stray key press cannot answer a question nobody is reading.
+// A question that was just sent stays on the page until the board drops it:
+// the keys move on to the next one that still waits.
+const keyPanel = () => {
+  if (!openRepo) return null
+  const shown = [...panels.entries()].filter(([id, panel]) =>
+    !sent.has(id) && panel.node.isConnected && panel.node.offsetParent !== null)
+  const current = shown.find(([id]) => id === showing) || shown[0]
+  return current ? current[1] : null
+}
+// The key hints are drawn for the eye; `aria-keyshortcuts` says the same to
+// a screen reader, on the answers of the one question the keys act on.
+const markKeys = () => {
+  const active = keyPanel()
+  for (const panel of panels.values()) {
+    panel.node.classList.toggle('keys', panel === active)
+    panel.keyRows.forEach((row, index) => {
+      if (panel === active) row.setAttribute('aria-keyshortcuts', String(index + 1))
+      else row.removeAttribute('aria-keyshortcuts')
+    })
+  }
+}
+
+// The column lists what waits for an answer. A click opens the question in
+// the window of the project that asks, which is the one place to answer.
+// Nothing here rebuilds a panel, so what was picked or typed stays.
+const drawNeeds = () => {
+  const view = last && last.view
+  const open = view && view.decisions ? view.decisions : []
+  for (const id of [...panels.keys()]) {
+    if (!open.some(one => one.id === id)) panels.delete(id)
+  }
+  for (const one of open) {
+    if (!panels.has(one.id)) panels.set(one.id, need(one))
+    const panel = panels.get(one.id)
+    panel.age.textContent = one.age
+    panel.refresh()
+  }
+  const slot = document.getElementById('needs-slot')
+  // The view lists everything that waits for the user, what unblocks the
+  // most first: hand work, questions, pull requests that can be merged,
+  // releases that can be published. A board from before that list existed
+  // is shown the old way: hand work, then the questions.
+  const lists = view && view.steps ? view.steps : []
+  const rows = view && view.needs ? view.needs : [
+    ...lists.map(list => {
+      const now = list.steps.find(step => step.isActive)
+      return {
+        label: 'Your steps', project: list.project, age: list.progress,
+        text: list.title + (now ? ': ' + now.text : ''), holds: null, open: { project: list.project },
+      }
+    }),
+    ...open.map(one => ({
+      label: one.kind, project: one.project, age: one.age, text: one.question, holds: null,
+      open: { project: one.project, decision: one.id },
+    })),
+  ]
+  document.getElementById('needs').classList.toggle('open', rows.length > 0)
+  document.getElementById('needs-title').textContent = 'Needs you'
+  document.getElementById('needs-count').textContent = rows.length > 0 ? String(rows.length) : ''
+  // Built anew only when what it shows changed: a row that has the keyboard
+  // focus, or text marked in it, then stays as it is from board to board.
+  const isLoading = !view || view.isLoading
+  const empty = !isLoading
+    ? 'Nothing waits for you.'
+    : isReachable
+      ? 'Loading what waits for you…'
+      : 'The dashboard is not running, so nothing can be listed.'
+  const sig = JSON.stringify([rows, rows.length === 0 ? empty : '', [...sent]])
+  if (slot.dataset.sig !== sig) {
+    slot.dataset.sig = sig
+    if (rows.length === 0) {
+      slot.replaceChildren(el('p', 'none', empty))
+    } else {
+      slot.replaceChildren(...rows.map(one => {
+        const row = el('button', 'nrow')
+        row.type = 'button'
+        const who = el('span', 'w')
+        who.append(el('span', 'k', one.label), el('span', 'p', projectLabel(one.project)))
+        const what = el('span', 'x', one.text)
+        if (one.open.decision && sent.has(one.open.decision)) {
+          what.append(el('span', 'h plain', 'Sent. Waiting for the dashboard to take it…'))
+        }
+        // Why it stands this high, in short: the project has its own column,
+        // so "behind <project>" need not be said a second time.
+        const when = el('span', 'a')
+        if (one.holds) when.append(el('span', 'h', one.holds.replace(' behind ' + one.project, '')))
+        if (one.age) when.append(el('span', '', one.age))
+        row.append(who, what, when)
+        row.onclick = () => openWin(one.open.project, one.open.decision)
+        return row
+      }))
+    }
+  }
+  drawWin()
+  markKeys()
+  // The browser tab says how many things wait, so the page need not be open.
+  const waiting = view && view.tiles ? view.tiles.find(one => one.label === 'Waiting on you') : null
+  const count = waiting ? Number(waiting.value) : 0
+  document.title = (count > 0 ? '(' + count + ') ' : '') + 'Dashboard'
+}
+
+// The click only asks; the foot changes once a board says what came of it.
+// Until that board comes, at most for the time below, the button says the
+// click is on its way: it answers the press and claims nothing more.
+const TEST_ASKING_MS = 3000
+let testAsked = null  // { at, board }: a click no board has answered yet
+const isTestAsking = () =>
+  testAsked !== null &&
+  Date.now() - testAsked.at < TEST_ASKING_MS &&
+  (last ? last.sentAt : 0) === testAsked.board
+document.getElementById('test-alert').onclick = () => {
+  if (testWaitLeft() > 0 || isTestAsking()) return
+  testAsked = { at: Date.now(), board: last ? last.sentAt : 0 }
+  drawStatus()
+  act({ type: 'testAlert' }).then(() => drawStatus())
+  setTimeout(drawStatus, TEST_ASKING_MS + 50)
+}
+document.getElementById('restart-ask').onclick = () => confirmBox(
+  'Ask every working session to save, so that you can restart the Claude app? The page says when it is safe.',
+  'Ask them',
+  () => act({ type: 'restart', want: 'ask' }).then(() => drawStatus()),
+)
+document.getElementById('hold-all').onclick = () => confirmBox(
+  'Hold all sessions? Every working session saves and stops, and nothing starts until you let sessions run.',
+  'Hold all',
+  () => act({ type: 'holdAll', on: true }).then(() => drawStatus()),
+)
+document.getElementById('win-close').onclick = () => closeWin()
+// A click beside the window closes it, but only one that also began there:
+// marking text in an answer and letting go outside must not.
+let pressedBeside = false
+document.getElementById('win').onmousedown = event => { pressedBeside = event.target.id === 'win' }
+document.getElementById('win').onclick = event => {
+  if (event.target.id === 'win' && pressedBeside) closeWin()
+}
+document.addEventListener('keydown', event => {
+  // The confirm box for a merge closes first, by itself.
+  if (event.key === 'Escape' && openRepo && !document.querySelector('dialog[open]')) closeWin()
+})
+// While the window is open the keyboard stays in it: Tab from its last
+// control goes to its first, and Shift+Tab from its first to its last.
+document.getElementById('win').addEventListener('keydown', event => {
+  if (event.key !== 'Tab' || document.querySelector('dialog[open]')) return
+  const box = document.querySelector('.winbox')
+  const all = [...box.querySelectorAll('button, a[href], input, select, textarea, summary, [tabindex]')]
+    .filter(node => node.tabIndex >= 0 && !node.disabled && node.offsetParent !== null)
+  if (all.length === 0) return
+  const first = all[0]
+  const end = all[all.length - 1]
+  if (event.shiftKey && (document.activeElement === first || !box.contains(document.activeElement))) {
+    event.preventDefault()
+    end.focus()
+  } else if (!event.shiftKey && (document.activeElement === end || !box.contains(document.activeElement))) {
+    event.preventDefault()
+    first.focus()
+  }
+})
+// 1 to 4 pick an answer of the question in view, Enter sends it. Not while a
+// box is open, not while typing, and not with a modifier key (those belong
+// to the browser). Enter on a button stays that button's own click.
+document.addEventListener('keydown', event => {
+  if (event.ctrlKey || event.metaKey || event.altKey || event.repeat) return
+  if (document.querySelector('dialog[open]')) return
+  const target = event.target instanceof Element ? event.target : null
+  if (target && target.closest('input, textarea, select, [contenteditable]')) return
+  const panel = keyPanel()
+  if (!panel) return
+  if (/^[1-4]$/.test(event.key)) {
+    if (panel.pickAt(Number(event.key) - 1)) event.preventDefault()
+  } else if (event.key === 'Enter' && !(target && target.closest('button, a, summary')) && panel.hasPick()) {
+    event.preventDefault()
+    panel.submit()
+  }
+})
+
+const list = one => {
+  const node = el('section', one.tone === 'warn' ? 'warn' : '')
+  const items = el('ul')
+  for (const item of one.items) items.append(el('li', '', item))
+  node.append(el('h2', '', one.title), items)
+  return node
+}
+
+
+// Ideas the sessions offer, each with "Take it" and "Not now". `ideaSent`
+// holds the ids clicked here and when, so one cannot be answered twice; a
+// click the dashboard did not take gives the buttons back (the banner says
+// why), and so does one that a later board still shows unanswered (`poll`).
+// In a project's window a long text is cut to two lines, the rest behind a click.
+const ideaSent = new Map()
+const IDEA_LONG = 160
+const ideaItems = (ideas, isWindow) => ideas.map(idea => {
+  const item = el('li')
+  const acts = el('div', 'acts')
+  const take = el('button', '', 'Take it')
+  const later = el('button', 'quiet', 'Not now')
+  for (const [button, action, words] of [[take, 'take', 'Take it'], [later, 'notnow', 'Not now']]) {
+    button.type = 'button'
+    button.dataset.fkey = action + ':' + idea.id
+    // Several ideas stand under each other: each button says whose it is.
+    button.setAttribute('aria-label', words + ': ' + idea.title)
+    button.disabled = ideaSent.has(idea.id)
+    button.onclick = async () => {
+      ideaSent.set(idea.id, Date.now())
+      take.disabled = later.disabled = true
+      if (!(await act({ type: 'idea', id: idea.id, action }))) ideaSent.delete(idea.id)
+      draw()
+      drawWin()
+      drawStatus()
+    }
+  }
+  acts.append(take, later, el('span', 'small iage', idea.age))
+  const isCut = isWindow && (idea.text.length > IDEA_LONG || idea.text.includes('\n')) && !winOpen.has('idea:' + idea.id)
+  // Cut, its paragraphs run on in one line, so the cut ends in an ellipsis
+  // and not in a line of its own.
+  item.append(el('div', 't', idea.title), el('div', 'x' + (isCut ? ' clamp2' : ''), isCut ? idea.text.replace(/\s*\n\s*/g, ' ') : idea.text))
+  if (isWindow && (idea.text.length > IDEA_LONG || idea.text.includes('\n'))) {
+    item.append(disclose('idea:' + idea.id, isCut ? 'More' : 'Less'))
+  }
+  item.append(acts)
+  return item
+})
+// Built anew only when an idea or a click changed, so marked text and the
+// keyboard's place stay; the ages, which tick, are written in place.
+const drawIdeas = (list, ideas, isWindow) => {
+  const sig = JSON.stringify([
+    ideas.map(idea => [idea.id, idea.title, idea.text, ideaSent.has(idea.id)]),
+    isWindow ? ideas.map(idea => winOpen.has('idea:' + idea.id)) : [],
+  ])
+  if (list.dataset.sig !== sig) {
+    list.dataset.sig = sig
+    const focused = document.activeElement
+    const fkey = focused && list.contains(focused) ? focused.dataset.fkey : null
+    list.replaceChildren(...ideaItems(ideas, isWindow))
+    const again = fkey ? [...list.querySelectorAll('[data-fkey]')].find(one => one.dataset.fkey === fkey) : null
+    if (again) again.focus({ preventScroll: true })
+    return
+  }
+  list.querySelectorAll('.iage').forEach((age, index) => {
+    const text = ideas[index] ? ideas[index].age : ''
+    if (age.textContent !== text) age.textContent = text
+  })
+}
+
+// What the orchestrator proposes for the setup itself (a skill, a hook).
+const setupIdeas = view => {
+  const ideas = view.ideas || []
+  if (ideas.length === 0) return []
+  const node = el('section', 'wishes')
+  const list = el('ul', 'ideas')
+  list.append(...ideaItems(ideas))
+  node.append(
+    el('h2', '', ideas.length === 1 ? '1 proposal for your setup' : ideas.length + ' proposals for your setup'),
+    el('p', 'small', 'A skill or a hook the orchestrator would add. Nothing is installed before you take it.'),
+    list,
+  )
+  return [node]
+}
+
+// The projects the user asked for that do not exist yet: what was asked, and
+// whether the orchestrator has a question about it.
+const wishes = view => {
+  const asked = view.proposals || []
+  const said = warningsWith(['Project not added:', 'The session could not be told about the new project'])
+  if (asked.length + said.length === 0) return []
+
+  const node = el('section', 'wishes')
+  node.append(el('h2', '', 'New projects you asked for'))
+  for (const one of asked) {
+    const item = el('div', 'wish')
+    const open = questionsOf(one.name)
+    const top = el('div', 'chips')
+    top.append(el('span', 'name', one.name), el('span', 'small', one.age))
+    if (open.length > 0) {
+      const chip = el('button', 'chip warn', open.length + (open.length === 1 ? ' question' : ' questions') + ' for you')
+      chip.type = 'button'
+      chip.onclick = () => openWin(one.name, open[0].id)
+      top.append(chip)
+    } else {
+      top.append(el('span', 'small', 'Nothing is created yet. The orchestrator asks you first.'))
+    }
+    item.append(top, el('div', 'x', one.text))
+    node.append(item)
+  }
+  node.append(...said.map(text => el('div', 'bad', text)))
+  // A project the dashboard did not take: its name and text go back into
+  // the form, so nothing has to be typed again.
+  if (npSent && said.some(text => text.startsWith('Project not added:'))) {
+    const back = el('button', '', 'Put my text back')
+    back.type = 'button'
+    back.onclick = () => openNewProject(npSent)
+    node.append(back)
+  }
+  return [node]
+}
+
+// The form behind "Add a project". It only asks: the dashboard creates nothing.
+const NEW_NAME = /^[a-z0-9][a-z0-9-]{1,39}$/
+const newProject = () => {
+  const byId = id => document.getElementById(id)
+  const box = byId('newproject')
+  const name = byId('np-name')
+  const text = byId('np-text')
+  const state = byId('np-state')
+  const yes = byId('np-yes')
+  let isSending = false
+  const check = () => {
+    const isName = NEW_NAME.test(name.value)
+    const isText = text.value.trim().length >= 10
+    yes.disabled = isSending || !isName || !isText
+    state.textContent = name.value !== '' && !isName
+      ? 'The name is 2 to 40 small letters, digits and dashes, and starts with a letter or digit.'
+      : text.value !== '' && !isText ? 'Say in at least 10 characters what it should do.' : ''
+  }
+  name.oninput = check
+  text.oninput = check
+  byId('np-no').onclick = () => box.close()
+  yes.onclick = async () => {
+    if (isSending) return
+    isSending = true
+    check()
+    const sent = { name: name.value, text: text.value }
+    const isTaken = await act({ type: 'newproject', ...sent })
+    isSending = false
+    if (isTaken) {
+      // Kept until the page shows the project, in case it is not taken.
+      npSent = sent
+      name.value = ''
+      text.value = ''
+      box.close()
+    }
+    check()
+    if (!isTaken) state.textContent = 'Not sent. Try again.'
+    drawStatus()
+  }
+  openNewProject = values => {
+    if (values) {
+      name.value = values.name
+      text.value = values.text
+      npSent = null
+    }
+    check()
+    if (!box.open) box.showModal()
+    name.focus()
+  }
+  byId('project-add').onclick = () => openNewProject(null)
+}
+// The last name and text sent from the form, and the way to open the form
+// with them again.
+let npSent = null
+let openNewProject = () => {}
+newProject()
+
+// "Your answers": every decision the user made, newest first. The helper
+// reads the log each time the view opens; the search runs here, over the
+// question, the answer, the project and the kind, as the user types. Each
+// word typed must be found, in any order.
+const answersView = () => {
+  const byId = id => document.getElementById(id)
+  const box = byId('answers')
+  const search = byId('an-search')
+  const state = byId('an-state')
+  const list = byId('an-list')
+  let all = []
+  // False while the log loads and when it could not be loaded: typing in
+  // the search must not turn either line into "No answers yet."
+  let isLoaded = false
+  // The log is a file a hand can have edited: nothing but text is drawn.
+  const text = value => (typeof value === 'string' ? value : '')
+  const day = at => (typeof at === 'number'
+    ? new Date(at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })
+    : '')
+  const entry = one => {
+    const node = el('li')
+    const who = el('div', 'who')
+    who.append(
+      el('span', 'pill dim', text(one.kind) || 'Decision'),
+      el('span', '', text(one.project)),
+      el('span', '', day(one.answeredAt)),
+    )
+    node.append(who, el('div', 'q', text(one.question)), el('div', 'a', text(one.answer)))
+    return {
+      node,
+      hay: [one.project, one.kind, one.question, one.answer, one.id].map(text).join('\n').toLowerCase(),
+    }
+  }
+  const show = () => {
+    if (!isLoaded) return
+    const words = search.value.toLowerCase().split(/\s+/).filter(Boolean)
+    const found = all.filter(one => words.every(word => one.hay.includes(word)))
+    list.replaceChildren(...found.map(one => one.node))
+    state.textContent = all.length === 0
+      ? 'No answers yet.'
+      : words.length === 0
+        ? all.length + (all.length === 1 ? ' answer' : ' answers') + ', newest first'
+        : found.length === 0
+          ? 'Nothing matches.'
+          : found.length + ' of ' + all.length
+  }
+  byId('answers-open').onclick = async () => {
+    search.value = ''
+    all = []
+    isLoaded = false
+    list.replaceChildren()
+    state.textContent = 'Loading…'
+    if (!box.open) box.showModal()
+    search.focus()
+    try {
+      const answer = await fetch('/answers', { cache: 'no-store' })
+      if (!answer.ok) throw new Error('not served')
+      const got = (await answer.json()).answers
+      all = (Array.isArray(got) ? got : []).map(entry)
+      isLoaded = true
+      show()
+    } catch {
+      state.textContent = 'Your answers could not be loaded. Is the dashboard on? Reload the page and try again.'
+    }
+  }
+  byId('an-close').onclick = () => box.close()
+  search.oninput = show
+}
+answersView()
+
+const draw = () => {
+  const body = document.getElementById('body')
+  const view = last && last.view
+  const top = document.getElementById('tiles')
+  // The button shows only when the dashboard knows about new projects.
+  document.getElementById('project-add').hidden = !view || view.proposals === undefined
+  drawNeeds()
+  drawHold()
+  drawRestart()
+  if (!view || view.isLoading) {
+    top.replaceChildren()
+    body.replaceChildren(el('p', 'empty', isReachable
+      ? 'Loading the dashboard…'
+      : 'The dashboard is not running. Type /dashboard in the orchestrator session.'))
+    return
+  }
+  const tiles = el('div', 'kpis')
+  tiles.append(...view.tiles.map(tile))
+  top.replaceChildren(tiles)
+  // Projects whose plan is complete, with nothing open, go apart at the end.
+  // A board from older hooks marks none, and every project stays in the list.
+  const going = view.cards.filter(one => one.isFinished !== true)
+  const done = view.cards.filter(one => one.isFinished === true)
+  const cards = el('div', 'rtiles')
+  cards.append(...going.map(card))
+  const finished = el('section', 'wishes')
+  const doneCards = el('div', 'rtiles')
+  doneCards.append(...done.map(card))
+  finished.append(el('h2', '', 'Finished'), doneCards)
+  const lists = el('div', 'lists')
+  // What was merged lately is in each project's window, not on the board.
+  lists.append(...view.sections.filter(part => part.title !== 'Since yesterday').map(list))
+  body.replaceChildren(
+    ...(going.length > 0 ? [cards] : []),
+    ...(done.length > 0 ? [finished] : []),
+    ...setupIdeas(view),
+    ...wishes(view),
+    lists,
+  )
+}
+
+// The foot says how the last alert went. A board from before that line
+// existed has none; then neither the line nor the button shows, because the
+// dashboard behind such a board would not know the click.
+const drawFoot = view => {
+  const foot = document.getElementById('foot')
+  const alerts = view && view.alerts
+  foot.hidden = !(alerts && alerts.text)
+  if (foot.hidden) return
+  // Each is written only when it changed: this runs every second, and a
+  // text that is written anew cannot be selected.
+  const line = document.getElementById('alerts-line')
+  if (line.textContent !== alerts.text) line.textContent = alerts.text
+  const tone = alerts.tone === 'warn' ? 'warn' : ''
+  if (line.className !== tone) line.className = tone
+  const button = document.getElementById('test-alert')
+  const isWaiting = testWaitLeft() > 0
+  const isAsking = !isWaiting && isTestAsking()
+  // Marked as unavailable, not disabled: a disabled button would lose the
+  // keyboard focus that is on it right after the click.
+  const marked = isWaiting || isAsking ? 'true' : 'false'
+  if (button.getAttribute('aria-disabled') !== marked) button.setAttribute('aria-disabled', marked)
+  const label = isWaiting
+    ? 'One test alert is sent per 30 seconds'
+    : isAsking
+      ? 'Asking the dashboard…'
+      : 'Send a test alert'
+  if (button.textContent !== label) button.textContent = label
+}
+
+const drawStatus = () => {
+  const fresh = document.getElementById('fresh')
+  const banners = document.getElementById('banners')
+  const notes = []
+  const view = last && last.view
+  const silentFor = last && last.sentAt ? Date.now() + skew - last.sentAt : null
+
+  if (!isReachable) {
+    notes.push(['bad', 'Not updating: the dashboard helper on this PC cannot be reached. The numbers below are old.'])
+  } else if (silentFor !== null && silentFor > SILENT_AFTER_MS) {
+    notes.push(['bad', 'Not updating: the managing session has sent nothing for ' + ago(silentFor).replace(' ago', '') + '. The numbers below are old.'])
+  }
+  if (view && view.error) notes.push(['warn', view.error])
+  if (problem) notes.push(['warn', problem])
+
+  banners.replaceChildren(...notes.map(([tone, text]) => el('div', 'banner ' + tone, text)))
+  const parts = []
+  if (view && view.footer && view.footer.text) parts.push(view.footer.text)
+  if (silentFor !== null) parts.push('page updated ' + ago(silentFor))
+  fresh.textContent = parts.join(' · ') || 'Connecting…'
+  fresh.className = 'sub' + (notes.some(note => note[0] === 'bad') || (view && view.footer && view.footer.tone === 'warn') ? ' warn' : '')
+  drawWinLink()
+  drawFoot(view)
+}
+
+const poll = async () => {
+  try {
+    const answer = await fetch('/board', { cache: 'no-store' })
+    if (!answer.ok) throw new Error('status ' + answer.status)
+    const next = await answer.json()
+    skew = next.now - Date.now()
+    isReachable = true
+    if (!last || next.sentAt !== last.sentAt) {
+      last = next
+      // A new board has arrived: whatever it shows is the truth now. A merge
+      // asked from here is over once its button is gone or an error shows.
+      for (const key of [...merging]) {
+        const card = next.view && next.view.cards.find(one => key.startsWith(one.repo + '#'))
+        // The first pull request stands on the card, the others in its window.
+        const shown = card ? [card, ...((card.detail && card.detail.morePulls) || [])] : []
+        const still = shown.find(one => one.merge && key === one.merge.repo + '#' + one.merge.pr)
+        if (!still || still.mergeNote) merging.delete(key)
+      }
+      // The same for a publish: over once the draft is gone from its card, or
+      // a board sent after the click says why it failed (one from before the
+      // click may still carry the line of an earlier try). And after two
+      // minutes in any case: a click lost on the way must not leave the
+      // button dead.
+      for (const [key, at] of [...publishing]) {
+        const card = next.view && next.view.cards.find(one => one.draft && key === one.draft.repo + '@' + one.draft.tag)
+        const isOver = !card || (card.publishNote && next.sentAt > at) || next.now - at > PUBLISH_SHOWN_MS
+        if (isOver) publishing.delete(key)
+      }
+      const open = new Set(next.view && next.view.decisions ? next.view.decisions.map(one => one.id) : [])
+      for (const id of [...sent]) if (!open.has(id)) sent.delete(id)
+      // A clicked idea is over once the board no longer offers it. One a
+      // board still offers twenty seconds later was never taken (the click
+      // was lost on the way): its buttons come back.
+      const offered = new Set(
+        next.view
+          ? [...(next.view.ideas || []), ...next.view.cards.flatMap(one => (one.detail && one.detail.ideas) || [])].map(one => one.id)
+          : [],
+      )
+      for (const [id, at] of [...ideaSent]) {
+        if (!offered.has(id) || Date.now() - at > 20000) ideaSent.delete(id)
+      }
+      // A clicked priority stays shown until a board has it, or for ten
+      // seconds: a board that was already on its way must not flick it back.
+      for (const [repo, click] of [...asked]) {
+        const card = next.view && next.view.cards.find(one => one.repo === repo)
+        const isShown = card && card.priority && card.priority.value === click.value
+        if (isShown || Date.now() - click.at > 10000) asked.delete(repo)
+      }
+      draw()
+    } else {
+      last.actionToken = next.actionToken
+    }
+  } catch {
+    isReachable = false
+    if (!last) draw()
+  }
+  drawStatus()
+}
+
+poll()
+setInterval(poll, POLL_MS)
+setInterval(drawStatus, 1000)
+</script>
+</body>
+</html>

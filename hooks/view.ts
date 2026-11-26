@@ -1,0 +1,1628 @@
+// Turns a board into what the page shows: tiles, one card per project and a
+// few lists. Only words and tones here, so every label and number on screen
+// can be tested without drawing anything. The page (server/page.html) draws
+// this as it is and decides nothing itself.
+
+import type {
+  AlertState,
+  AppSession,
+  BadgeKind,
+  Dashboard,
+  DecisionKind,
+  Draft,
+  FeatureRequest,
+  HandStepKind,
+  HandStepState,
+  HistoryKind,
+  MergeMethod,
+  OpenPr,
+  PartState,
+  PrLook,
+  Priority,
+  Ready,
+  RequestState,
+  Row,
+  SessionsReport,
+  Slots,
+  StatusKind,
+  StepState,
+} from '../types'
+import { testAlertWait } from './actions'
+import { isNews } from './files'
+import { isOnlyUnchecked, saysReadyToMerge } from './ready'
+import { requestWords } from './requests'
+import { restartBand } from './restart'
+import type { RestartBand } from './restart'
+import { SESSIONS_STALE_MS, sessionsOf, straySessions } from './sessions'
+import { activeIndex, fingerprintOf, guessAnswerLines } from './steps'
+
+export type Tone = 'plain' | 'dim' | 'accent' | 'good' | 'warn' | 'bad'
+export type Tile = { label: string; value: string; sub: string; tone: Tone }
+export type Card = {
+  repo: string
+  meta: string
+  badge: { label: string; tone: Tone }
+  // The plan is complete (or verified) and nothing else is to be done: the
+  // page shows the card apart, at the end. Only such a card has the field.
+  isFinished?: true
+  segments: { state: StepState; title: string }[]
+  progress: string
+  status: string
+  statusAge: string | null
+  note: string | null
+  activity: string[]
+  moreActivity: string[]
+  // `headOid` is the commit this card describes. The page sends it back with
+  // the click, and the merge is refused if the pull request has moved on.
+  merge: {
+    repo: string
+    pr: number
+    headOid: string
+    label: 'Merge' | 'Merge anyway' | 'Merge without checks'
+    confirm: string
+  } | null
+  mergeNote: string | null
+  // The project's drafted release; absent without one. The page shows the
+  // button only when `canPublish` holds, and the note otherwise. The tag goes
+  // back with the click, and the release is published only if it is still
+  // that draft.
+  draft?: {
+    repo: string
+    tag: string
+    label: string
+    canPublish: boolean
+    note: string | null
+    confirm: string
+  }
+  // Why the last Publish click did nothing; absent when there is nothing to
+  // say. It can stand without a draft: the draft may be what went missing.
+  publishNote?: string
+  // What the project's session is doing as the app showed it, with the age
+  // of that reading; absent until the orchestrator has handed a list in.
+  session?: string
+  // One line on the open pull requests behind the first one; null without any.
+  otherPulls: string | null
+  // How many ideas the project's session offers, in words; null without any.
+  ideas: string | null
+  // Its place in the order of work, and what is left of its plan.
+  rank: string
+  left: string
+  waits: string | null
+  // The user's setting, with the three choices the card offers.
+  priority: { value: Priority; options: { value: Priority; label: string }[] }
+  // The parts of the ready check (four, or five while it waits for
+  // something); empty without a pull request.
+  ready: { state: PartState; text: string }[]
+  // What the shown pull request still lacks, for the row: what it waits
+  // for ("waits for the stick check"), then the parts that failed and those
+  // that are missing, by name. null when nothing lacks or there is none.
+  lacks: { waits: string | null; failed: string[]; missing: string[] } | null
+  // How many things happened in this project since the user last opened it.
+  unread: number
+  // What the project's window shows.
+  detail: {
+    summary: string | null
+    // `detail` is what the project's plan text says about the step.
+    // `stats` are short phrases on what the step took; empty without any.
+    track: { state: StepState | 'waiting'; name: string; note: string; detail: string | null; stats: string[] }[]
+    // The plan text's opening lines, and its sections that match no step.
+    planIntro: string | null
+    planExtras: { name: string; text: string }[]
+    // `detail` is the session's own account of a step, opened with a click.
+    // `stats`: the time since the step before, and the tokens in between.
+    // `at` is the line's own time, which tells two entries with the same
+    // words apart.
+    history: {
+      at: number
+      kind: string
+      text: string
+      age: string
+      isNew: boolean
+      detail: string | null
+      stats: string[]
+    }[]
+    // All the project's tokens and for how long they are counted; null
+    // until they were counted once.
+    totals: { tokens: string; since: string } | null
+    // Its tokens since Monday and in the week before; null without any.
+    week: string | null
+    hasOlder: boolean
+    // The look into the shown pull request; null without one. Everything
+    // but the title is empty until GitHub was asked about this commit.
+    pull: {
+      title: string
+      summary: string | null
+      total: string | null
+      files: { path: string; change: string }[]
+      more: string | null
+      findings: string[]
+    } | null
+    // What the project's session offers to improve, oldest first.
+    ideas: IdeaCard[]
+    // The open pull requests behind the first one, each with the same look
+    // and with its own ready lines and merge button.
+    morePulls: {
+      title: string
+      summary: string | null
+      total: string | null
+      files: { path: string; change: string }[]
+      more: string | null
+      findings: string[]
+      ready: { state: PartState; text: string }[]
+      merge: Card['merge']
+      mergeNote: string | null
+    }[]
+    // The user's feature requests for this project, newest first, each with
+    // where it stands in words.
+    requests: RequestLine[]
+    // The window's head and its four views, shaped for them. The fields
+    // above stay for a page from before the views.
+    views: WindowViews
+  }
+}
+export type RequestLine = {
+  id: string
+  text: string
+  state: string
+  tone: Tone
+  age: string
+  note: string | null
+}
+// One thing in "Now" that waits for the user: a question, or a list of hand
+// work with the numbers of the steps before and after its current one.
+export type WaitRow =
+  | { key: string; kind: 'question'; label: string; text: string; age: string; decision: string }
+  | {
+      key: string
+      kind: 'steps'
+      label: string
+      text: string
+      age: string
+      checklist: string
+      done: number[]
+      later: number[]
+      doneWords: string | null
+      laterWords: string | null
+    }
+export type PullBlock = {
+  key: string
+  // Where its title, button, findings, text and files are: 0 is
+  // `detail.pull` with the card's merge button, n is `detail.morePulls[n - 1]`.
+  source: number
+  // What it waits for first, then the four parts; each with a mark, so the
+  // colour is never the only sign.
+  ready: { state: PartState; mark: string; text: string }[]
+  isReady: boolean
+  // How many of its findings show before "All N findings".
+  findingsShown: number
+  allFindings: string | null
+}
+// `took` and `rounds` stand on the line; the other phrases and the tokens
+// only in the opened step.
+export type PlanLine = {
+  key: string
+  state: StepState | 'waiting'
+  name: string
+  words: string
+  took: string | null
+  rounds: string | null
+  more: string[]
+  tokens: string | null
+  hasText: boolean
+}
+// What a history entry took, apart from its words.
+export type HistoryViewLine = { took: string | null; tokens: string | null; hasAccount: boolean }
+// The views carry what the window needs shaped, and no long text twice: the
+// head's name, visibility and status are the card's; the summary, the plan's
+// and the steps' texts, the entries of the history, the pull requests and
+// their findings, the requests and the ideas stay in `detail`. Plan and
+// history lines are in the order of `detail.track` and `detail.history`;
+// pull request blocks, requests and ideas point into `detail` by `source`
+// or id.
+export type WindowViews = {
+  head: { caption: string }
+  now: {
+    count: number
+    waits: WaitRow[]
+    // The one row that is open when the window opens; null with several.
+    openFirst: string | null
+    pulls: PullBlock[]
+    release: { title: string; canPublish: boolean; note: string | null; publishNote: string | null } | null
+    // A failed merge or publish that has no block to stand in.
+    problems: string[]
+    session: string | null
+    empty: { text: string; last: { kind: string; text: string; age: string } | null } | null
+  }
+  plan: {
+    note: string | null
+    // What the row's head said before the window had views: merged, left, and what a step waits for.
+    facts: string
+    lines: PlanLine[]
+    openFirst: string | null
+    extras: string | null
+    empty: string | null
+  }
+  history: { week: string; allTime: string[]; lines: HistoryViewLine[]; hasOlder: boolean; empty: string | null }
+  requests: {
+    count: number
+    // Ids into `detail.requests` and `detail.ideas`.
+    open: string[]
+    closed: string[]
+    closedWords: string | null
+    ideas: string[]
+    ideasWords: string | null
+    empty: string | null
+  }
+}
+export type DecisionCard = {
+  id: string
+  project: string
+  kind: string
+  question: string
+  detail: string | null
+  // The first one is the recommended answer.
+  options: { label: string; hint: string | null }[]
+  age: string
+}
+export type Section = { title: string; items: string[]; tone: Tone }
+// One thing that waits for the user, wherever it lives: the next step of
+// hand work, a question, a pull request that can be merged, a release that
+// can be published, or a turn the orchestrator reported in its own words.
+// The page lists them in the order given and opens the project's window on a
+// click, at the question when the row is one.
+export type NeedRow = {
+  kind: 'steps' | 'question' | 'merge' | 'publish' | 'turn'
+  // The pill beside it: "Your steps", the kind of question, "Merge", ...
+  label: string
+  project: string
+  text: string
+  // Since when it waits, in words; null where no time is known.
+  age: string | null
+  // How many other projects wait behind this one, in words; null for none.
+  holds: string | null
+  open: { project: string; decision?: string }
+}
+export type View = {
+  isLoading: boolean
+  error: string | null
+  // Everything that waits for the user, what unblocks the most first.
+  needs: NeedRow[]
+  decisions: DecisionCard[]
+  tiles: Tile[]
+  footer: { text: string; tone: Tone }
+  // How the last alert went, for the foot of the page. `testWaitMs` is set
+  // while the dashboard takes no test alert click: how long that lasts from
+  // the moment this board was built.
+  alerts: { text: string; tone: Tone; testWaitMs?: number }
+  cards: Card[]
+  sections: Section[]
+  // Hand work for the user: one entry per open checklist.
+  steps: StepsCard[]
+  // The band of an open restart request; null without one.
+  restart: (RestartBand & { isOver: boolean }) | null
+  // Projects the user asked for that do not exist yet, oldest first.
+  proposals: { id: string; name: string; text: string; age: string }[]
+  // Proposals for the setup itself (a skill, a hook) that are still open,
+  // oldest first. A project's own ideas are on its card.
+  ideas: IdeaCard[]
+  // The user's "Hold all" switch. While it is on: the line the page shows,
+  // and beside it since when. They are apart so that the page can announce
+  // the line once and let the age tick on quietly.
+  holdAll: { isOn: boolean; text: string | null; age: string | null }
+}
+// An idea the user can take or put off. An offer, never a question.
+export type IdeaCard = { id: string; title: string; text: string; age: string }
+export type StepsCard = {
+  id: string
+  project: string
+  title: string
+  canFail: true
+  progress: string
+  steps: {
+    number: number
+    state: HandStepState
+    // Do, Check, Run, or Copy for a command that runs somewhere else.
+    label: string
+    // Where such a command runs, in a few words; null for this PC.
+    where: string | null
+    text: string
+    note: string | null
+    // What the user wrote when they said the step did not work.
+    userNote: string | null
+    // What the user is to type before Done, in a few words, and once the
+    // step is done what they typed. Both null on a step that asks nothing.
+    asks: string | null
+    answer: string | null
+    // How many lines the answer box starts with: as the step says, or
+    // guessed from `asks`. Null on a step that asks nothing.
+    asksLines: number | null
+    // True when the orchestrator could not read its run's result: the box
+    // for the answer stays although a result is shown.
+    keepAsks: boolean
+    // Shown exactly as it will be typed. The fingerprint goes back with a
+    // Run click, so a card that changed since it was drawn is refused.
+    command: string | null
+    fingerprint: string | null
+    cannotUndo: boolean
+    isActive: boolean
+    isRunning: boolean
+    result: { title: string; tail: string[]; age: string } | null
+  }[]
+}
+
+const PC_EVERY_MS = 15_000
+const GITHUB_EVERY_MS = 60_000
+// From these values on, a tile is flagged: the PC is close to its limit, or
+// most of a plan window is used up.
+const CPU_BUSY_PERCENT = 85
+const MEMORY_LOW_GB = 1.5
+const USAGE_HIGH_PERCENT = 80
+// How many finished steps a card shows before the rest go behind a click.
+const STEPS_SHOWN = 3
+// How many history entries of a project carry the session's own account.
+const DETAILS_SHOWN = 20
+// The helper takes a board of up to 1,000,000 bytes; this leaves room.
+const BOARD_MAX_BYTES = 900_000
+// How much a board leaves out to fit the page: 0 nothing, 1 the pull
+// requests' own texts, 2 also the plan texts and the steps' accounts.
+export type Lean = 0 | 1 | 2
+const TEXT_LEFT_OUT = 'The text is left out: the board is too large for the page.'
+
+export const KIND_LABELS: Record<DecisionKind, string> = {
+  plan: 'Phase plan',
+  merge: 'Merge',
+  design: 'Design change',
+  release: 'Release',
+  public: 'Make repo public',
+  privacy: 'Privacy exception',
+  dependency: 'New dependency',
+  other: 'Decision',
+}
+const METHOD_WORDS: Record<MergeMethod, string> = {
+  MERGE: 'merge commit',
+  SQUASH: 'squash',
+  REBASE: 'rebase',
+}
+
+// `waiting` is a session that works but waits for a long run of its own:
+// it still works, so it looks like working and says why it is quiet.
+// `hold` is the user's own hold. `blocked` cannot go on until something
+// else happens; it is yellow so the wait is seen, as a turn of the user's is.
+// `finished` has a complete plan and nothing open, which is good news;
+// `verified` has its final check done too. Words only, no tick mark.
+const BADGES: Record<BadgeKind, { label: string; tone: Tone }> = {
+  you: { label: 'Your turn', tone: 'warn' },
+  hold: { label: 'On hold', tone: 'dim' },
+  waiting: { label: 'Working, own run', tone: 'accent' },
+  working: { label: 'Working', tone: 'accent' },
+  blocked: { label: 'Waits', tone: 'warn' },
+  checks: { label: 'Checks run', tone: 'accent' },
+  finished: { label: 'Plan complete', tone: 'good' },
+  verified: { label: 'Plan verified', tone: 'good' },
+  idle: { label: 'Idle', tone: 'dim' },
+  error: { label: 'Problem', tone: 'bad' },
+}
+
+// The badge the model worked out from facts. A row built without one goes
+// by its status, as every row did before.
+const badgeKind = (row: Row): BadgeKind =>
+  row.badge ?? (row.isWaiting === true ? 'waiting' : row.status.state)
+const SEGMENT_ORDER: readonly StepState[] = ['done', 'active', 'planned']
+// What a step's block says when the pointer rests on it.
+const STEP_WORDS: Record<StepState, string> = {
+  done: 'merged',
+  active: 'in progress or in review',
+  planned: 'planned',
+}
+
+export const age = (atMs: number | null, nowMs: number): string => {
+  if (atMs === null) return 'never'
+
+  const seconds = Math.floor((nowMs - atMs) / 1000)
+  if (seconds < 5) return 'now'
+  if (seconds < 90) return `${seconds} s ago`
+
+  const minutes = Math.round(seconds / 60)
+  if (minutes < 90) return `${minutes} min ago`
+
+  const hours = Math.round(minutes / 60)
+
+  return hours < 48 ? `${hours} h ago` : `${Math.round(hours / 24)} d ago`
+}
+
+// Three missed refreshes in a row means the value can no longer be trusted
+// as current, so the pane says so instead of showing it as live.
+export const isStale = (atMs: number | null, nowMs: number, everyMs: number): boolean =>
+  atMs === null || nowMs - atMs > 3 * everyMs
+
+const percent = (part: number, total: number): number =>
+  total === 0 ? 0 : Math.round((100 * part) / total)
+
+const pcTiles = (board: Dashboard, nowMs: number): Tile[] => {
+  if (board.pc === null || isStale(board.pcAt, nowMs, PC_EVERY_MS)) {
+    const missing = { value: 'n/a', sub: 'PC values unavailable', tone: 'warn' as const }
+
+    return [
+      { label: 'Memory free', ...missing },
+      { label: 'CPU load', ...missing },
+    ]
+  }
+  const read = age(board.pcAt, nowMs)
+
+  return [
+    {
+      label: 'Memory free',
+      value: `${board.pc.freeGb} GB`,
+      sub: `of ${board.pc.totalGb} GB · ${read}`,
+      tone: board.pc.freeGb < MEMORY_LOW_GB ? 'warn' : 'plain',
+    },
+    {
+      label: 'CPU load',
+      value: `${board.pc.cpu}%`,
+      sub: read,
+      tone: board.pc.cpu >= CPU_BUSY_PERCENT ? 'warn' : 'plain',
+    },
+  ]
+}
+
+const PRIORITY_OPTIONS: { value: Priority; label: string }[] = [
+  { value: 'auto', label: 'Auto' },
+  { value: 'first', label: 'Do first' },
+  { value: 'hold', label: 'Hold' },
+]
+
+// How many repo sessions work against how many may. The sub-line says what
+// the orchestrator may do next: start one more, or nothing, and why.
+const sessionsTile = (slots: Slots, isAllHeld = false): Tile => {
+  const isOver = slots.working > slots.cap
+  const free = `${slots.free} slot${slots.free === 1 ? '' : 's'} free`
+
+  return {
+    label: 'Sessions working',
+    value: `${slots.working} of ${slots.cap}`,
+    sub: isAllHeld
+      ? 'all held by you'
+      : isOver
+        ? 'over the cap'
+        : !slots.mayStart
+          ? (slots.reason ?? 'no new starts')
+          : slots.isLoadKnown
+            ? free
+            : `${free} · PC load unknown`,
+    tone: isAllHeld || isOver || !slots.mayStart ? 'warn' : 'plain',
+  }
+}
+
+const isAllHeld = (board: Dashboard): boolean => (board.holds?.all ?? null) !== null
+
+// How the tile names each kind of thing that waits: one, and several.
+const NEED_WORDS: Record<NeedRow['kind'], readonly [string, string]> = {
+  question: ['question', 'questions'],
+  steps: ['list of steps', 'lists of steps'],
+  merge: ['merge', 'merges'],
+  publish: ['release', 'releases'],
+  turn: ['other', 'others'],
+}
+
+// Everything that waits for the user, in one list. What unblocks the most
+// comes first: a project that others wait behind outweighs one that stands
+// alone. Among equals, what has waited longest comes first; a merge or a
+// release has no such time and follows the dated ones.
+export const needsOf = (board: Dashboard, nowMs: number): NeedRow[] => {
+  const isRow = (repo: string): boolean => board.rows.some(row => row.repo === repo)
+  // A project holds up every other one that can do nothing else until it
+  // merges: all its open steps wait, and the first of them names this one.
+  // One with other work left, or one on hold, is not held up by it now.
+  const heldBy = (repo: string): number =>
+    isRow(repo)
+      ? board.rows.filter(
+          row =>
+            row.repo !== repo &&
+            row.group === 'waiting' &&
+            row.waitsOn?.startsWith(`${repo}: `) === true,
+        ).length
+      : 0
+  const holdsOf = (repo: string): string | null => {
+    const count = heldBy(repo)
+
+    return count === 0 ? null : `${count} project${count === 1 ? ' waits' : 's wait'} behind ${repo}`
+  }
+  const found: { row: NeedRow; since: number | null }[] = []
+  const add = (row: Omit<NeedRow, 'holds'>, since: number | null): void => {
+    found.push({ row: { ...row, holds: holdsOf(row.project) }, since })
+  }
+
+  for (const list of board.checklists ?? []) {
+    const step = list.steps[activeIndex(list)]
+    add(
+      {
+        kind: 'steps',
+        label: 'Your steps',
+        project: list.project,
+        text: step === undefined ? list.title : `${list.title}: ${step.text}`,
+        age: `posted ${age(list.postedAt, nowMs)}`,
+        open: { project: list.project },
+      },
+      list.postedAt,
+    )
+  }
+  for (const one of board.decisions) {
+    if (one.answer !== null) continue
+    add(
+      {
+        kind: 'question',
+        label: KIND_LABELS[one.kind],
+        project: one.project,
+        text: one.question,
+        age: `asked ${age(one.askedAt, nowMs)}`,
+        open: { project: one.project, decision: one.id },
+      },
+      one.askedAt,
+    )
+  }
+  for (const row of board.rows) {
+    for (const pull of row.pulls ?? []) {
+      const isUnchecked = isOnlyUnchecked(pull.ready)
+      if (pull.pr.hasConflicts || (!pull.ready.isReady && !isUnchecked)) continue
+      add(
+        {
+          kind: 'merge',
+          label: 'Merge',
+          project: row.repo,
+          text: `#${pull.pr.number} ${pull.pr.title}${isUnchecked ? ' (GitHub started no checks)' : ''}`,
+          age: null,
+          open: { project: row.repo },
+        },
+        null,
+      )
+    }
+    if (row.draft?.checks === 'SUCCESS') {
+      add(
+        {
+          kind: 'publish',
+          label: 'Publish',
+          project: row.repo,
+          text: `Release ${row.draft.tagName}`,
+          age: null,
+          open: { project: row.repo },
+        },
+        null,
+      )
+    }
+  }
+  // A turn the orchestrator reported in its own words: without this row the
+  // card would read "Your turn" and the list would not say why. It is left
+  // out when a row above already says the same: a question or a list of
+  // steps of that project, or its merge when the words are "ready to merge".
+  // A merge alone does not explain other words, such as a sign-in to make.
+  for (const row of board.rows) {
+    if (row.status.state !== 'you' || row.statusAt === null) continue
+
+    const others = found.filter(one => one.row.project === row.repo).map(one => one.row.kind)
+    const isExplained =
+      others.includes('question') ||
+      others.includes('steps') ||
+      (others.includes('merge') && saysReadyToMerge(row.status.text)) ||
+      (others.includes('publish') && /\bpublish/i.test(row.status.text))
+    if (isExplained) continue
+    add(
+      {
+        kind: 'turn',
+        label: 'Your turn',
+        project: row.repo,
+        text: row.status.text,
+        age: `reported ${age(row.statusAt, nowMs)}`,
+        open: { project: row.repo },
+      },
+      row.statusAt,
+    )
+  }
+
+  return found
+    .map((one, index) => ({ ...one, index, weight: heldBy(one.row.project) }))
+    .sort(
+      (a, b) =>
+        b.weight - a.weight ||
+        (a.since ?? Number.POSITIVE_INFINITY) - (b.since ?? Number.POSITIVE_INFINITY) ||
+        a.index - b.index,
+    )
+    .map(one => one.row)
+}
+
+const tilesOf = (board: Dashboard, nowMs: number): Tile[] => {
+  const released = board.rows
+    .filter(row => row.release !== null)
+    .map(row => `${row.repo} ${row.release}`)
+  const publicCount = board.rows.filter(row => row.visibility === 'PUBLIC').length
+  // The tile counts what the list "Needs you" shows, so the two can never
+  // disagree, and names the kinds in the list's own words.
+  const needs = needsOf(board, nowMs)
+  const kinds = (Object.keys(NEED_WORDS) as NeedRow['kind'][]).flatMap(kind => {
+    const count = needs.filter(one => one.kind === kind).length
+
+    return count === 0 ? [] : [`${count} ${NEED_WORDS[kind][count === 1 ? 0 : 1]}`]
+  })
+
+  return [
+    ...pcTiles(board, nowMs),
+    sessionsTile(board.slots, isAllHeld(board)),
+    {
+      label: 'Steps merged',
+      value: `${percent(board.merged, board.total)}%`,
+      sub: `${board.merged} of ${board.total}`,
+      tone: 'plain',
+    },
+    {
+      label: 'Waiting on you',
+      value: String(needs.length),
+      sub: kinds.join(', ') || 'nothing',
+      tone: needs.length > 0 ? 'warn' : 'plain',
+    },
+    // What all projects and the orchestrator used since Monday. The field is
+    // optional in the type, so a board built without it has no such tile.
+    ...(board.week ? [{ label: 'Tokens this week', ...board.week, tone: 'plain' as const }] : []),
+    {
+      label: 'Released',
+      value: String(released.length),
+      sub: released.join(', ') || 'no release yet',
+      tone: 'plain',
+    },
+    {
+      label: 'Public repos',
+      value: `${publicCount} of ${board.rows.length}`,
+      sub: `${board.rows.length - publicCount} private`,
+      tone: 'plain',
+    },
+    ...board.usage.map(
+      (one): Tile => ({
+        label: `Plan usage, ${one.name}`,
+        value: `${one.percent}%`,
+        // The app only learns this figure when the session gets a reply, so
+        // it can be older than the rest of the page.
+        sub: `${one.resets === undefined ? '' : `resets ${one.resets} · `}as of this session's last reply`,
+        tone: one.percent >= USAGE_HIGH_PERCENT ? 'warn' : 'plain',
+      }),
+    ),
+  ]
+}
+
+const USAGE_NAMES: Record<string, string> = {
+  five_hour: '5-hour',
+  seven_day: 'weekly',
+  spend_limit: 'spend limit',
+}
+const WEEKDAYS: readonly string[] = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+
+// A usage limit's kind as the app names it, in plain words. A weekly limit
+// of one model ("seven_day_opus") names the model; a kind not known here
+// still reads as words.
+export const usageName = (kind: string): string => {
+  const known = USAGE_NAMES[kind]
+  if (known !== undefined) return known
+
+  const words = (text: string): string => text.split('_').filter(Boolean).join(' ')
+  const model = kind.startsWith('seven_day_') ? words(kind.slice('seven_day_'.length)) : ''
+  if (model !== '') return `weekly, ${model.charAt(0).toUpperCase()}${model.slice(1)}`
+
+  return words(kind) || 'unnamed'
+}
+
+// When a limit resets, as the weekday and 24-hour time on this PC's clock.
+// `offsetMinutes` is what Date#getTimezoneOffset gives for that moment.
+export const resetWords = (atMs: number, offsetMinutes: number): string => {
+  const local = new Date(atMs - offsetMinutes * 60_000)
+  const two = (value: number): string => String(value).padStart(2, '0')
+
+  return `${WEEKDAYS[local.getUTCDay()] ?? ''} ${two(local.getUTCHours())}:${two(local.getUTCMinutes())}`
+}
+
+// Newest step first; the card shows a few and keeps the rest for a click.
+const stepsOf = (row: Row, nowMs: number): Pick<Card, 'activity' | 'moreActivity'> => {
+  const lines = [...row.activity].reverse().map(step => `${step.text} · ${age(step.at, nowMs)}`)
+
+  return { activity: lines.slice(0, STEPS_SHOWN), moreActivity: lines.slice(STEPS_SHOWN) }
+}
+
+// The merge button and the line beside it. The confirm text is what the
+// page shows before anything is merged, so it names exactly what will happen.
+const mergeFor = (
+  repo: string,
+  pr: OpenPr | null,
+  ready: Ready | null,
+  mergeError: string | null,
+): Pick<Card, 'merge' | 'mergeNote'> => {
+  const failed = mergeError === null ? null : `Merge failed: ${mergeError}`
+  if (pr === null) return { merge: null, mergeNote: failed }
+  if (pr.hasConflicts) {
+    return { merge: null, mergeNote: `#${pr.number} has conflicts and cannot be merged yet.` }
+  }
+
+  // The button reads "Merge" only when all four parts of the ready check
+  // hold. Otherwise the user may still merge, and the confirm text names
+  // every part that is missing or failed. When the one thing missing is
+  // checks GitHub never started, the button says exactly that.
+  const isReady = ready?.isReady === true
+  const isUnchecked = isOnlyUnchecked(ready)
+  const lines = (ready?.parts ?? [])
+    .filter(part => isReady || part.state !== 'ok')
+    .map(part => `${part.name}: ${part.text}.`)
+  const verdict = isReady
+    ? `Ready to merge. ${lines.join(' ')}`
+    : isUnchecked
+      ? 'NOT tested by GitHub: it started none of the checks of this pull request. Review, changelog and privacy hold.'
+      : `NOT ready to merge. ${lines.join(' ') || 'Nothing has been checked.'}`
+
+  return {
+    merge: {
+      repo,
+      pr: pr.number,
+      headOid: pr.headOid,
+      label: isReady ? 'Merge' : isUnchecked ? 'Merge without checks' : 'Merge anyway',
+      confirm: `Merge ${repo} #${pr.number} "${pr.title}" by ${pr.author}, from branch ${pr.branch}, into main (${METHOD_WORDS[pr.method]})? ${verdict}`,
+    },
+    mergeNote: failed,
+  }
+}
+
+// The card's own button is for the first open pull request.
+const mergeOf = (row: Row): Pick<Card, 'merge' | 'mergeNote'> =>
+  mergeFor(row.repo, row.pr, row.ready, row.mergeError)
+
+const readyLines = (ready: Ready | null): { state: PartState; text: string }[] =>
+  (ready?.parts ?? []).map(part => ({ state: part.state, text: `${part.name}: ${part.text}` }))
+
+const lacksOf = (row: Row): Card['lacks'] => {
+  const parts = row.pr === null ? [] : (row.ready?.parts ?? [])
+  const wait = parts.find(part => part.name === 'Waits for')
+  const namesOf = (state: PartState): string[] =>
+    parts.filter(part => part.state === state && part !== wait).map(part => part.name.toLowerCase())
+  const failed = namesOf('failed')
+  const missing = namesOf('missing')
+  if (wait === undefined && failed.length === 0 && missing.length === 0) return null
+
+  return { waits: wait === undefined ? null : `waits for ${wait.text}`, failed, missing }
+}
+
+// One line on the card for the open pull requests behind the first one.
+const otherPullsOf = (row: Row): string | null => {
+  const others = (row.pulls ?? []).slice(1)
+  if (others.length === 0) return null
+
+  const words = others.map(
+    one =>
+      `#${one.pr.number} ${
+        one.pr.hasConflicts
+          ? 'has conflicts'
+          : one.ready.isReady
+            ? 'ready to merge'
+            : isOnlyUnchecked(one.ready)
+              ? 'all done except checks'
+              : 'not ready'
+      }`,
+  )
+
+  return `${others.length} more open: ${words.join(', ')}`
+}
+
+// What is left of a project's plan, and what holds it up. A hold says since
+// when, where the board knows it.
+const leftOf = (row: Row, board: Dashboard, nowMs: number): Pick<Card, 'left' | 'waits'> => {
+  const steps = `${row.left} step${row.left === 1 ? '' : 's'} left`
+  const heldAt = board.holds?.projects[row.repo]?.at
+  const left =
+    row.group === 'finished'
+      ? row.isVerified === true
+        ? 'plan verified'
+        : 'plan complete'
+      : row.group === 'hold'
+        ? `${steps}, on hold${heldAt === undefined ? '' : ` (${age(heldAt, nowMs)})`}`
+        : row.left === 0
+          ? 'nothing it can do now'
+          : steps
+  const waits =
+    row.waitsOn === null || row.group === 'finished' || row.group === 'hold'
+      ? null
+      : row.left === 0
+        ? `waits for ${row.waitsOn}`
+        : `a step waits for ${row.waitsOn}`
+
+  return { left, waits }
+}
+
+const HISTORY_WORDS: Record<HistoryKind, string> = {
+  step: 'Step',
+  answer: 'Your answer',
+  merge: 'Merge',
+  request: 'Request',
+  message: 'Your message',
+  note: 'Note',
+  hand: 'Your step',
+  release: 'Release',
+}
+
+const plural = (count: number, word: string): string =>
+  `${count} ${word}${count === 1 ? '' : 's'}`
+
+// What the window says about the shown pull request: the session's own text,
+// what it changes, and what the review found.
+const pullFor = (
+  pr: OpenPr,
+  look: PrLook | null,
+  findings: string[],
+  lean: Lean,
+): NonNullable<Card['detail']['pull']> => {
+  const hidden = look === null ? 0 : look.fileCount - look.files.length
+
+  return {
+    title: `#${pr.number} ${pr.title}`,
+    // A board that is too large leaves the pull request's own text out
+    // first, and says so: "no text" would be wrong.
+    summary: look === null || look.body === '' ? null : lean >= 1 ? TEXT_LEFT_OUT : look.body,
+    total:
+      look === null
+        ? null
+        : `${plural(look.fileCount, 'file')} changed, +${look.additions} -${look.deletions} lines`,
+    files: (look?.files ?? []).map(file => ({
+      path: file.path,
+      change: `+${file.additions} -${file.deletions}`,
+    })),
+    more: hidden > 0 ? `and ${plural(hidden, 'more file')}` : null,
+    findings,
+  }
+}
+
+const pullOf = (row: Row, lean: Lean): Card['detail']['pull'] =>
+  row.pr === null ? null : pullFor(row.pr, row.look, row.findings, lean)
+
+// The open pull requests behind the first one, each with what the card and
+// the window show for the first: the look into it, its ready lines and its
+// own merge button.
+const morePullsOf = (row: Row, lean: Lean): Card['detail']['morePulls'] =>
+  (row.pulls ?? []).slice(1).map(one => ({
+    ...pullFor(one.pr, one.look, one.findings, lean),
+    ready: readyLines(one.ready),
+    ...mergeFor(row.repo, one.pr, one.ready, one.mergeError),
+  }))
+
+// A request that waits for the user stands out; one that is done or dropped
+// steps back.
+const REQUEST_TONES: Record<RequestState, Tone> = {
+  saved: 'plain',
+  planning: 'accent',
+  plan: 'warn',
+  approved: 'accent',
+  built: 'good',
+  dropped: 'dim',
+}
+
+const requestLine = (one: FeatureRequest, nowMs: number): RequestLine => ({
+  id: one.id,
+  text: one.text,
+  state: requestWords[one.state],
+  tone: REQUEST_TONES[one.state],
+  age: `asked ${age(one.askedAt, nowMs)}`,
+  note: one.note,
+})
+
+const requestsFor = (board: Dashboard, repo: string): FeatureRequest[] =>
+  (board.requests ?? []).filter(one => one.project === repo).sort((a, b) => b.askedAt - a.askedAt)
+
+const requestsOf = (board: Dashboard, repo: string, nowMs: number): RequestLine[] =>
+  requestsFor(board, repo).map(one => requestLine(one, nowMs))
+
+// The open ideas of one project ("*" is the setup itself), oldest first, as
+// they were offered.
+const ideasOf = (board: Dashboard, project: string, nowMs: number): IdeaCard[] =>
+  (board.ideas ?? [])
+    .filter(one => one.project === project)
+    .sort((a, b) => a.askedAt - b.askedAt)
+    .map(one => ({ id: one.id, title: one.title, text: one.text, age: `offered ${age(one.askedAt, nowMs)}` }))
+
+const ideaWords = (count: number): string | null =>
+  count === 0 ? null : `${count} idea${count === 1 ? '' : 's'}`
+
+// What the project's window shows beyond its card: what the project is, its
+// plan as a track in the plan's own order, and what it did, newest first.
+// A board that would be too large for the page leaves out long texts, as
+// few as make it fit: at level 1 the pull requests' own texts, at level 2
+// also what the plan text says and the sessions' accounts of their steps.
+const detailOf = (row: Row, nowMs: number, board: Dashboard, lean: Lean): Omit<Card['detail'], 'views'> => ({
+  requests: requestsOf(board, row.repo, nowMs),
+  ideas: ideasOf(board, row.repo, nowMs),
+  pull: pullOf(row, lean),
+  morePulls: morePullsOf(row, lean),
+  summary: row.summary,
+  track: row.steps.map(step => {
+    const pr = step.pr === null ? '' : `, #${step.pr}`
+    const isWaiting = step.state !== 'done' && step.waits !== undefined
+
+    return {
+      state: isWaiting ? 'waiting' : step.state,
+      name: step.name,
+      note: isWaiting ? `waits for ${step.waits}` : `${STEP_WORDS[step.state]}${step.state === 'active' ? pr : ''}`,
+      detail: lean >= 2 ? null : (step.detail ?? null),
+      stats: step.stats ?? [],
+    }
+  }),
+  planIntro: lean >= 2 ? null : (row.planIntro ?? null),
+  planExtras: lean >= 2 ? [] : (row.planExtras ?? []),
+  history: row.history.map((line, index) => ({
+    at: line.at,
+    kind: HISTORY_WORDS[line.kind],
+    text: line.text,
+    age: age(line.at, nowMs),
+    isNew: row.seenAt !== null && isNews(line) && line.at > row.seenAt,
+    // Only the newest entries carry their account: the older lines of a
+    // long history would make the board too large.
+    detail: lean >= 2 || index >= DETAILS_SHOWN ? null : (line.detail ?? null),
+    stats: row.historyStats?.[index] ?? [],
+  })),
+  totals: row.totals ?? null,
+  week: row.week ?? null,
+  hasOlder: row.hasOlder,
+})
+
+// A drafted release may be published from the page only when the checks of
+// its tag's commit passed; otherwise the card says what stands in the way.
+// Failed checks of which GitHub is known to have started no job say so.
+const draftOf = (repo: string, draft: Draft): NonNullable<Card['draft']> => {
+  const tag = draft.tagName
+  const note =
+    draft.checks === 'SUCCESS'
+      ? null
+      : draft.checks === 'FAILURE' || draft.checks === 'ERROR'
+        ? draft.hasStarted === false
+          ? `Release ${tag} is drafted, but GitHub started no checks for it.`
+          : `Release ${tag} is drafted, but its checks failed.`
+        : draft.checks === null
+          ? `Release ${tag} is drafted; its checks are not known, so it cannot be published from here.`
+          : `Release ${tag} is drafted; its checks are still running.`
+
+  return {
+    repo,
+    tag,
+    label: `Publish ${tag}`,
+    canPublish: note === null,
+    note,
+    confirm: `Publish the drafted release ${tag} of ${repo} on GitHub? Everyone who can see the repo then sees it, and it cannot be taken back from here.`,
+  }
+}
+
+// A session as the app showed it. "Last active" was true when the list was
+// read; the age of the reading stands beside it wherever this is shown.
+const sessionWords = (session: AppSession, nowMs: number): string =>
+  session.state === 'idle' && session.lastActivityAt !== null
+    ? `idle, last active ${age(session.lastActivityAt, nowMs)}`
+    : session.state
+
+// A reading from before a restart of the dashboard is old whatever its age:
+// the restart itself may have stopped what it calls running.
+const readWords = (report: SessionsReport, nowMs: number): string => {
+  const isOld = report.wasRestored === true || nowMs - report.at > SESSIONS_STALE_MS
+
+  return `read ${age(report.at, nowMs)}${isOld ? ', may have changed' : ''}`
+}
+
+// The line on a project's card: its session that works, or else the one
+// that was active last, and how many more it has.
+const sessionLine = (board: Dashboard, repo: string, nowMs: number): string | null => {
+  const report = board.sessions
+  if (report === undefined) return null
+
+  const [first, ...more] = sessionsOf(report, repo)
+  const said =
+    first === undefined
+      ? 'No open session'
+      : `Session ${sessionWords(first, nowMs)}${more.length === 0 ? '' : ` (+${more.length} more)`}`
+
+  return `${said} · ${readWords(report, nowMs)}`
+}
+
+const sessionOf = (board: Dashboard, repo: string, nowMs: number): Pick<Card, 'session'> => {
+  const line = sessionLine(board, repo, nowMs)
+
+  return line === null ? {} : { session: line }
+}
+
+const straySection = (board: Dashboard, nowMs: number): Section[] => {
+  const report = board.sessions
+  if (report === undefined) return []
+
+  return section(
+    `Sessions without a project · ${readWords(report, nowMs)}`,
+    straySessions(
+      report,
+      board.rows.map(row => row.repo),
+    ).map(session => `${session.title}: ${sessionWords(session, nowMs)}`),
+  )
+}
+
+// How many review findings a pull request's block shows before "All N findings".
+const FINDINGS_SHOWN = 3
+const MARKS: Record<PartState, string> = { ok: '✓', failed: '✗', missing: '–' }
+
+// Where the plan stands, in one line under the head's track: the step in
+// work and its place, or what blocks the project, or that it is complete.
+const captionOf = (row: Row, board: Dashboard, nowMs: number): string => {
+  const merged = `${row.merged} of ${row.total} merged`
+  if (row.group === 'finished') return `${row.isVerified === true ? 'Plan verified' : 'Plan complete'}, ${merged}`
+  if (row.group !== 'hold' && row.left === 0 && row.waitsOn !== null) return `Waits for ${row.waitsOn}, ${merged}`
+  if (row.steps.length === 0) return 'No plan steps yet'
+
+  const active = row.steps.findIndex(step => step.state === 'active')
+  const at = active >= 0 ? active : row.steps.findIndex(step => step.state !== 'done')
+  const step = row.steps[at]
+  if (step === undefined) return merged
+
+  const heldAt = board.holds?.projects[row.repo]?.at
+  const hold =
+    row.group === 'hold' ? `, on hold${heldAt === undefined ? '' : ` since ${age(heldAt, nowMs)}`}` : ''
+
+  return `${active >= 0 ? '' : 'Next: '}${step.name}, step ${at + 1} of ${row.steps.length}${hold}`
+}
+
+// The project's questions and lists of hand work, oldest first, as the list
+// "Needs you" orders them within one project.
+const waitsOf = (board: Dashboard, repo: string, nowMs: number): WaitRow[] => {
+  const found: { row: WaitRow; since: number }[] = []
+  for (const list of board.checklists ?? []) {
+    if (list.project !== repo) continue
+
+    const active = activeIndex(list)
+    const step = list.steps[active]
+    const before = active < 0 ? [] : list.steps.slice(0, active)
+    const skipped = before.filter(one => one.state === 'skipped').length
+    const finished = before.length - skipped
+    const later = active < 0 ? [] : list.steps.slice(active + 1).map((_, index) => active + index + 2)
+    found.push({
+      row: {
+        key: `steps:${list.id}`,
+        kind: 'steps',
+        label: 'Your steps',
+        text:
+          step === undefined ? list.title : `${list.title}, step ${active + 1} of ${list.steps.length}: ${step.text}`,
+        age: `posted ${age(list.postedAt, nowMs)}`,
+        checklist: list.id,
+        done: before.map((_, index) => index + 1),
+        later,
+        doneWords:
+          before.length === 0
+            ? null
+            : [finished > 0 ? `${plural(finished, 'step')} done` : '', skipped > 0 ? `${skipped} skipped` : '']
+                .filter(part => part !== '')
+                .join(', '),
+        laterWords: later.length === 0 ? null : `${later.length} more step${later.length === 1 ? '' : 's'}`,
+      },
+      since: list.postedAt,
+    })
+  }
+  for (const one of board.decisions) {
+    if (one.project !== repo || one.answer !== null) continue
+
+    found.push({
+      row: {
+        key: `question:${one.id}`,
+        kind: 'question',
+        label: KIND_LABELS[one.kind],
+        text: one.question,
+        age: `asked ${age(one.askedAt, nowMs)}`,
+        decision: one.id,
+      },
+      since: one.askedAt,
+    })
+  }
+
+  return found.sort((a, b) => a.since - b.since).map(one => one.row)
+}
+
+const pullBlockOf = (
+  repo: string,
+  pr: OpenPr,
+  ready: Ready | null,
+  findings: string[],
+  merge: Card['merge'],
+  source: number,
+): PullBlock => {
+  const parts = ready?.parts ?? []
+  const ordered = [...parts.filter(part => part.name === 'Waits for'), ...parts.filter(part => part.name !== 'Waits for')]
+
+  return {
+    key: `${repo}#${pr.number}`,
+    source,
+    ready: ordered.map(part => ({
+      state: part.state,
+      mark: MARKS[part.state],
+      text: part.name === 'Waits for' ? `waits for ${part.text}` : `${part.name.toLowerCase()}: ${part.text}`,
+    })),
+    isReady: merge?.label === 'Merge',
+    findingsShown: Math.min(findings.length, FINDINGS_SHOWN),
+    allFindings: findings.length > FINDINGS_SHOWN ? `All ${findings.length} findings` : null,
+  }
+}
+
+// The phrases stats.ts writes for a step or an entry, sorted by where the
+// window shows them: the time and the rounds on the line, the rest inside.
+const splitStats = (
+  stats: string[],
+): { took: string | null; rounds: string | null; more: string[]; tokens: string | null } => {
+  let took: string | null = null
+  let rounds: string | null = null
+  let tokens: string | null = null
+  const more: string[] = []
+  for (const phrase of stats) {
+    if (phrase.startsWith('out ')) tokens = phrase
+    else if (phrase.startsWith('took ')) took = phrase.slice('took '.length)
+    else if (phrase.endsWith(' so far')) took = phrase
+    else if (/ review rounds?$/.test(phrase)) rounds = phrase
+    else more.push(phrase)
+  }
+
+  return { took, rounds, more, tokens }
+}
+
+const weekWords = (week: Row['weekNumbers']): string => {
+  if (week === undefined) return 'Nothing counted this week yet.'
+
+  const parts = [
+    `${plural(week.steps, 'step')} finished`,
+    ...(week.worked === null ? [] : [`worked ${week.worked}`]),
+    ...(week.waited === null ? [] : [`waited for you ${week.waited}`]),
+    ...(week.out === null ? [] : [`${week.out} tokens out`]),
+  ]
+
+  return `This week: ${parts.join(', ')}.`
+}
+
+const isClosed = (one: FeatureRequest): boolean => one.state === 'built' || one.state === 'dropped'
+
+const windowViews = (row: Row, base: CardBase, board: Dashboard, nowMs: number): WindowViews => {
+  const detail = base.detail
+  const waits = waitsOf(board, row.repo, nowMs)
+  const pulls = [
+    ...(row.pr === null ? [] : [pullBlockOf(row.repo, row.pr, row.ready, row.findings, base.merge, 0)]),
+    ...(row.pulls ?? []).slice(1).map((one, index) =>
+      pullBlockOf(row.repo, one.pr, one.ready, one.findings, detail.morePulls[index]?.merge ?? null, index + 1),
+    ),
+  ]
+  const newest = detail.history[0]
+  const plan = detail.track.map(
+    (step): PlanLine => ({
+      key: step.name,
+      state: step.state,
+      name: step.name,
+      words: step.note,
+      ...splitStats(step.stats),
+      hasText: step.detail !== null,
+    }),
+  )
+  const requests = requestsFor(board, row.repo)
+  const closed = requests.filter(isClosed)
+  const closedCount = (state: 'built' | 'dropped'): string[] => {
+    const count = closed.filter(one => one.state === state).length
+
+    return count === 0 ? [] : [`${count} ${state}`]
+  }
+  const open = requests.filter(one => !isClosed(one)).map(one => one.id)
+  const release =
+    base.draft === undefined
+      ? null
+      : {
+          title: `Release ${base.draft.tag}`,
+          canPublish: base.draft.canPublish,
+          note: base.draft.note,
+          publishNote: base.publishNote ?? null,
+        }
+  const problems = [
+    ...(row.pr === null && base.mergeNote !== null ? [base.mergeNote] : []),
+    ...(base.draft === undefined && base.publishNote !== undefined ? [base.publishNote] : []),
+  ]
+  // "Nothing waits" only when nothing else in the view says otherwise: no
+  // release to publish and no click that failed.
+  const isQuiet =
+    waits.length === 0 &&
+    pulls.length === 0 &&
+    problems.length === 0 &&
+    release?.canPublish !== true &&
+    (release?.publishNote ?? null) === null
+
+  return {
+    head: { caption: captionOf(row, board, nowMs) },
+    now: {
+      // What the list "Needs you" holds for this project, beside a turn
+      // the head's status already says.
+      count: needsOf(board, nowMs).filter(one => one.project === row.repo && one.kind !== 'turn').length,
+      waits,
+      openFirst: waits.length === 1 ? (waits[0]?.key ?? null) : null,
+      pulls,
+      release,
+      problems,
+      session: base.session ?? null,
+      empty: !isQuiet
+        ? null
+        : {
+            text: 'Nothing waits for you in this project, and no pull request is open.',
+            last: newest === undefined ? null : { kind: newest.kind, text: newest.text, age: newest.age },
+          },
+    },
+    plan: {
+      note: row.note,
+      // "1 of 3 merged" says it; the percentage beside it would say it twice.
+      facts: [base.progress.replace(/, [0-9]+%$/, ''), base.left, base.waits].filter(part => part !== null).join(', '),
+      lines: plan,
+      openFirst: plan.find(line => line.state === 'active')?.key ?? null,
+      extras:
+        detail.planExtras.length === 0
+          ? null
+          : `Also in the plan text: ${detail.planExtras.map(extra => extra.name).join(', ')}`,
+      empty: plan.length === 0 ? 'This project has no plan steps yet.' : null,
+    },
+    history: {
+      week: weekWords(row.weekNumbers),
+      allTime: [
+        ...(detail.totals === null ? [] : [`Counted for ${detail.totals.since}: ${detail.totals.tokens}.`]),
+        ...(detail.week === null ? [] : [detail.week]),
+      ],
+      lines: detail.history.map(line => {
+        const figures = splitStats(line.stats)
+
+        return { took: figures.took, tokens: figures.tokens, hasAccount: line.detail !== null }
+      }),
+      hasOlder: detail.hasOlder,
+      empty: detail.history.length === 0 ? 'Nothing recorded yet.' : null,
+    },
+    requests: {
+      count: open.length + detail.ideas.length,
+      open,
+      closed: closed.map(one => one.id),
+      closedWords: closed.length === 0 ? null : [...closedCount('built'), ...closedCount('dropped')].join(', '),
+      ideas: detail.ideas.map(idea => idea.id),
+      ideasWords: detail.ideas.length === 0 ? null : `${plural(detail.ideas.length, 'idea')} from its session`,
+      empty: requests.length === 0 ? 'No request yet. Ask for one above.' : null,
+    },
+  }
+}
+
+// A card without the window's views, which are made from it.
+type CardBase = Omit<Card, 'detail'> & { detail: Omit<Card['detail'], 'views'> }
+
+const cardOf = (row: Row, nowMs: number, index: number, board: Dashboard, lean: Lean): Card => {
+  const base = cardBase(row, nowMs, index, board, lean)
+
+  return { ...base, detail: { ...base.detail, views: windowViews(row, base, board, nowMs) } }
+}
+
+const cardBase = (row: Row, nowMs: number, index: number, board: Dashboard, lean: Lean): CardBase => ({
+  unread: row.unread,
+  detail: detailOf(row, nowMs, board, lean),
+  rank: `#${index + 1}`,
+  ...leftOf(row, board, nowMs),
+  priority: { value: row.priority, options: PRIORITY_OPTIONS },
+  ready: readyLines(row.ready),
+  lacks: lacksOf(row),
+  repo: row.repo,
+  meta: `${row.visibility.toLowerCase()}${row.release === null ? '' : `, ${row.release} out`}`,
+  badge: BADGES[badgeKind(row)],
+  ...(badgeKind(row) === 'finished' || badgeKind(row) === 'verified' ? { isFinished: true as const } : {}),
+  segments: SEGMENT_ORDER.flatMap(state =>
+    row.steps
+      .filter(step => step.state === state)
+      .map(step => ({
+        state,
+        title: `${step.name}: ${STEP_WORDS[state]}${step.pr === null ? '' : ` (#${step.pr})`}`,
+      })),
+  ),
+  progress: `${row.merged} of ${row.total} merged, ${percent(row.merged, row.total)}%`,
+  status: row.status.text,
+  statusAge:
+    row.statusAt === null
+      ? null
+      : `${row.isWaiting === true ? 'waiting since' : 'reported'} ${age(row.statusAt, nowMs)}`,
+  note: row.note,
+  ...stepsOf(row, nowMs),
+  ...mergeOf(row),
+  ...(row.draft === undefined ? {} : { draft: draftOf(row.repo, row.draft) }),
+  ...(row.publishError === undefined ? {} : { publishNote: `Publish failed: ${row.publishError}` }),
+  ...sessionOf(board, row.repo, nowMs),
+  otherPulls: otherPullsOf(row),
+  ideas: ideaWords(ideasOf(board, row.repo, nowMs).length),
+})
+
+const section = (title: string, items: string[], tone: Tone = 'plain'): Section[] =>
+  items.length === 0 ? [] : [{ title, items, tone }]
+
+// What the orchestrator reads before it starts or resumes a session: the
+// same order, slots and load the page shows, as plain lines.
+// How the last alert went, in one line. The orchestrator cannot see a
+// banner or a phone, so this is how it learns whether alerts arrive.
+// An answer of the app on one line, never longer than 100 characters; a
+// cut one ends in "…" so it is not read as all the app said.
+export const answerLine = (text: string): string => {
+  const line = text.replace(/\s+/g, ' ').trim()
+
+  return line.length > 100 ? `${line.slice(0, 99)}…` : line
+}
+
+// What the app answered to the push, as the end of a line; empty without one.
+const answered = (state: AlertState): string =>
+  state.answer === undefined || state.answer === '' ? '' : ` The app answered: "${answerLine(state.answer)}"`
+
+// How the extra banner on this PC went after a push to the phone only.
+const hereWords = (state: AlertState): string =>
+  state.here === undefined ? '' : state.here === 'shown' ? ' This PC: shown too.' : ` This PC: ${state.here}.`
+
+export const alertWords = (state: AlertState, nowMs: number): string => {
+  const which = `Alerts: the last one (${JSON.stringify(state.title)}, ${age(state.at, nowMs)})`
+
+  // Only what the app confirmed is claimed: where a push lands (this PC, the
+  // phone) is its answer to say, not ours to guess.
+  if (state.way === 'push') return `${which} went out as a push, confirmed by the app.${hereWords(state)}${answered(state)}`
+  if (state.way === 'desktop') {
+    return `${which} showed on the desktop only; no push: ${state.push ?? 'not said why'}.${answered(state)}`
+  }
+
+  return `${which} reached nobody. Desktop: ${state.desktop ?? 'not said why'}. Push: ${state.push ?? 'not said why'}.${answered(state)}`
+}
+
+// The same for the user, in the page's foot: alerts that do not arrive are
+// noticed there, and not by missing one.
+export const alertsLine = (state: AlertState | null, nowMs: number): { text: string; tone: Tone } => {
+  if (state === null) return { text: 'No alert has gone out since the dashboard started.', tone: 'dim' }
+
+  const which = `Last alert: ${JSON.stringify(state.title)}, ${age(state.at, nowMs)}`
+  const why = (reason: string | null): string => reason ?? 'not said why'
+  // A test alert is clicked to see where alerts land, so its answer is worth
+  // the room; any other keeps the foot short (the queue tool has it).
+  const said = state.isTest === true ? answered(state) : ''
+
+  if (state.way === 'push') {
+    return { text: `${which}, sent as a push; the app confirmed it.${hereWords(state)}${said}`, tone: 'dim' }
+  }
+  if (state.way === 'desktop') {
+    return { text: `${which}, shown on this PC only (no push: ${why(state.push)}).${said}`, tone: 'dim' }
+  }
+
+  return {
+    text: `${which}, reached nobody. This PC: ${why(state.desktop)}. Push: ${why(state.push)}.${said}`,
+    tone: 'warn',
+  }
+}
+
+// The page goes by this, not by its own clicks: a click the dashboard did
+// not take (within the 30 seconds) then claims nothing on the page.
+const testWaitOf = (testAlertAt: number | null, nowMs: number): { testWaitMs?: number } => {
+  const wait = testAlertWait(testAlertAt, nowMs)
+
+  return wait > 0 ? { testWaitMs: wait } : {}
+}
+
+export const queueText = (
+  board: Dashboard,
+  nowMs: number,
+  isQuiet: boolean,
+  lastAlert: AlertState | null = null,
+): string => {
+  const order = board.rows.map((row, index) => {
+    const { left, waits } = leftOf(row, board, nowMs)
+    const what = [row.priority === 'first' ? 'do first' : null, left, waits]
+      .filter(part => part !== null)
+      .join(', ')
+
+    // The same word the card's badge stands for, so the page and this list
+    // never say two things about one project.
+    return `${index + 1}. ${row.repo}: ${what} (${badgeKind(row)})`
+  })
+  const isPcKnown = board.pc !== null && !isStale(board.pcAt, nowMs, PC_EVERY_MS)
+  const unplanned = (board.requests ?? [])
+    .filter(one => one.state === 'saved')
+    .map(one => `${one.project} ${one.id}`)
+  const asked = (board.proposals ?? []).map(one => `${one.name} (${one.id})`)
+  const allHeldAt = board.holds?.all ?? null
+  const onHold = board.rows.filter(row => row.priority === 'hold').map(row => row.repo)
+
+  return [
+    // First, so that it cannot be missed: the user's hold beats the order.
+    ...(allHeldAt === null
+      ? []
+      : [
+          `ALL SESSIONS ARE HELD by the user (set ${age(allHeldAt, nowMs)}): start or resume nothing, also not after a restart, until the user lets sessions run.`,
+        ]),
+    'Order of work (the first goes next):',
+    ...order,
+    ...(onHold.length === 0
+      ? []
+      : [`On hold by the user, start or resume nothing for: ${onHold.join(', ')}.`]),
+    `Sessions working: ${board.slots.working} of ${board.slots.cap}; ${sessionsTile(board.slots, allHeldAt !== null).sub}.`,
+    isPcKnown && board.pc !== null
+      ? `PC: CPU ${board.pc.cpu}%, ${board.pc.freeGb} GB free, read ${age(board.pcAt, nowMs)}.`
+      : 'PC: load unknown.',
+    ...(board.slots.isMemoryLow
+      ? ['Memory is low (under 2 GB free): archive sessions that have nothing to do.']
+      : []),
+    // What the user asked for on the page and nobody has taken up yet.
+    ...(unplanned.length === 0 ? [] : [`Requests not planned yet: ${unplanned.join(', ')}.`]),
+    ...(asked.length === 0 ? [] : [`New projects asked for: ${asked.join(', ')}.`]),
+    ...(lastAlert === null ? [] : [alertWords(lastAlert, nowMs)]),
+    `Wake-ups: ${isQuiet ? 'off (quiet)' : 'on'}.`,
+  ].join('\n')
+}
+
+const STEP_LABELS: Record<HandStepKind, string> = { do: 'Do', check: 'Check', command: 'Run' }
+
+// What a run left on its step, in words. The Terminal panel reports no exit
+// code, so a line typed there is for the user to judge.
+const resultTitle = (exitCode: number | null): string =>
+  exitCode === null
+    ? 'Typed into the Terminal panel'
+    : exitCode === 0
+      ? 'Finished (exit code 0)'
+      : `Failed (exit code ${exitCode})`
+
+const handWorkOf = (board: Dashboard, nowMs: number): StepsCard[] =>
+  (board.checklists ?? []).map(list => {
+    const active = activeIndex(list)
+
+    return {
+      id: list.id,
+      project: list.project,
+      title: list.title,
+      // The page offers "Did not work" only when the dashboard takes it.
+      canFail: true,
+      progress: `Step ${active + 1} of ${list.steps.length}`,
+      steps: list.steps.map((step, index) => ({
+        number: index + 1,
+        state: step.state,
+        // A command for another machine is copied, not run.
+        label: step.where === undefined ? STEP_LABELS[step.kind] : 'Copy',
+        where: step.where ?? null,
+        text: step.text,
+        note: step.note ?? null,
+        // Shown while the step stands as not working; afterwards it is only
+        // a record in the store.
+        userNote: step.state === 'failed' ? (step.userNote ?? null) : null,
+        asks: step.asks ?? null,
+        asksLines: step.asks === undefined ? null : (step.asksLines ?? guessAnswerLines(step.asks)),
+        // Only on a done step: one the orchestrator set back waits for a new answer.
+        answer: step.state === 'done' ? (step.answer ?? null) : null,
+        keepAsks: step.keepAsks === true,
+        command: step.command ?? null,
+        fingerprint:
+          step.command === undefined ? null : fingerprintOf(list.id, index + 1, step.command),
+        cannotUndo: step.cannotUndo === true,
+        isActive: index === active,
+        isRunning: (board.running ?? []).includes(`${list.id}:${index + 1}`),
+        result:
+          step.result === undefined
+            ? null
+            : {
+                title: resultTitle(step.result.exitCode),
+                tail: step.result.tail,
+                age: age(step.result.at, nowMs),
+              },
+      })),
+    }
+  })
+
+// The restart band. Once the app has come back it only lists what each
+// project said when it saved, until the orchestrator closes the request.
+const restartOf = (board: Dashboard): View['restart'] => {
+  const isOver = board.restart?.restartedAt !== undefined
+  // While the request is open, a project that works now counts too, also
+  // one that started after the click.
+  const working = isOver
+    ? []
+    : board.rows
+        // Reported as working by the orchestrator, not merely read off GitHub.
+        .filter(row => row.status.state === 'working' && row.statusAt !== null)
+        .map(row => row.repo)
+  const band = restartBand(board.restart ?? null, working)
+  if (band === null) return null
+
+
+  return isOver
+    ? { ...band, title: 'Restarted: the sessions are being resumed', isSafe: false, isOver }
+    : { ...band, isOver }
+}
+
+// Whether a board, as the text that is sent, is too large for the page.
+// The helper counts bytes: a plain letter is one, any other character is
+// counted as three, which is never too few.
+const isTooLarge = (body: string): boolean =>
+  body.length + 2 * (body.match(/[^\x00-\x7f]/g)?.length ?? 0) > BOARD_MAX_BYTES
+
+// The board as the text the page gets. When it would be too large, long
+// texts are left out, as few as make it fit (`level` says how many, see
+// `Lean`). It is worked out anew for every board, so the texts come back
+// once it fits again. While older history lines are open, the caller folds
+// those away first, and nothing is left out here.
+export const fitBoard = (
+  board: Dashboard | null,
+  nowMs: number,
+  hasOpened: boolean,
+): { view: View; body: string; level: Lean } => {
+  let level: Lean = 0
+  let view = boardView(board, nowMs, level)
+  let body = JSON.stringify(view)
+  while (!hasOpened && level < 2 && isTooLarge(body)) {
+    level = (level + 1) as Lean
+    view = boardView(board, nowMs, level)
+    body = JSON.stringify(view)
+  }
+
+  return { view, body, level }
+}
+
+export const boardView = (board: Dashboard | null, nowMs: number, lean: Lean = 0): View => {
+  if (board === null) {
+    return {
+      isLoading: true,
+      error: null,
+      needs: [],
+      decisions: [],
+      tiles: [],
+      footer: { text: '', tone: 'dim' },
+      alerts: { text: '', tone: 'dim' },
+      cards: [],
+      sections: [],
+      steps: [],
+      restart: null,
+      proposals: [],
+      ideas: [],
+      holdAll: { isOn: false, text: null, age: null },
+    }
+  }
+  const allHeldAt = board.holds?.all ?? null
+  const isGithubStale = isStale(board.githubAt, nowMs, GITHUB_EVERY_MS)
+
+  return {
+    isLoading: false,
+    error: board.error,
+    needs: needsOf(board, nowMs),
+    decisions: board.decisions
+      .filter(one => one.answer === null)
+      .sort((a, b) => a.askedAt - b.askedAt)
+      .map(one => ({
+        id: one.id,
+        project: one.project,
+        kind: KIND_LABELS[one.kind],
+        question: one.question,
+        detail: one.detail,
+        options: one.options.map((label, index) => ({
+          label,
+          hint: one.hints?.[index] ?? null,
+        })),
+        age: `asked ${age(one.askedAt, nowMs)}`,
+      })),
+    tiles: tilesOf(board, nowMs),
+    footer: {
+      text: `GitHub checked ${age(board.githubAt, nowMs)}${isGithubStale ? ' · stale' : ''}`,
+      tone: isGithubStale ? 'warn' : 'dim',
+    },
+    alerts: { ...alertsLine(board.alert ?? null, nowMs), ...testWaitOf(board.testAlertAt ?? null, nowMs) },
+    cards: board.rows.map((row, index) => cardOf(row, nowMs, index, board, lean)),
+    steps: handWorkOf(board, nowMs),
+    restart: restartOf(board),
+    proposals: [...(board.proposals ?? [])]
+      .sort((a, b) => a.askedAt - b.askedAt)
+      .map(one => ({
+        id: one.id,
+        name: one.name,
+        text: one.text,
+        age: `asked ${age(one.askedAt, nowMs)}`,
+      })),
+    ideas: ideasOf(board, '*', nowMs),
+    holdAll:
+      allHeldAt === null
+        ? { isOn: false, text: null, age: null }
+        : { isOn: true, text: 'All sessions are held', age: `set ${age(allHeldAt, nowMs)}` },
+    sections: [
+      ...section('Since yesterday', board.since),
+      ...section(
+        'Notes',
+        board.notes.map(note => `${note.text} · ${age(note.at, nowMs)}`),
+      ),
+      ...section('Plan check', board.drift, 'warn'),
+      ...section('Warnings', board.warnings, 'warn'),
+      ...straySection(board, nowMs),
+    ],
+  }
+}
