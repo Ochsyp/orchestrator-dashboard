@@ -120,6 +120,7 @@ import {
   runResult,
   updateStep,
 } from './steps'
+import { isObject, serially } from './util'
 import { KIND_LABELS, answerLine, fitBoard, queueText, resetWords, usageName } from './view'
 import { checkWakes, keepWakes, silenceWakes } from './wake'
 
@@ -515,9 +516,6 @@ const holdsDashboard = async ($: EngineInterface, mine: Live): Promise<boolean> 
 
   return true
 }
-
-const isObject = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value)
 
 // Each limit with a plain name and, when the app gives one, its reset time
 // in this PC's local time (the offset of that moment, in case the clocks
@@ -983,11 +981,10 @@ const countTokens = async ($: EngineInterface, mine: Live): Promise<void> => {
 // answers file can lose lines; a cut-off last line is skipped when read
 // (files.ts, server/helper.mjs) and the next line starts on a line of its
 // own (addLine, addAnswer). The decisions themselves stay in the store.
-let writing: Promise<void> = Promise.resolve()
+const inLine = serially()
 
 const loadProject = ($: EngineInterface, mine: Live, repo: string): Promise<void> => {
-  const work = writing.then(() => readProject($, mine, repo))
-  writing = work.catch(() => {})
+  const work = inLine(() => readProject($, mine, repo))
 
   return work.catch(() => {})
 }
@@ -1006,7 +1003,7 @@ const remember = (
   detail?: string,
 ): Promise<void> => {
   const problem = `The history file of ${repo} could not be written. Its steps still show on its card.`
-  const work = writing.then(async () => {
+  const work = inLine(async () => {
     const dir = mine.plan === null ? null : projectDir(await rootPath($), mine.plan, repo)
     if (dir === null) return
 
@@ -1019,7 +1016,6 @@ const remember = (
     // The window shows the new line at once, without waiting for a refresh.
     await readProject($, mine, repo)
   })
-  writing = work.catch(() => {})
 
   return work.catch(() => noteProblem(mine, problem))
 }
@@ -2172,7 +2168,7 @@ const loadChecklist = async (
 // that cannot be written loses nothing; the page says so.
 const copyRequests = ($: EngineInterface, mine: Live, repo: string): Promise<void> => {
   const problem = `The request list of ${repo} could not be written to its folder. The requests still show here.`
-  const work = writing.then(async () => {
+  const work = inLine(async () => {
     const dir = mine.plan === null ? null : projectDir(await rootPath($), mine.plan, repo)
     if (dir === null) return
 
@@ -2180,7 +2176,6 @@ const copyRequests = ($: EngineInterface, mine: Live, repo: string): Promise<voi
     await $.fs.write(`${dir}/requests.json`, `${JSON.stringify(own, null, 2)}\n`)
     mine.actionProblems = mine.actionProblems.filter(one => one !== problem)
   })
-  writing = work.catch(() => {})
 
   return work.catch(() => noteProblem(mine, problem))
 }
@@ -2625,13 +2620,12 @@ const ANSWERS_PROBLEM =
 // writes, so two answers cannot cross. A file that exists and cannot be read
 // throws, and nothing is written over it.
 const logAnswer = ($: EngineInterface, mine: Live, decision: Decision): Promise<void> => {
-  const work = writing.then(async () => {
+  const work = inLine(async () => {
     const path = `${await rootPath($)}/${answersName(decision.answeredAt ?? 0)}`
     const before = (await $.fs.exists(path)) ? String(await $.fs.read(path)) : ''
     await $.fs.write(path, addAnswer(before, decision))
     dropProblems(mine, ANSWERS_PROBLEM)
   })
-  writing = work.catch(() => {})
 
   return work.catch(() => noteProblem(mine, ANSWERS_PROBLEM))
 }
@@ -2641,14 +2635,13 @@ const logAnswer = ($: EngineInterface, mine: Live, decision: Decision): Promise<
 // answer. A month that has a file is left alone, so nothing is added twice.
 // A failure is not said: the next start tries the same again.
 const fillAnswers = ($: EngineInterface, mine: Live): Promise<void> => {
-  const work = writing.then(async () => {
+  const work = inLine(async () => {
     const root = await rootPath($)
     for (const [name, text] of Object.entries(firstAnswers(mine.decisions))) {
       if (await $.fs.exists(`${root}/${name}`)) continue
       await $.fs.write(`${root}/${name}`, text)
     }
   })
-  writing = work.catch(() => {})
 
   return work.catch(() => {})
 }

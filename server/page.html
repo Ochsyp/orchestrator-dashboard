@@ -1050,6 +1050,9 @@ const failNotes = new Map()
 // What the user is typing for a step that asks for an answer, as
 // "checklist:step" -> { text, typedAt }, kept the same way.
 const stepAnswers = new Map()
+// The longest answers the dashboard takes: to a decision, and to a step.
+// The mod keeps the same (hooks/util.ts); server/limits.test.mjs checks it.
+const MAX_ANSWER = 2000
 const MAX_STEP_ANSWER = 4000
 // The most lines the answer box starts with, and whether the browser sizes
 // it to its text by itself; otherwise `fitBox` does.
@@ -2361,7 +2364,7 @@ const need = one => {
   const box = el('input')
   box.type = 'text'
   box.placeholder = 'Or type your own answer'
-  box.maxLength = 2000
+  box.maxLength = MAX_ANSWER
   box.setAttribute('aria-label', 'Your own answer')
   box.oninput = () => { pick = box.value.trim() ? 'own' : (pick === 'own' ? null : pick); refresh() }
   box.onfocus = () => { if (box.value.trim()) { pick = 'own'; refresh() } }

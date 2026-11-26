@@ -59,6 +59,7 @@ import {
 import { SESSIONS_STALE_MS, sessionsOf } from './sessions'
 import { slotsOf } from './slots'
 import { addTokens, entryStats, phaseStats, totalsOf, weekLine, weekNumbers, weekTile, weeksOf } from './stats'
+import { isObject } from './util'
 
 export type { Dashboard, Note, Override, Row } from '../types'
 
@@ -77,12 +78,6 @@ const MISSING: RepoData = {
   hasMorePrs: false,
   mergeMethod: 'MERGE',
 }
-
-// The one pull request of a repo that the card shows and its merge button
-// acts on: the first of the open ones below. None while GitHub is not
-// answering, because the last known state may no longer be true.
-export const shownPr = (repo: string, data: RepoData, mergedPrs: string[]): Pr | null =>
-  openPrs(repo, data, mergedPrs)[0] ?? null
 
 // How a drafted release is named where the ones published from here are held.
 export const draftKey = (repo: string, tag: string): string => `${repo}@${tag}`
@@ -143,9 +138,6 @@ const openPrOf = (found: Pr, data: RepoData): OpenPr => ({
   method: data.mergeMethod,
   headOid: found.headOid,
 })
-
-const isObject = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value)
 
 const isTexts = (value: unknown): boolean =>
   value === undefined ||
@@ -219,7 +211,9 @@ export const buildDashboard = (input: {
   githubAt: number | null
   usage: { name: string; percent: number }[]
   now: number
-  // What phase 3 added. Each may be left out, and then counts as empty.
+  // Each field below may be left out, and then counts as empty. The one
+  // real call (register.tsx) passes them all; the tests leave out what they
+  // do not check.
   checklists?: Checklist[]
   running?: string[]
   restart?: RestartRequest | null
@@ -231,17 +225,17 @@ export const buildDashboard = (input: {
   // any of their jobs ran a step.
   starts?: Record<string, CheckStart>
   pcHistory?: PcReading[]
-  // What phase 4 added: each project's files, and when the user last opened
-  // each project's window.
+  // Each project's files, and when the user last opened each project's
+  // window.
   projectFiles?: Record<string, ProjectFiles>
   seen?: Record<string, number>
-  // What part 3 added: feature requests and projects the user asked for.
+  // Feature requests and projects the user asked for.
   requests?: FeatureRequest[]
   proposals?: Proposal[]
   // The ideas the sessions offered and the proposals for the setup.
   ideas?: Idea[]
-  // What part 4 added: when each pull request first read ready and how
-  // often it was reviewed, as "repo#number".
+  // When each pull request first read ready and how often it was reviewed,
+  // as "repo#number".
   prFacts?: Record<string, PrFacts>
   // For the week's tokens: those of the orchestrator's own sessions, which
   // belong to no project, and the PC's distance from UTC in minutes (as

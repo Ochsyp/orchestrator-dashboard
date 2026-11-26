@@ -341,7 +341,7 @@ test('opening a project and asking for older history are actions that name one p
   }
 })
 
-test('anything that is not exactly one of the two actions is no action', () => {
+test('anything that is not exactly one of the known actions is no action', () => {
   const bad = [
     '',
     '{',

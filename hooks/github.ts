@@ -2,6 +2,7 @@
 // four `gh` processes per repo; on a busy PC, once a minute, that is too much.
 
 import type { Checks, Draft, MergeMethod, Plan, Pr, PrLook, Release, RepoData } from '../types'
+import { isObject } from './util'
 
 // How a command is run. The mod passes `$.process.run`; tests pass a fake.
 export type Run = (
@@ -63,9 +64,6 @@ export const failedRepos = (repos: string[]): Record<string, RepoData> =>
   Object.fromEntries(repos.map(repo => [repo, failed()]))
 
 type Loose = Record<string, unknown>
-
-const isObject = (value: unknown): value is Loose =>
-  typeof value === 'object' && value !== null && !Array.isArray(value)
 
 const nodesOf = (value: unknown): Loose[] =>
   isObject(value) && Array.isArray(value.nodes) ? value.nodes.filter(isObject) : []

@@ -4,6 +4,7 @@
 // may hold, which sessions are a project's, and which belong to none.
 
 import type { AppSession, SessionsReport } from '../types'
+import { isObject } from './util'
 
 const MAX_SESSIONS = 40
 const MAX_TITLE = 120
@@ -14,9 +15,6 @@ const MAX_AHEAD_MS = 5 * 60 * 1000
 const MAX_BEHIND_MS = 10 * 365 * 24 * 60 * 60 * 1000
 // A report older than this may no longer be true, and the page says so.
 export const SESSIONS_STALE_MS = 30 * 60 * 1000
-
-const isObject = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value)
 
 const plural = (count: number, word: string): string => `${count} ${word}${count === 1 ? '' : 's'}`
 
