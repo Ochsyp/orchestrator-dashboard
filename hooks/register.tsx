@@ -132,9 +132,12 @@ const OFF_TEXT = 'Dashboard is off for this session.'
 const NO_HOME_TEXT =
   'The dashboard cannot start: Windows names no user folder (USERPROFILE is empty), so it cannot find .claude/orchestrator.'
 // What a call or a command gets when its hook fails inside (it threw or ran
-// out of time): a plain refusal, never the call let through unchecked.
-const FAILED_CALL = 'The dashboard could not handle this call; try again.'
-const FAILED_COMMAND = 'The dashboard could not handle this command; try again.'
+// out of time), in place of the app's own error. Part of the call may have
+// been taken before it failed (a decision opened, a step recorded), so the
+// session is told to look before it calls again rather than to repeat it.
+const FAILED_CALL =
+  'The dashboard could not finish this call. Part of it may have been taken: check the dashboard before you call again.'
+const FAILED_COMMAND = 'The dashboard could not finish this command. Check /dashboard status before you run it again.'
 const NO_DATA_TEXT = 'The dashboard has no data yet.'
 const GITHUB_EVERY_MS = 60_000
 const REFRESH_LOST_MS = 5 * 60_000
@@ -974,11 +977,12 @@ const countTokens = async ($: EngineInterface, mine: Live): Promise<void> => {
 // `$.fs.write` writes the whole file, and the app does not promise that it
 // is all or nothing; it offers no rename to write beside and swap. So a
 // write cut off by a crash or a full disk can leave a file short. What that
-// costs: the checklists and requests.json are copies of what the store
-// holds and are written again. A history or answers file can lose lines;
-// a cut-off last line is skipped when read (files.ts, server/helper.mjs)
-// and the next line starts on a line of its own (addLine, addAnswer). The
-// decisions themselves stay in the store.
+// costs: requests.json is a copy of the store, written whole again at its
+// next change; a cut-off checklist no longer matches the text the store
+// keeps of it, so it is refused when loaded and posted again. A history or
+// answers file can lose lines; a cut-off last line is skipped when read
+// (files.ts, server/helper.mjs) and the next line starts on a line of its
+// own (addLine, addAnswer). The decisions themselves stay in the store.
 let writing: Promise<void> = Promise.resolve()
 
 const loadProject = ($: EngineInterface, mine: Live, repo: string): Promise<void> => {

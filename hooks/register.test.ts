@@ -5531,7 +5531,9 @@ test('a session that had the dashboard on does not start it without a user folde
 test('a command that fails inside the dashboard answers in plain words', async ($, on) => {
   const w = await started($, on, { ...ACTIVE, storeFails: ['quiet'] })
 
-  expect((await run($, w, 'quiet')).text).toBe('The dashboard could not handle this command; try again.')
+  expect((await run($, w, 'quiet')).text).toBe(
+    'The dashboard could not finish this command. Check /dashboard status before you run it again.',
+  )
 })
 
 test('a tool call that fails inside the dashboard is refused, not let through', async ($, on) => {
@@ -5539,5 +5541,7 @@ test('a tool call that fails inside the dashboard is refused, not let through', 
 
   const answered = await tool($, w, 'report', { project: 'alpha', state: 'working', text: 'phase 1' })
 
-  expect(answered.deny).toBe('The dashboard could not handle this call; try again.')
+  expect(answered.deny).toBe(
+    'The dashboard could not finish this call. Part of it may have been taken: check the dashboard before you call again.',
+  )
 })

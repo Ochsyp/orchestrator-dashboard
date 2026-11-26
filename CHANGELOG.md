@@ -25,8 +25,8 @@ All notable changes to this project are listed here. The format follows
   Merge when the check holds, and Merge anyway or Merge without checks otherwise.
 - The 1.0.0 notes named the badge "Waiting for its run"; it reads "Working, own run". Only a step's
   answer box takes 4,000 characters; a decision's takes 2,000.
-- A dashboard tool call or command that fails inside is refused in plain words instead of going
-  through unchecked.
+- A dashboard tool call or command that fails inside gets a plain refusal, which says to look before
+  calling again, instead of the app's own error.
 - Without a user folder (`USERPROFILE` empty) the dashboard does not start and says why, instead of
   looking for its files at the top of the drive.
 - When the page file cannot be read, the browser shows "The dashboard page could not be read. Reload
