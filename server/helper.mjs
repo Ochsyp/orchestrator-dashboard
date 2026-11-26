@@ -9,7 +9,7 @@
 //   action <json>          a click on the page (an answer, a merge, a publish, ...), for the mod to check and act on
 
 import { spawn } from 'node:child_process'
-import { randomBytes } from 'node:crypto'
+import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { readFile, readdir } from 'node:fs/promises'
 import http from 'node:http'
 import os from 'node:os'
@@ -22,10 +22,16 @@ const MAX_BODY_BYTES = 1_000_000
 const MAX_ACTION_BYTES = 10_000
 // How many of the user's answers the page gets to search.
 const ANSWERS_SHOWN = 1000
-const PAGE = fileURLToPath(new URL('./page.html', import.meta.url))
-// The page may only run its own inline code and talk back to this helper.
+// The page this helper serves. Only the tests name another one, with `--page`.
+const pagePath = () => {
+  const at = process.argv.indexOf('--page')
+
+  return at === -1 ? fileURLToPath(new URL('./page.html', import.meta.url)) : String(process.argv[at + 1])
+}
+// The page may only run its own inline code and talk back to this helper, and
+// no other website may show it in a frame, where a click could be stolen.
 const PAGE_POLICY =
-  "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'"
+  "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 
 // Share of time the processors were busy between two samples, 0 to 100.
 export const cpuPercent = (before, after) => {
@@ -161,8 +167,17 @@ const toClipboard = text =>
   })
 
 const send = (response, status, headers = {}, body = '') => {
-  response.writeHead(status, { 'x-content-type-options': 'nosniff', ...headers })
+  response.writeHead(status, { 'x-content-type-options': 'nosniff', 'x-frame-options': 'DENY', ...headers })
   response.end(body)
+}
+
+// A token header matches only the very token, compared in constant time.
+const isToken = (given, token) => {
+  if (typeof given !== 'string') return false
+  const a = Buffer.from(given)
+  const b = Buffer.from(token)
+
+  return a.length === b.length && timingSafeEqual(a, b)
 }
 
 const readBody = (request, maxBytes) =>
@@ -188,6 +203,7 @@ const readBody = (request, maxBytes) =>
 const main = () => {
   const wantedPort = option('--port', DEFAULT_PORT)
   const everyMs = option('--every-ms', DEFAULT_EVERY_MS)
+  const page = pagePath()
   // Two secrets, made new on every start. The mod gets `token` on the ready
   // line and needs it to post a board. The page gets `actionToken` with the
   // board and needs it to post a click. Another website cannot read the
@@ -202,7 +218,7 @@ const main = () => {
   // Nobody is reading any more: the session that started this is gone.
   process.stdout.on('error', () => process.exit(0))
 
-  const server = http.createServer(async (request, response) => {
+  const handle = async (request, response) => {
     // Only this PC, by its own name: a web page elsewhere must not be able
     // to reach the dashboard through a made-up host name.
     if (!hosts.includes(request.headers.host)) return send(response, 403)
@@ -219,12 +235,12 @@ const main = () => {
           'cache-control': 'no-store',
           'content-security-policy': PAGE_POLICY,
         },
-        await readFile(PAGE),
+        await readFile(page),
       )
     }
     if (path === '/action') {
       if (request.method !== 'POST') return send(response, 405)
-      if (request.headers['x-dashboard-action'] !== actionToken) return send(response, 403)
+      if (!isToken(request.headers['x-dashboard-action'], actionToken)) return send(response, 403)
 
       try {
         // Written out again as one line, whatever line breaks the page sent.
@@ -239,7 +255,7 @@ const main = () => {
       // The Copy button of a step. Like a click, it needs the token only the
       // page has, so no other website can write to the clipboard through here.
       if (request.method !== 'POST') return send(response, 405)
-      if (request.headers['x-dashboard-action'] !== actionToken) return send(response, 403)
+      if (!isToken(request.headers['x-dashboard-action'], actionToken)) return send(response, 403)
 
       let text
       try {
@@ -281,7 +297,7 @@ const main = () => {
       )
     }
     if (request.method !== 'POST') return send(response, 405)
-    if (request.headers['x-dashboard-token'] !== token) return send(response, 403)
+    if (!isToken(request.headers['x-dashboard-token'], token)) return send(response, 403)
 
     try {
       board = { view: JSON.parse(await readBody(request, MAX_BODY_BYTES)), sentAt: Date.now() }
@@ -290,6 +306,16 @@ const main = () => {
     }
 
     return send(response, 204)
+  }
+
+  // A request that fails inside gets a 500; the helper itself goes on.
+  const server = http.createServer(async (request, response) => {
+    try {
+      await handle(request, response)
+    } catch {
+      if (!response.headersSent) send(response, 500)
+      else response.destroy()
+    }
   })
 
   server.on('error', error => {
