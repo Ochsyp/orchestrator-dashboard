@@ -455,24 +455,26 @@ export type Dashboard = {
   usage: { name: string; percent: number; resets?: string }[]
   slots: Slots
   error: string | null
-  // What phase 4 part 2 added; each may be absent on a board built without it.
+  // The fields below are optional only so a test can build a board with just
+  // what it checks; the board the mod builds carries them all, and the
+  // sessions once the orchestrator handed them in.
   // The open hand-work lists, the steps whose command the orchestrator was
   // asked to run (as "checklist:step"), and an open restart request.
   checklists?: Checklist[]
   running?: string[]
   restart?: RestartRequest | null
-  // What the user holds back; absent on a board built without it.
+  // What the user holds back.
   holds?: Holds
   // The app's sessions as last handed in; absent until that happened.
   sessions?: SessionsReport
   // How the last alert went, for the page's foot: null when none has gone
-  // out since the dashboard started, absent on a board built without it.
+  // out since the dashboard started.
   alert?: AlertState | null
-  // When the dashboard last took a test alert click; null or absent when it
-  // took none since it started.
+  // When the dashboard last took a test alert click; null when it took none
+  // since it started.
   testAlertAt?: number | null
-  // What part 3 added: the user's feature requests, and the projects they
-  // asked for that do not exist yet.
+  // The user's feature requests, and the projects they asked for that do not
+  // exist yet.
   requests?: FeatureRequest[]
   proposals?: Proposal[]
   // The ideas that are still open: those of the plan's projects, and the

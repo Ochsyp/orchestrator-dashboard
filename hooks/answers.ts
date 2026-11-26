@@ -8,9 +8,9 @@
 
 import type { Decision } from '../types'
 import { KIND_LABELS } from './view'
+import { MAX_ANSWER } from './util'
 
 const MAX_QUESTION = 1000
-const MAX_ANSWER = 2000
 // How a decision about the dashboard or the setup itself is stored ("*").
 const NO_PROJECT = '*'
 

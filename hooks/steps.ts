@@ -8,6 +8,7 @@
 // the command's fingerprint as the page showed it.
 
 import type { Checklist, HandStep, HandStepState } from '../types'
+import { MAX_STEP_ANSWER, isObject } from './util'
 
 const MAX_TITLE = 120
 const MAX_STEPS = 20
@@ -26,8 +27,6 @@ const WORDS: Record<string, string> = { done: 'done', skip: 'skipped', failed: '
 const MAX_USER_NOTE = 500
 const MIN_ASKS = 3
 const MAX_ASKS = 80
-// About 40 lines of terminal output.
-const MAX_STEP_ANSWER = 4000
 const MAX_ASKS_LINES = 20
 // Labels that name output of several lines, and labels that name one thing.
 const MANY_LINES = /\blines\b|\boutput\b|what it printed/i
@@ -39,9 +38,6 @@ export const NEEDS_ANSWER =
   'That step asks for your answer. Type it in the box on the step; if there is no box, reload the page.'
 // Characters that print nothing or turn the reading order around.
 const HIDDEN = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f​-‏‪-‮⁦-⁩]/g
-
-const isObject = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value)
 
 const filled = (value: unknown): value is string =>
   typeof value === 'string' && value.trim() !== ''

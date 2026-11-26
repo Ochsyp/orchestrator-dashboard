@@ -12,6 +12,9 @@ All notable changes to this project are listed here. The format follows
   run. SECURITY names Run and the prompt texts in the known exposure, says that alerts leave the PC
   as push notifications, and says what runs on GitHub at present. CONTRIBUTING runs the helper's
   tests with `node --test server/` and describes releases by hand.
+- The hooks share one small module for the object check, the write queue and the answer limits, and
+  a test checks that the page takes the same limits. Unused code, a doubled line and the manifest's
+  `types` entry are gone.
 
 ### Fixed
 

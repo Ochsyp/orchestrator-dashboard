@@ -5,6 +5,7 @@
 import type { MergeMethod, Plan, Priority, RepoData } from '../types'
 import { MAX_TAG } from './github'
 import { openPrs, shownDraft } from './model'
+import { MAX_ANSWER, MAX_STEP_ANSWER, isObject } from './util'
 
 export type Action =
   | { type: 'answer'; id: string; answer: string }
@@ -49,9 +50,6 @@ export type Action =
 
 const MAX_ID = 40
 const PRIORITIES: readonly string[] = ['auto', 'first', 'hold']
-const MAX_ANSWER = 2000
-// What the page's box for a step's answer takes: about 40 lines of output.
-const MAX_STEP_ANSWER = 4000
 // Typed text may be twice its stored limit: stray space is tidied away later.
 const MAX_TYPED = 4000
 const MAX_TYPED_NAME = 100
@@ -71,9 +69,6 @@ export const mayTestAlert = (lastAt: number | null, nowMs: number): boolean =>
 // How long, in ms, until the next test alert click is taken; 0 when it is now.
 export const testAlertWait = (lastAt: number | null, nowMs: number): number =>
   lastAt === null || mayTestAlert(lastAt, nowMs) ? 0 : lastAt + TEST_ALERT_EVERY_MS - nowMs
-
-const isObject = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value)
 
 export const parseAction = (json: string): Action | null => {
   let value: unknown

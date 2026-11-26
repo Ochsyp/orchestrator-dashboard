@@ -4,6 +4,7 @@
 // was asked, who has answered, and what the page says.
 
 import type { RestartMark, RestartRequest } from '../types'
+import { isObject } from './util'
 
 const MAX_TEXT = 300
 
@@ -116,9 +117,6 @@ export const restartBand = (
 }
 
 const MARKS: readonly string[] = ['asked', 'saved', 'stopped']
-
-const isObject = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value)
 
 // A request read back from the store, or null when it is not whole: a
 // damaged one must not stop the board.

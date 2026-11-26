@@ -3,6 +3,7 @@
 // answer is stored exactly once. Nothing here acts; it only keeps the list.
 
 import type { Decision, DecisionKind } from '../types'
+import { isObject } from './util'
 
 export type DecisionsHeld = { decisions: Decision[]; counter: number }
 export type DecideInput = {
@@ -37,9 +38,6 @@ const filled = (value: unknown): value is string =>
 // a session from writing text that would read as a separate line (an
 // "Answer:" of its own, say) when the decision is shown or handed on.
 const oneLine = (text: string): string => text.replace(/\s+/g, ' ').trim()
-
-const isObject = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value)
 
 // One suggested answer: a short text, or a label with a line that says what
 // choosing it leads to. The label is what the user answers with.

@@ -10,7 +10,6 @@ import {
   openPrs,
   parsePlan,
   shownDraft,
-  shownPr,
 } from './model'
 import type { Plan, Pr, RepoData } from './plan'
 
@@ -308,10 +307,9 @@ test("the card shows the project's own pull request, with Dependabot's behind it
 
   // Own ones in GitHub's order, then Dependabot's; no draft, fork or merged one.
   expect(openPrs('alpha', data, []).map(one => one.number)).toEqual([8, 7, 9])
-  expect(shownPr('alpha', data, [])?.number).toBe(8)
   // One merged from here a moment ago steps aside, and the next is shown.
   expect(openPrs('alpha', data, ['alpha#8']).map(one => one.number)).toEqual([7, 9])
-  expect(shownPr('alpha', repo({ prs: [pr({ number: 9, author: 'app/dependabot' })] }), [])?.number).toBe(9)
+  expect(openPrs('alpha', repo({ prs: [pr({ number: 9, author: 'app/dependabot' })] }), []).map(one => one.number)).toEqual([9])
   expect(openPrs('alpha', { ...data, error: true }, [])).toEqual([])
   expect(build({ repos: { alpha: data, beta: repo() } }).rows.find(row => row.repo === 'alpha')?.pr?.number).toBe(8)
 })

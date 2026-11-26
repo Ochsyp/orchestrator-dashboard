@@ -5,6 +5,7 @@
 // and writing itself is done in register.tsx.
 
 import type { HistoryKind, HistoryLine, Plan, PlanText } from '../types'
+import { isObject } from './util'
 
 const KINDS: readonly string[] = [
   'step',
@@ -30,7 +31,6 @@ const tidyLong = (text: string, max: number): string =>
   text
     .replace(/^﻿/, '')
     .replace(/\r\n?/g, '\n')
-    .replace(/^﻿/, '')
     .replace(/\t/g, ' ')
     .split('\n')
     .map(line => line.trimEnd())
@@ -76,9 +76,6 @@ export const addLine = (fileText: string, line: HistoryLine): string => {
 
   return `${start}${JSON.stringify({ at: line.at, kind: line.kind, text, ...(detail === '' ? {} : { detail }) })}\n`
 }
-
-const isObject = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value)
 
 // Never throws: a file can be half-written or edited by hand, and one bad
 // line must not hide the rest. A byte order mark an editor put in front is
