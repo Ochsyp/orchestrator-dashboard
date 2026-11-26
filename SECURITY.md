@@ -1,0 +1,70 @@
+# Security
+
+One maintainer runs this repository. The mod runs inside the Claude desktop app on the
+maintainer's Windows PC.
+
+<!-- standard:begin reporting -->
+## Reporting a vulnerability
+
+This repository is private, and GitHub offers private vulnerability reporting only for public
+repositories. Report a problem to the maintainer directly.
+<!-- standard:end reporting -->
+
+## Trust model
+
+The mod trusts the app, the files in `.claude/orchestrator` in the user folder, and the GitHub
+CLI (`gh`) with the user's own login. It guards against other web pages reaching the dashboard:
+- the helper serves the page on `127.0.0.1` only and answers only requests whose host is
+  `127.0.0.1` or `localhost` with its own port;
+- posting a board needs a token that only the mod gets, and a click on the page needs a second
+  token that the page reads from the board; other websites cannot read the board, so they cannot
+  click; both tokens are new at every start;
+- the page runs under a content security policy that allows only its own inline code and
+  requests back to the helper.
+
+A merge is pinned to the commit the page showed, so GitHub refuses it if the branch moved since.
+
+## Known exposure
+
+Any program on this PC can reach the helper on `127.0.0.1`, whatever user account it runs under.
+It can read the board, take the click token from it and send clicks, such as a merge, which the
+mod then runs with the user's `gh` login. This is accepted because the mod is made for a PC that
+one person uses; on a PC that several people use, do not run it.
+
+## Network
+
+- The helper listens on `127.0.0.1`, port 47821 for the installed mod and 47822 for a
+  development copy.
+- The mod talks to GitHub only through `gh`, for pull requests, checks, merges and releases.
+- It makes no other connections.
+
+## Data that stays private
+
+The plan, the project notes, the answers and the usage counts stay in `.claude/orchestrator` on
+the PC; the repository holds only the code and made-up test data. The hooks and the secret scan
+check every change for private data.
+
+<!-- standard:begin automated-checks -->
+## Automated checks
+
+- **Secret scan.** GitHub offers no secret scanning for this private repository, so the
+  `secret-scan` workflow is its only server-side secret scanner. It runs gitleaks (MIT, pinned by
+  version and SHA-256, always with its default rules) and this repository's rule packs. It scans
+  the commits of each pull request and each push to `main`, and the whole history every Monday
+  and when run by hand. Positive controls run first, so a scanner that finds nothing fails.
+  Findings are redacted.
+- **Hooks.** The hooks in `.githooks/` check every commit and push on the maintainer's machine:
+  content, path names, messages, ref names and identities, against the rule packs and a denylist
+  that never leaves that machine. The maintainer also checks every day what reached GitHub, pull
+  request texts and release notes included.
+- **CI and releases.** The `ci` workflow checks the standard's copies, the privacy rules over the
+  tree, the version, the changelog and the pull request, and runs the tests. The `release`
+  workflow builds and drafts each release, and verifies it once it is published.
+- **Dependencies.** Dependabot watches the ecosystems in `.github/dependabot.yml`, with security
+  updates on.
+
+If a secret is ever committed, rotate it first, then remove it from the history.
+<!-- standard:end automated-checks -->
+
+<!-- Under SEAL=yes the block sealed-releases follows here: tools/sync --init adds its markers,
+and a repository that sets SEAL=yes later adds them here first. -->
