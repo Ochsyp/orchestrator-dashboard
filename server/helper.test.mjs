@@ -252,13 +252,17 @@ test('no other website can frame the page, and no answer is sniffed for another 
   }
 })
 
-test('a request that fails inside the helper gets a 500, and the helper goes on', async t => {
-  // A page file that cannot be read makes the handler throw.
+test('a page file that cannot be read gets a 500 in plain words, and the helper goes on', async t => {
+  // Missing here; a locked file fails the same read.
   const helper = start(['--page', join(tmpdir(), `dashboard-no-page-${process.pid}-${Date.now()}.html`)])
   t.after(() => helper.child.kill())
   const { port } = await ready(helper)
 
-  assert.equal((await ask(port)).status, 500)
+  const page = await ask(port)
+  assert.equal(page.status, 500)
+  // The browser shows a plain sentence instead of its own blank error.
+  assert.equal(page.headers['content-type'], 'text/plain; charset=utf-8')
+  assert.equal(page.text, 'The dashboard page could not be read. Reload in a moment.')
   assert.equal((await ask(port, { path: '/board' })).status, 200)
   assert.equal(helper.child.exitCode, null)
 })

@@ -129,6 +129,15 @@ import { checkWakes, keepWakes, silenceWakes } from './wake'
 // server/helper.mjs.
 
 const OFF_TEXT = 'Dashboard is off for this session.'
+const NO_HOME_TEXT =
+  'The dashboard cannot start: Windows names no user folder (USERPROFILE is empty), so it cannot find .claude/orchestrator.'
+// What a call or a command gets when its hook fails inside (it threw or ran
+// out of time), in place of the app's own error. Part of the call may have
+// been taken before it failed (a decision opened, a step recorded), so the
+// session is told to look before it calls again rather than to repeat it.
+const FAILED_CALL =
+  'The dashboard could not finish this call. Part of it may have been taken: check the dashboard before you call again.'
+const FAILED_COMMAND = 'The dashboard could not finish this command. Check /dashboard status before you run it again.'
 const NO_DATA_TEXT = 'The dashboard has no data yet.'
 const GITHUB_EVERY_MS = 60_000
 const REFRESH_LOST_MS = 5 * 60_000
@@ -834,8 +843,21 @@ const publish = async (
   await publish($, mine, false, true)
 }
 
-const rootPath = async ($: EngineInterface): Promise<string> =>
-  `${(await $.env.get('USERPROFILE')) ?? ''}/.claude/orchestrator`
+// The user folder Windows names, or null when it names none. Without it
+// every path would start at the top of the drive, so the dashboard does not
+// start (NO_HOME_TEXT) and no path is built from an empty one.
+const homeFolder = async ($: EngineInterface): Promise<string | null> => {
+  const home = ((await $.env.get('USERPROFILE')) ?? '').trim()
+
+  return home === '' ? null : home
+}
+
+const rootPath = async ($: EngineInterface): Promise<string> => {
+  const home = await homeFolder($)
+  if (home === null) throw new Error(NO_HOME_TEXT)
+
+  return `${home}/.claude/orchestrator`
+}
 
 const planPath = async ($: EngineInterface): Promise<string> => `${await rootPath($)}/plan.json`
 
@@ -928,8 +950,8 @@ const countTokens = async ($: EngineInterface, mine: Live): Promise<void> => {
   // short of this session's part.
   await readOwnUsage($, mine)
   try {
-    const home = (await $.env.get('USERPROFILE')) ?? ''
     const root = await rootPath($)
+    const home = (await homeFolder($)) ?? ''
     // The session's project folder, which its transcripts are filed under (a
     // shell `cd` does not move it); failing that, where it is now. Without
     // either only the projects are counted, and the program itself leaves a
@@ -951,6 +973,16 @@ const countTokens = async ($: EngineInterface, mine: Live): Promise<void> => {
 // and writing it back with the line, and two of those that cross would lose
 // one line. Reads for the window wait in the same line, so none shows a
 // file from before a write that has already been answered.
+//
+// `$.fs.write` writes the whole file, and the app does not promise that it
+// is all or nothing; it offers no rename to write beside and swap. So a
+// write cut off by a crash or a full disk can leave a file short. What that
+// costs: requests.json is a copy of the store, written whole again at its
+// next change; a cut-off checklist no longer matches the text the store
+// keeps of it, so it is refused when loaded and posted again. A history or
+// answers file can lose lines; a cut-off last line is skipped when read
+// (files.ts, server/helper.mjs) and the next line starts on a line of its
+// own (addLine, addAnswer). The decisions themselves stay in the store.
 let writing: Promise<void> = Promise.resolve()
 
 const loadProject = ($: EngineInterface, mine: Live, repo: string): Promise<void> => {
@@ -3464,7 +3496,10 @@ export const register: Register = on => {
       description: 'Switch the project dashboard page on or off for this session',
       argumentHint: '[on|off|status|quiet|wake]',
     })
-    if (await isActive($)) await start($, true)
+    if (await isActive($)) {
+      if ((await homeFolder($)) === null) $.ui.status(NO_HOME_TEXT)
+      else await start($, true)
+    }
 
     return next(e)
   })
@@ -3545,11 +3580,12 @@ export const register: Register = on => {
       // Only the exact words switch it on: a typo in a repo session must not
       // start a helper there.
       if (wanted !== '' && wanted !== 'on') return { text: names.usage }
+      if ((await homeFolder($)) === null) return { text: NO_HOME_TEXT }
 
       await switchOn($)
 
       return { text: `Dashboard is on for this session. Open ${names.url} in a browser.` }
-    })
+    }).catch(($, e, next) => (next.called ? next(e) : { text: FAILED_COMMAND }))
 
   }
 
@@ -3680,7 +3716,7 @@ export const register: Register = on => {
       }
 
       return { result: done.answer }
-    })
+    }).catch(($, e, next) => (next.called ? next(e) : { deny: FAILED_CALL }))
 
     on('tool.call', { tool: /^mcp__dashboard(-dev)?__queue$/ }, async ($, e, next) => {
       const names = named($)
@@ -3695,7 +3731,7 @@ export const register: Register = on => {
       if (mine.board === null) return { deny: NO_DATA_TEXT }
 
       return { result: queueText(mine.board, await $.clock.now(), mine.isQuiet, mine.alertState) }
-    })
+    }).catch(($, e, next) => (next.called ? next(e) : { deny: FAILED_CALL }))
 
     on('tool.call', { tool: /^mcp__dashboard(-dev)?__steps$/ }, async ($, e, next) => {
       const names = named($)
@@ -3876,7 +3912,7 @@ export const register: Register = on => {
       await alert($, mine, `${list.project}: ${list.title}`, 'Your steps', `steps-${list.id}`, list.project)
 
       return { result: `Checklist ${list.id} is on the dashboard: "${list.title}", ${count}.` }
-    })
+    }).catch(($, e, next) => (next.called ? next(e) : { deny: FAILED_CALL }))
 
     on('tool.call', { tool: /^mcp__dashboard(-dev)?__restart$/ }, async ($, e, next) => {
       const names = named($)
@@ -3923,7 +3959,7 @@ export const register: Register = on => {
       }
 
       return { result: marked.answer }
-    })
+    }).catch(($, e, next) => (next.called ? next(e) : { deny: FAILED_CALL }))
 
     on('tool.call', { tool: /^mcp__dashboard(-dev)?__sessions$/ }, async ($, e, next) => {
       const names = named($)
@@ -3957,7 +3993,7 @@ export const register: Register = on => {
           ? taken.answer
           : `${taken.answer} It could not be stored: after a restart the page shows the list stored before this one, or none. Hand it in again then.`,
       }
-    })
+    }).catch(($, e, next) => (next.called ? next(e) : { deny: FAILED_CALL }))
 
     on('tool.call', { tool: /^mcp__dashboard(-dev)?__requests$/ }, async ($, e, next) => {
       const names = named($)
@@ -4009,7 +4045,7 @@ export const register: Register = on => {
       await publish($, mine)
 
       return { result: changed.answer }
-    })
+    }).catch(($, e, next) => (next.called ? next(e) : { deny: FAILED_CALL }))
 
     on('tool.call', { tool: /^mcp__dashboard(-dev)?__ideas$/ }, async ($, e, next) => {
       const names = named($)
@@ -4054,7 +4090,7 @@ export const register: Register = on => {
       await publish($, mine)
 
       return { result: isCounted && isKept ? added.answer : `${added.answer} It ${NOT_STORED}` }
-    })
+    }).catch(($, e, next) => (next.called ? next(e) : { deny: FAILED_CALL }))
 
     on('tool.call', { tool: /^mcp__dashboard(-dev)?__decide$/ }, async ($, e, next) => {
       const names = named($)
@@ -4123,6 +4159,6 @@ export const register: Register = on => {
       return {
         result: `Decision ${opened.decision.id} is on the dashboard, waiting for the user.`,
       }
-    })
+    }).catch(($, e, next) => (next.called ? next(e) : { deny: FAILED_CALL }))
   }
 }

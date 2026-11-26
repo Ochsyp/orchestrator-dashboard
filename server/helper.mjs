@@ -32,6 +32,7 @@ const pagePath = () => {
 
   return at === -1 ? fileURLToPath(new URL('./page.html', import.meta.url)) : String(process.argv[at + 1])
 }
+const PAGE_UNREADABLE = 'The dashboard page could not be read. Reload in a moment.'
 // The page may only run its own inline code and talk back to this helper, and
 // no other website may show it in a frame, where a click could be stolen.
 const PAGE_POLICY =
@@ -231,6 +232,20 @@ const main = () => {
     if (path === '/') {
       if (request.method !== 'GET') return send(response, 405)
 
+      let html
+      try {
+        html = await readFile(page)
+      } catch {
+        // Missing or locked: the browser shows a plain sentence instead of
+        // its own blank error, and the helper goes on.
+        return send(
+          response,
+          500,
+          { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' },
+          PAGE_UNREADABLE,
+        )
+      }
+
       return send(
         response,
         200,
@@ -239,7 +254,7 @@ const main = () => {
           'cache-control': 'no-store',
           'content-security-policy': PAGE_POLICY,
         },
-        await readFile(page),
+        html,
       )
     }
     if (path === '/action') {

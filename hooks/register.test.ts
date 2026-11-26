@@ -143,6 +143,8 @@ const world = (
     // The plan's usage limits as the app reports them. Without it: the
     // 5-hour window at 42%, with no reset time.
     rateLimits?: { kind: string; percentUsed: number; resetsAt?: string }[]
+    // The user folder Windows names. Without it: the made-up user's.
+    userProfile?: string
   } = {},
 ) => {
   // What a test can change while it runs.
@@ -192,7 +194,7 @@ const world = (
   const said: string[] = []
   let wake: () => void = () => {}
   let letFirstReadGo: () => void = () => {}
-  mock.env(on, { USERPROFILE: 'C:/Users/alex' })
+  mock.env(on, { USERPROFILE: options.userProfile ?? 'C:/Users/alex' })
 
   // The prompts a busy session has not taken yet, each with the way to
   // answer the call that handed it over.
@@ -5501,4 +5503,45 @@ test('the status line under the prompt counts what the list "Needs you" shows', 
 
   expect(w.lastView()?.needs.length).toBe(2)
   expect(w.seen.status.at(-1)).toBe(`Dashboard: ${pageUrl(w)} · 2 waiting on you`)
+})
+
+test('without a user folder the dashboard does not start, and says why', async ($, on) => {
+  const w = await started($, on, { store: { active: ['session-2'] }, userProfile: '' })
+
+  expect((await run($, w, '')).text).toBe(
+    'The dashboard cannot start: Windows names no user folder (USERPROFILE is empty), so it cannot find .claude/orchestrator.',
+  )
+  await w.clock.settle()
+  expect(w.seen.spawned).toBe(0)
+  expect(w.seen.gh).toBe(0)
+  // The session that had the dashboard keeps it.
+  expect(w.held.active).toEqual(['session-2'])
+})
+
+test('a session that had the dashboard on does not start it without a user folder', async ($, on) => {
+  const w = await started($, on, { ...ACTIVE, userProfile: '  ' })
+
+  expect(w.seen.spawned).toBe(0)
+  expect(w.seen.gh).toBe(0)
+  expect(w.seen.status.at(-1)).toBe(
+    'The dashboard cannot start: Windows names no user folder (USERPROFILE is empty), so it cannot find .claude/orchestrator.',
+  )
+})
+
+test('a command that fails inside the dashboard answers in plain words', async ($, on) => {
+  const w = await started($, on, { ...ACTIVE, storeFails: ['quiet'] })
+
+  expect((await run($, w, 'quiet')).text).toBe(
+    'The dashboard could not finish this command. Check /dashboard status before you run it again.',
+  )
+})
+
+test('a tool call that fails inside the dashboard is refused, not let through', async ($, on) => {
+  const w = await started($, on, { ...ACTIVE, storeFails: ['notes'] })
+
+  const answered = await tool($, w, 'report', { project: 'alpha', state: 'working', text: 'phase 1' })
+
+  expect(answered.deny).toBe(
+    'The dashboard could not finish this call. Part of it may have been taken: check the dashboard before you call again.',
+  )
 })
