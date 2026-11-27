@@ -81,9 +81,10 @@ If a secret is ever committed, rotate it first, then remove it from the history.
 ### What runs here at present
 
 GitHub starts no jobs for this repository at present, for a billing reason on the account, so
-neither the `ci` nor the `secret-scan` workflow checks anything, and no `release` workflow runs:
-`CI_STAGES` is empty and releases are made by hand under `RELEASE_KIND=legacy`. The hooks and the
-local checks in [CONTRIBUTING.md](CONTRIBUTING.md#checks) are the only checks. Dependabot only
+neither the `ci` nor the `secret-scan` workflow checks anything, and the `release` workflow
+neither builds, drafts nor verifies a release: `CI_STAGES` is empty, and the first release of the
+`zip` kind waits for the jobs. The hooks and the local checks in
+[CONTRIBUTING.md](CONTRIBUTING.md#checks) are the only checks. Dependabot only
 watches the versions of the GitHub Actions, with no pull requests (`open-pull-requests-limit: 0`);
 its alerts and security updates are on, though the mod has no package dependencies for them to
 watch.

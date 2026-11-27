@@ -86,13 +86,15 @@ keeps the old private flag. Then that pull request merges before anything else: 
 
 The mod's tests run with the Claude app's own test runner, which GitHub's runners do not have.
 The helper's tests (`server/*.test.mjs`) run with Node; `claude plugin test` does not run them.
-Run all of them on a PC with the app before every pull request, from the repository root, one
-after the other:
+The tests of the release hooks (`tests/release.bats`) run with bats, which
+`.github/standard/bin/install-tools bats` installs. Run all of them on a PC with the app before
+every pull request, from the repository root, one after the other:
 
 ```sh
 claude plugin test .
 claude plugin validate .
 node --test server/
+bats tests/
 ```
 
 Every test must pass; none may be skipped. CI does not run these tests (`CI_STAGES` is empty in
@@ -108,6 +110,16 @@ BASE=$(git rev-parse origin/main) HEAD_REF=$(git branch --show-current) AUTHOR=y
 sh .githooks/privacy-scan --tracked
 ```
 
+A pull request that changes a release file also gets the release dry run, which builds the
+release twice and compares the builds: `VERSION`, `.gitattributes`, the config, a release hook
+in `ci/`, the standard's `release-*` tools or the `release` and `image` workflows (the
+`pull_request` paths of `release.yml`). The `release` workflow runs it on GitHub; here it runs on
+any branch, into a folder that does not exist yet:
+
+```sh
+bash .github/standard/bin/release-build --dry-run --out FOLDER
+```
+
 ## Test data
 
 The tests use made-up values only: the user `alex`, paths in that user's Windows user folder,
@@ -119,12 +131,48 @@ The privacy check uses the `base` rule pack. One exemption, decided by the maint
 the history too, so no commit needs an accept record.
 
 <!-- standard:begin releasing -->
+## Releasing
+
+GitHub Actions builds each release, and the maintainer publishes it in the browser.
+
+1. `.github/standard/bin/release-prepare` writes the release pull request `chore/release-X.Y.Z`:
+   `VERSION`, the `VERSION_COPY` files, and the `CHANGELOG.md` section with its links. Its body
+   names the dependency updates since the last release. CI checks the version, the date and the
+   links. For a zip, tar or stack release, the `release` workflow builds it twice and compares
+   the builds.
+2. The maintainer reviews and squash-merges it. The push to `main` that changes `VERSION` runs
+   the `release` workflow: the checks of `ci` on that commit, the build, an attestation in the
+   public repositories, and a draft release `vX.Y.Z` of that commit.
+3. The maintainer checks the draft (notes, assets, target commit, image digest) and clicks
+   **Publish release**. GitHub creates the tag and the immutable release. The `verify` job then
+   checks the published release, and the maintainer looks for it to pass.
+4. To fix a draft, merge a pull request from `fix/release-X.Y.Z-<slug>`; its `CHANGELOG.md` line
+   goes into `## [X.Y.Z]`. Then run the `release` workflow on `main` (Actions, release, Run
+   workflow). Merge nothing else until the draft is published: CI says so on every pull request
+   while a release waits.
+5. Never delete a published release. Tick **Set as a pre-release** on a bad one instead, so that
+   clients and updaters ignore it, and ship X.Y.Z+1. For a container image, the tick also moves
+   `latest` back.
+
+Only the maintainer publishes a release. No one creates a release tag by hand, and no script or
+automation publishes a release, or edits or deletes a published one.
 <!-- standard:end releasing -->
 
 ## Release contract
 
-Releases are `legacy`: no workflow builds or drafts them. The maintainer tags the merge commit of
-the release pull request (`chore/release-X.Y.Z`) as `vX.Y.Z` and publishes the release by hand,
-with its changelog section as the notes and no assets. v1.0.0 was the first, published on
-2026-11-26. The mod is still installed by copying its folders into the app's mod folder, as the
-README says.
+Releases are of the `zip` kind. A release `vX.Y.Z` holds two assets:
+- `orchestrator-dashboard-X.Y.Z.zip`, with the folder `orchestrator-dashboard-X.Y.Z` that holds
+  the mod as the app loads it (`.claude-plugin`, `hooks`, `server`, `types` and `tsconfig.json`,
+  as the release commit holds them) and the release manifest
+  `orchestrator-dashboard-release.json` (schema 1: name, version, tag and commit);
+- `SHA256SUMS` over the archive.
+
+`ci/release-build` packs the archive, and `ci/release-check` checks it: nothing but the mod and
+the manifest, the files the app and the helper start from, and the version in `plugin.json`.
+The standard's `release-build` runs both, adds `SHA256SUMS` and takes the notes from the
+changelog. `.claude-plugin/plugin.json` is a `VERSION_COPY`, so `release-prepare` raises its
+version with `VERSION`, and `standard-check` fails when the two differ.
+
+The mod is installed from a published release only after `release-verify` confirms it, as the
+README's Install says. v1.0.0 and v1.0.1 were made by hand under the `legacy` kind, with no
+assets; the first release after 1.0.1 is the first of the `zip` kind.

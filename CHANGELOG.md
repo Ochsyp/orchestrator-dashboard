@@ -10,6 +10,10 @@ All notable changes to this project are listed here. The format follows
 
 - Repository standard 1.4.0: the copies and blocks of this release. SECURITY says that
   Dependabot's alerts and security updates are now on.
+- Releases are built and checked by GitHub Actions instead of made by hand. Each release is a
+  drafted `orchestrator-dashboard-X.Y.Z.zip` with its `SHA256SUMS`, which the maintainer
+  publishes and a job then verifies. The archive holds the mod as the app loads it, and the
+  README says how to check a release before installing it. `plugin.json` now follows `VERSION`.
 
 ### Fixed
 

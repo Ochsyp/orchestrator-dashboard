@@ -1,0 +1,99 @@
+#!/bin/bash
+# The check hook of this repository's releases (RELEASE_KIND=zip), which the standard's
+# .github/standard/bin/release-build runs after the build, from the top of the repository.
+# It checks that the archive is the mod as the app loads it, ready to copy into the app's mod
+# folder:
+#   - every member sits under NAME-VERSION/;
+#   - that folder holds .claude-plugin/, hooks/, server/, types/, tsconfig.json and the release
+#     manifest, and nothing else;
+#   - the files the app and the helper start from are there: .claude-plugin/plugin.json,
+#     hooks/hooks.json, hooks/register.tsx, server/helper.mjs and server/page.html;
+#   - plugin.json names the version of the release.
+# One error per problem; the members are named by their path in the archive.
+#   ci/release-check --archive FILE --version X.Y.Z[-dev]
+# Exit 0; 1 a problem; 64 usage.
+set -euo pipefail
+
+starts=(.claude-plugin/plugin.json hooks/hooks.json hooks/register.tsx server/helper.mjs
+    server/page.html)
+
+problems=0
+problem() {
+    printf 'ci/release-check: %s\n' "$*" >&2
+    problems=$((problems + 1))
+}
+
+die() {
+    printf 'ci/release-check: %s\n' "$*" >&2
+    exit 1
+}
+
+usage() {
+    echo "usage: ci/release-check --archive FILE --version X.Y.Z" >&2
+    exit 64
+}
+
+archive=''
+version=''
+while (( $# )); do
+    case $1 in
+        --archive) [[ -n ${2:-} ]] || usage; archive=$2; shift ;;
+        --version) [[ -n ${2:-} ]] || usage; version=$2; shift ;;
+        *) usage ;;
+    esac
+    shift
+done
+[[ -n $archive ]] || usage
+[[ $version =~ ^(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})(-dev)?$ ]] || usage
+[[ -f $archive ]] || die "there is no archive to check"
+
+top=$(git rev-parse --show-toplevel 2> /dev/null) || die "not in a git work tree"
+cd "$top"
+conf_get() {
+    sh .github/standard/bin/conf --get "$1" .github/standard.conf ||
+        die "cannot read $1 from .github/standard.conf"
+}
+name=$(conf_get NAME)
+manifest=$(conf_get RELEASE_MANIFEST)
+prefix=$name-$version/
+
+members=$(unzip -Z1 "$archive") || die "cannot list the archive"
+declare -A top_level=()
+while IFS= read -r member; do
+    [[ -n $member ]] || continue
+    if [[ $member != "$prefix"* ]]; then
+        problem "the archive holds $member, outside $prefix"
+        continue
+    fi
+    rest=${member#"$prefix"}
+    [[ -n $rest ]] || continue
+    top_level[${rest%%/*}]=1
+done <<< "$members"
+
+for part in .claude-plugin hooks server types tsconfig.json "$manifest"; do
+    if [[ -n ${top_level[$part]:-} ]]; then
+        unset 'top_level[$part]'
+    else
+        problem "the archive holds no $part in $prefix"
+    fi
+done
+for part in "${!top_level[@]}"; do
+    problem "the archive holds $part in $prefix, which is no part of the mod"
+done
+
+for start in "${starts[@]}"; do
+    grep -q -x -F -e "$prefix$start" <<< "$members" ||
+        problem "the archive holds no $start in $prefix"
+done
+
+if plugin=$(unzip -p "$archive" "$prefix.claude-plugin/plugin.json" 2> /dev/null); then
+    named=$(sed -n 's/^[[:space:]]*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*$/\1/p' <<< "$plugin")
+    if [[ -z $named ]]; then
+        problem "plugin.json names no version"
+    elif [[ $named != "$version" ]]; then
+        problem "plugin.json names version $named, not $version"
+    fi
+fi
+
+(( problems == 0 )) || die "the archive failed $problems check(s)"
+printf 'ci/release-check: %s is the mod at %s\n' "${archive##*/}" "$version" >&2
