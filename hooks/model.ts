@@ -67,7 +67,8 @@ export type { Dashboard, Note, Override, Row } from '../types'
 // row falls back to what GitHub shows, so a stale line cannot linger: above
 // all a "working" that was never taken back, which would hold a slot. A
 // wait ("blocked") is the one exception: it does not end because time
-// passes, only when a newer report or a clear replaces it (see `freshOf`).
+// passes, only when a newer report, a finished step or a clear replaces it
+// (see `freshOf`, and `applyReport` in report.ts).
 export const STATUS_MAX_AGE_MS = 6 * 60 * 60 * 1000
 export const SINCE_WINDOW_MS = 24 * 60 * 60 * 1000
 

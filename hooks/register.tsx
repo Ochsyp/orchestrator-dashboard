@@ -2955,7 +2955,7 @@ const REPORT_SCHEMA = {
       type: 'string',
       enum: ['working', 'you', 'idle', 'blocked', 'error'],
       description:
-        'blocked: the project cannot go on until something the plan does not know of happens, such as a release, a decision or a date; the text says what it waits for. It holds until a newer status or clear replaces it; every other state counts for six hours.',
+        'blocked: the project cannot go on until something the plan does not know of happens, such as a release, a decision or a date; the text says what it waits for. It holds until a newer status, a finished step (done) or clear ends it; every other state counts for six hours.',
     },
     text: { type: 'string', description: 'Status in a few words, 80 characters at most.' },
     waiting: {

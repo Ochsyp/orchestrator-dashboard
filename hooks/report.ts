@@ -208,7 +208,13 @@ export const applyReport = (
       if (filled(input.detail)) detail = input.detail
       done.push(detail === undefined ? `${project} step noted.` : `${project} step noted, with its account.`)
       // The status line, and whether the session waits for its own run,
-      // stay as they are: a step can be done while that run goes on.
+      // stay as they are: a step can be done while that run goes on. A wait
+      // is the exception: it does not end with time (see model.ts), and a
+      // step finished after it shows the work went on, so it ends there,
+      // unless this very call reports a status of its own.
+      if (!hasStatus && overrides[project]?.state === 'blocked') {
+        overrides = Object.fromEntries(Object.entries(overrides).filter(([repo]) => repo !== project))
+      }
     }
     if (hasResult) {
       // A result belongs to one open pull request of the project, at the

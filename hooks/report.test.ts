@@ -111,6 +111,32 @@ test('a project can be reported as blocked, with what it waits for as its text',
   expect('error' in applyReport({ project: 'alpha', state: 'blocked', text: 't', waiting: true }, EMPTY, REPOS, NOW)).toBe(true)
 })
 
+test('a finished step ends a reported wait, since the work went on; other states stay', () => {
+  const held = (state: 'blocked' | 'working') => ({
+    ...EMPTY,
+    overrides: { alpha: { state, text: 'waits for standard 1.2.0', at: NOW - 60 } },
+  })
+  const stepped = applyReport({ project: 'alpha', done: 'Merged phase 3' }, held('blocked'), REPOS, NOW)
+  if ('error' in stepped) throw new Error(stepped.error)
+
+  // The wait is gone, so the row follows GitHub again; the step is noted.
+  expect(stepped.held.overrides).toEqual({})
+  expect(stepped.held.activity).toEqual({ alpha: [{ text: 'Merged phase 3', at: NOW }] })
+  // A step with a new status in the same call keeps that status.
+  const restated = applyReport(
+    { project: 'alpha', state: 'blocked', text: 'waits for the next release', done: 'Merged phase 3' },
+    held('blocked'),
+    REPOS,
+    NOW,
+  )
+  if ('error' in restated) throw new Error(restated.error)
+  expect(restated.held.overrides).toEqual({ alpha: { state: 'blocked', text: 'waits for the next release', at: NOW } })
+  // A step while working leaves the working status as it was.
+  const working = applyReport({ project: 'alpha', done: 'Wrote the tests' }, held('working'), REPOS, NOW)
+  if ('error' in working) throw new Error(working.error)
+  expect(working.held.overrides).toEqual(held('working').overrides)
+})
+
 test('a project with clear drops its reported status, so the row follows GitHub again', () => {
   const held: Held = {
     overrides: {
