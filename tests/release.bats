@@ -219,6 +219,27 @@ members() {
     [[ $output == *"holds no server/page.html"* ]]
 }
 
+@test "the check refuses an archive whose plugin.json names no version" {
+    printf '{\n  "name": "example"\n}\n' > "$MOD/.claude-plugin/plugin.json"
+    commit_all "no plugin version"
+    build
+    run check "$OUT/assets/$ARCHIVE"
+    [ "$status" -eq 1 ]
+    [[ $output == *"plugin.json names no version"* ]]
+}
+
+@test "the check answers 64 to a wrong call" {
+    build
+    run bash -c 'cd "$1" && ./ci/release-check --archive "$2" --version 1.2' _ \
+        "$MOD" "$OUT/assets/$ARCHIVE"
+    [ "$status" -eq 64 ]
+    run bash -c 'cd "$1" && ./ci/release-check --version "$2"' _ "$MOD" "$VERSION"
+    [ "$status" -eq 64 ]
+    run bash -c 'cd "$1" && ./ci/release-check --archive "$2" --version "$3" --extra' _ \
+        "$MOD" "$OUT/assets/$ARCHIVE" "$VERSION"
+    [ "$status" -eq 64 ]
+}
+
 @test "the check refuses a member outside NAME-VERSION/" {
     git -C "$MOD" archive --format=zip --prefix="other/" HEAD -- .claude-plugin \
         > "$BATS_TEST_TMPDIR/$ARCHIVE"

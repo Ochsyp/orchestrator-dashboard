@@ -65,14 +65,15 @@ first one after 1.0.1 has the asset `orchestrator-dashboard-X.Y.Z.zip` and a
 `SHA256SUMS` for it (1.0.0 and 1.0.1 have no assets, so install those from the
 commit of their tag). `OWNER` stands for the repository's owner. In Git Bash:
 
-1. In a clone of this repository, check the release, read-only. It must end with
+1. In a clone of this repository on an up-to-date `main` (its config and tools
+   know the zip release), check the release, read-only. It must end with
    `vX.Y.Z is verified`: the release is published, immutable and drafted by
    GitHub Actions, the checksums match, and the archive's release manifest names
    the tag's commit. The `verify` job of the `release` workflow ran the same
    check when the release was published.
 
    ```sh
-   GITHUB_REPOSITORY=OWNER/orchestrator-dashboard \
+   GITHUB_REPOSITORY=OWNER/orchestrator-dashboard GH_REPO=OWNER/orchestrator-dashboard \
      bash .github/standard/bin/release-verify --tag vX.Y.Z
    ```
 

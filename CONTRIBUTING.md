@@ -110,9 +110,11 @@ BASE=$(git rev-parse origin/main) HEAD_REF=$(git branch --show-current) AUTHOR=y
 sh .githooks/privacy-scan --tracked
 ```
 
-A pull request that changes `VERSION`, the config or a release hook in `ci/` also gets the
-release dry run, which builds the release twice and compares the builds. The `release` workflow
-runs it on GitHub; here it runs on any branch, into a folder that does not exist yet:
+A pull request that changes a release file also gets the release dry run, which builds the
+release twice and compares the builds: `VERSION`, `.gitattributes`, the config, a release hook
+in `ci/`, the standard's `release-*` tools or the `release` and `image` workflows (the
+`pull_request` paths of `release.yml`). The `release` workflow runs it on GitHub; here it runs on
+any branch, into a folder that does not exist yet:
 
 ```sh
 bash .github/standard/bin/release-build --dry-run --out FOLDER
