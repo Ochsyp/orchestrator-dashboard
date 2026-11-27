@@ -54,21 +54,58 @@ Every button that changes something:
 
 ## Install
 
-There is no installer. Copy the folders `.claude-plugin`, `hooks`, `server` and
-`types` and the file `tsconfig.json` into a `dashboard` folder in the app's mod
-folder. The app loads it from there and writes `.claude-plugin/types/` itself.
-`tsconfig.json` extends that generated folder, so type checking in an editor
-works once the app has loaded the mod.
+There is no installer. The mod is the folders `.claude-plugin`, `hooks`, `server`
+and `types` and the file `tsconfig.json`, in a `dashboard` folder in the app's
+mod folder. The app loads it from there and writes `.claude-plugin/types/`
+itself. `tsconfig.json` extends that generated folder, so type checking in an
+editor works once the app has loaded the mod.
+
+Install a published release, checked before it is copied. Each release from the
+first one after 1.0.1 has the asset `orchestrator-dashboard-X.Y.Z.zip` and a
+`SHA256SUMS` for it (1.0.0 and 1.0.1 have no assets, so install those from the
+commit of their tag). `OWNER` stands for the repository's owner. In Git Bash:
+
+1. In a clone of this repository, check the release, read-only. It must end with
+   `vX.Y.Z is verified`: the release is published, immutable and drafted by
+   GitHub Actions, the checksums match, and the archive's release manifest names
+   the tag's commit. The `verify` job of the `release` workflow ran the same
+   check when the release was published.
+
+   ```sh
+   GITHUB_REPOSITORY=OWNER/orchestrator-dashboard \
+     bash .github/standard/bin/release-verify --tag vX.Y.Z
+   ```
+
+2. Download it into a new, empty folder and check that copy: `sha256sum` must
+   say `OK`, and `gh release verify-asset` must confirm the archive.
+
+   ```sh
+   gh release download vX.Y.Z --repo OWNER/orchestrator-dashboard --dir FOLDER
+   (cd FOLDER && sha256sum --check --strict SHA256SUMS)
+   gh release verify-asset vX.Y.Z FOLDER/orchestrator-dashboard-X.Y.Z.zip \
+     --repo OWNER/orchestrator-dashboard
+   ```
+
+3. Unpack the archive. Its folder `orchestrator-dashboard-X.Y.Z` holds the five
+   parts of the mod and `orchestrator-dashboard-release.json`, which names the
+   version, the tag and the commit; `.claude-plugin/plugin.json` names the same
+   version.
+4. In the installed `dashboard` folder, replace the folders `hooks`, `server` and
+   `types` whole, so that no file a release removed stays behind, and copy
+   `.claude-plugin/plugin.json` and `tsconfig.json` over the old ones. Leave
+   `.claude-plugin/types/` to the app, and leave the release manifest out.
 
 ## Tests
 
 The mod's tests run with the app's own test runner, so they run on a PC with the
-app, not on GitHub. The helper's tests run with Node. From this folder:
+app, not on GitHub. The helper's tests run with Node, and the tests of the
+release hooks in `ci/` with bats. From this folder:
 
 ```sh
 claude plugin test .
 claude plugin validate .
 node --test server/
+bats tests/
 ```
 
 ## Licence

@@ -86,13 +86,15 @@ keeps the old private flag. Then that pull request merges before anything else: 
 
 The mod's tests run with the Claude app's own test runner, which GitHub's runners do not have.
 The helper's tests (`server/*.test.mjs`) run with Node; `claude plugin test` does not run them.
-Run all of them on a PC with the app before every pull request, from the repository root, one
-after the other:
+The tests of the release hooks (`tests/release.bats`) run with bats, which
+`.github/standard/bin/install-tools bats` installs. Run all of them on a PC with the app before
+every pull request, from the repository root, one after the other:
 
 ```sh
 claude plugin test .
 claude plugin validate .
 node --test server/
+bats tests/
 ```
 
 Every test must pass; none may be skipped. CI does not run these tests (`CI_STAGES` is empty in
@@ -106,6 +108,14 @@ git tag -l 'v*' | sh .github/standard/bin/release-meta check --event pull_reques
 BASE=$(git rev-parse origin/main) HEAD_REF=$(git branch --show-current) AUTHOR=your-login \
   bash .github/standard/bin/changelog-entry
 sh .githooks/privacy-scan --tracked
+```
+
+A pull request that changes `VERSION`, the config or a release hook in `ci/` also gets the
+release dry run, which builds the release twice and compares the builds. The `release` workflow
+runs it on GitHub; here it runs on any branch, into a folder that does not exist yet:
+
+```sh
+bash .github/standard/bin/release-build --dry-run --out FOLDER
 ```
 
 ## Test data
@@ -148,8 +158,19 @@ automation publishes a release, or edits or deletes a published one.
 
 ## Release contract
 
-Releases are `legacy`: no workflow builds or drafts them. The maintainer tags the merge commit of
-the release pull request (`chore/release-X.Y.Z`) as `vX.Y.Z` and publishes the release by hand,
-with its changelog section as the notes and no assets. v1.0.0 was the first, published on
-2026-11-26. The mod is still installed by copying its folders into the app's mod folder, as the
-README says.
+Releases are of the `zip` kind. A release `vX.Y.Z` holds two assets:
+- `orchestrator-dashboard-X.Y.Z.zip`, with the folder `orchestrator-dashboard-X.Y.Z` that holds
+  the mod as the app loads it (`.claude-plugin`, `hooks`, `server`, `types` and `tsconfig.json`,
+  as the release commit holds them) and the release manifest
+  `orchestrator-dashboard-release.json` (schema 1: name, version, tag and commit);
+- `SHA256SUMS` over the archive.
+
+`ci/release-build` packs the archive, and `ci/release-check` checks it: nothing but the mod and
+the manifest, the files the app and the helper start from, and the version in `plugin.json`.
+The standard's `release-build` runs both, adds `SHA256SUMS` and takes the notes from the
+changelog. `.claude-plugin/plugin.json` is a `VERSION_COPY`, so `release-prepare` raises its
+version with `VERSION`, and `standard-check` fails when the two differ.
+
+The mod is installed from a published release only after `release-verify` confirms it, as the
+README's Install says. v1.0.0 and v1.0.1 were made by hand under the `legacy` kind, with no
+assets; the first release after 1.0.1 is the first of the `zip` kind.
