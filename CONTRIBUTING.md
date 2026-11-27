@@ -26,9 +26,9 @@ holds for the maintainer too.
 One pull request holds one phase or one change.
 
 Repository work happens only on a machine with the maintainer's git configuration, never in a
-cloud session. That configuration turns the hooks on and loads the denylists for every clone of
-this repository's GitHub URL. A clone made from a local path gets no hooks, so run
-`git config core.hooksPath .githooks` in it right after cloning.
+hosted environment such as a codespace or a cloud workspace. That configuration turns the hooks
+on and loads the denylists for every clone of this repository's GitHub URL. A clone made from a
+local path gets no hooks, so run `git config core.hooksPath .githooks` in it right after cloning.
 
 An outside contributor's pull request is reviewed in the browser and through CI. Hooks run from
 the checked-out tree with the maintainer's credentials, even during a fetch, so:
@@ -42,8 +42,8 @@ the checked-out tree with the maintainer's credentials, even during a fetch, so:
 
 This repository is private, and its GitHub plan offers no rulesets: nothing on GitHub blocks a
 direct push to `main` or the merge of a pull request whose checks failed. The hooks and the
-maintainer's review are the guard. The maintainer's daily check reports any commit on `main` that
-did not come from a merged pull request.
+maintainer's review are the guard. The maintainer's regular check with repo-standard's
+`tools/status` reports any commit on `main` that did not come from a merged pull request.
 
 The hooks in `.githooks/` guard every commit and push:
 - `pre-commit` refuses a commit while `main` or `master` is checked out. It also refuses a changed
@@ -71,9 +71,8 @@ URL. Anywhere else, such as a clone made from a local path, turn them on once af
 
 Files listed in `.github/standard/MANIFEST` are copies of the repository standard. Never edit
 them here: change repo-standard, release it, and sync with a `chore/standard-X.Y.Z` pull request.
-CI fails when a copy differs or changes on another branch. Sync summaries and pull request texts
-here name no other repository. An exemption, an accepted finding or a dropped check comes in a
-`chore/privacy-*` pull request of its own.
+CI fails when a copy differs or changes on another branch. An exemption, an accepted finding or a
+dropped check comes in a `chore/privacy-*` pull request of its own.
 
 When a private repository goes public, it does so in this order. A pull request sets
 `VISIBILITY=public`, and `tools/sync` writes the public block texts into it. The maintainer
