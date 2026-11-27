@@ -42,7 +42,7 @@ RELEASE_RUNNER=ubuntu
 RELEASE_MANIFEST=example-release.json
 RELEASE_ASSETS=
 SEAL=no
-PRIVACY_RULES=
+PRIVACY_RULES=base
 MAX_BLOB_KB=1024" ]
 }
 
@@ -122,15 +122,47 @@ MAX_BLOB_KB=1024" ]
     run_conf --get SEAL "$FILE"
     [ "$status" -eq 0 ]
     [ "$output" = no ]
-    write_config SEAL=yes RELEASE_KIND=legacy
+    write_config VISIBILITY=public SEAL=yes RELEASE_KIND=legacy
     run_conf --check "$FILE"
     [ "$status" -eq 1 ]
     [[ $stderr == *"conf: SEAL=yes needs a RELEASE_KIND other than legacy"* ]]
     [ "$(grep -c '^conf: ' <<< "$stderr")" -eq 1 ]
-    write_config SEAL=yes RELEASE_KIND=stack
+    write_config VISIBILITY=public SEAL=yes RELEASE_KIND=stack
     run_conf --get SEAL "$FILE"
     [ "$status" -eq 0 ]
     [ "$output" = yes ]
+}
+
+@test "PRIVACY_RULES defaults to base, so a config without the line scans; empty is a choice" {
+    write_config
+    run_conf --get PRIVACY_RULES "$FILE"
+    [ "$status" -eq 0 ]
+    [ "$output" = base ]
+    write_config PRIVACY_RULES=
+    run_conf --get PRIVACY_RULES "$FILE"
+    [ "$status" -eq 0 ]
+    [ -z "$output" ]
+}
+
+@test "RELEASE_KIND=image needs IMAGE_PLATFORMS, or the release would push an untested image" {
+    write_config RELEASE_KIND=image
+    run_conf --check "$FILE"
+    [ "$status" -eq 1 ]
+    [[ $stderr == *"conf: RELEASE_KIND=image needs IMAGE_PLATFORMS"* ]]
+    write_config RELEASE_KIND=image IMAGE_PLATFORMS=linux/amd64
+    run_conf --check "$FILE"
+    [ "$status" -eq 0 ] || { printf '%s\n' "$stderr" >&2; return 1; }
+}
+
+@test "SEAL=yes needs VISIBILITY=public: a private plan has no tag ruleset to protect the seals" {
+    write_config VISIBILITY=private SEAL=yes
+    run_conf --check "$FILE"
+    [ "$status" -eq 1 ]
+    [[ $stderr == *"conf: SEAL=yes needs VISIBILITY=public: make the repository public first,"* ]]
+    [[ $stderr == *"first, or keep SEAL off"* ]]
+    write_config VISIBILITY=public SEAL=yes
+    run_conf --check "$FILE"
+    [ "$status" -eq 0 ] || { printf '%s\n' "$stderr" >&2; return 1; }
 }
 
 @test "a CR line end, a trailing space and a tab are refused" {
@@ -162,7 +194,9 @@ MAX_BLOB_KB=1024" ]
     for bad in "home-path ^tests/ ^$HOME_PREFIX.*$" 'home-path ^tests/ ^[a-z]:[\\/]+users[\\/]+.*$' \
         'ipv4-private ^ ^192\.168\..*$' 'e-mail ^ ^.*@gmail\.com$' \
         'uuid ^ ^[0-9a-f-]+$' 'disk-by-id ^ ^/dev/disk/by-id/.*$' \
-        'mac-address ^ ^..:..:..:..:..:..$' 'host-name ^ ^.*\.lan$'; do
+        'mac-address ^ ^..:..:..:..:..:..$' 'host-name ^ ^.*\.lan$' \
+        'disk-by-id ^ ^usb-.*$' 'ntfs-serial ^ ^_[0-9a-f]+$' 'uuid-dashless ^ ^_.*$' \
+        'udev-serial ^ ^ID_SERIAL.*$'; do
         write_config "PRIVACY_ALLOW=$bad"
         run_conf --check "$FILE"
         if [[ $status -ne 1 || $stderr != *"the value ERE matches a realistic"* ]]; then
@@ -403,4 +437,12 @@ out() {
     [ "$status" -eq 1 ]
     run_conf --samples
     [ "$status" -eq 64 ]
+}
+
+@test "--samples knows every kind of every rule pack, so no PRIVACY_ALLOW kind goes unchecked" {
+    local kind
+    while IFS= read -r kind; do
+        run_conf --samples "$kind"
+        [ "$status" -eq 0 ] || { printf 'no samples: %s\n' "$kind" >&2; return 1; }
+    done < <(awk -F '|' '!/^#/ && NF { print $1 }' "$REPO_ROOT"/.githooks/rules/*)
 }

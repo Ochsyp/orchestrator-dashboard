@@ -67,8 +67,8 @@ every change for private data.
   Findings are redacted.
 - **Hooks.** The hooks in `.githooks/` check every commit and push on the maintainer's machine:
   content, path names, messages, ref names and identities, against the rule packs and a denylist
-  that never leaves that machine. The maintainer also checks every day what reached GitHub, pull
-  request texts and release notes included.
+  that never leaves that machine. The maintainer also checks regularly, with repo-standard's
+  `tools/status`, what reached GitHub, pull request texts and release notes included.
 - **CI and releases.** The `ci` workflow checks the standard's copies, the privacy rules over the
   tree, the version, the changelog and the pull request, and runs the tests. The `release`
   workflow builds and drafts each release, and verifies it once it is published.
@@ -85,7 +85,8 @@ neither the `ci` nor the `secret-scan` workflow checks anything, and no `release
 `CI_STAGES` is empty and releases are made by hand under `RELEASE_KIND=legacy`. The hooks and the
 local checks in [CONTRIBUTING.md](CONTRIBUTING.md#checks) are the only checks. Dependabot only
 watches the versions of the GitHub Actions, with no pull requests (`open-pull-requests-limit: 0`);
-its alerts and security updates are off. The mod has no package dependencies.
+its alerts and security updates are on, though the mod has no package dependencies for them to
+watch.
 
 <!-- Under SEAL=yes the block sealed-releases follows here: tools/sync --init adds its markers,
 and a repository that sets SEAL=yes later adds them here first. -->

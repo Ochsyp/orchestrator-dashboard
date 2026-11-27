@@ -6,6 +6,11 @@ All notable changes to this project are listed here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Repository standard 1.4.0: the copies and blocks of this release. SECURITY says that
+  Dependabot's alerts and security updates are now on.
+
 ### Fixed
 
 - A card that waits says "Waits" until something really changes. A project reported as waiting
