@@ -810,7 +810,18 @@ test('a pull request that waits for something is nobody\'s turn, and the line sa
   expect(waiting.rows[0]?.status).toEqual({ state: 'working', text: '#7 is not ready yet: waits for the stick check' })
   expect(waiting.rows[0]?.ready?.parts.at(-1)).toEqual({ name: 'Waits for', state: 'missing', text: 'the stick check' })
   expect(waiting.waiting).toEqual([])
-  expect(waiting.rows[0]?.badge).not.toBe('you')
+  // Nobody can do anything about it now, and nobody works on it: the badge
+  // says that it waits, not that it is idle, also hours later and while
+  // GitHub still runs checks.
+  expect(waiting.rows[0]?.badge).toBe('blocked')
+  const later = { 'alpha#7': { pr: 7, reason: 'the stick check', at: NOW - 30 * HOUR } }
+  expect(build({ repos, changelogs, ready: { alpha: said }, waits: later }).rows[0]?.badge).toBe('blocked')
+  const checking = { alpha: repo({ prs: [{ ...open, checks: 'PENDING' }] }), beta: repo() }
+  expect(build({ repos: checking, changelogs, ready: { alpha: said }, waits }).rows[0]?.badge).toBe('blocked')
+  // A session at work on it, or the wait lifted, ends the waiting.
+  const running = { at: NOW, sessions: [{ project: 'alpha', title: 'alpha: work', state: 'running', lastActivityAt: NOW }] }
+  expect(build({ repos, changelogs, ready: { alpha: said }, waits, sessions: running as never }).rows[0]?.badge).toBe('working')
+  expect(build({ repos, changelogs, ready: { alpha: said } }).rows[0]?.badge).toBe('you')
   // With the review missing too, the wait is named first.
   expect(build({ repos, changelogs, waits }).rows[0]?.status.text).toBe(
     '#7 is not ready yet: waits for the stick check, review, privacy',

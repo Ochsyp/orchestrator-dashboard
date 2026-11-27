@@ -470,6 +470,7 @@ export const buildDashboard = (input: {
       // A project put on hold on its card is held, whatever it waits for.
       isBlocked:
         place !== undefined && place.left === 0 && place.waitsOn !== null && place.group !== 'hold',
+      isPrWaiting: pulls.some(one => one.ready.parts.some(part => part.name === 'Waits for')),
       // A pull request left open still asks for something, plan or not.
       isFinished: place?.group === 'finished' && pulls.length === 0,
       isVerified: place?.isVerified === true,
