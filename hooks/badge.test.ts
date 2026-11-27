@@ -12,6 +12,7 @@ const facts = (part: Partial<BadgeFacts> = {}): BadgeFacts => ({
   session: null,
   hasProblem: false,
   isBlocked: false,
+  isPrWaiting: false,
   isFinished: false,
   isVerified: false,
   areChecksRunning: false,
@@ -113,6 +114,15 @@ test('a project that cannot go on because it waits for something else says so, f
   expect(badgeOf(facts({ isBlocked: true, hasProblem: true }))).toBe('blocked')
   // A reported idle stays idle.
   expect(badgeOf(facts({ report: report('idle') }))).toBe('idle')
+})
+
+test('a pull request that waits for something named reads as waiting, also while its checks run', () => {
+  expect(badgeOf(facts({ isPrWaiting: true }))).toBe('blocked')
+  expect(badgeOf(facts({ isPrWaiting: true, areChecksRunning: true }))).toBe('blocked')
+  // The user's turn, a hold and a session at work still come first.
+  expect(badgeOf(facts({ isPrWaiting: true, isYours: true }))).toBe('you')
+  expect(badgeOf(facts({ isPrWaiting: true, isHeld: true }))).toBe('hold')
+  expect(badgeOf(facts({ isPrWaiting: true, session: session(true) }))).toBe('working')
 })
 
 test('a blocked project gives way to what matters more: the user, a hold, a session that works', () => {

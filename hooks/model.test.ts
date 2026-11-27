@@ -810,7 +810,18 @@ test('a pull request that waits for something is nobody\'s turn, and the line sa
   expect(waiting.rows[0]?.status).toEqual({ state: 'working', text: '#7 is not ready yet: waits for the stick check' })
   expect(waiting.rows[0]?.ready?.parts.at(-1)).toEqual({ name: 'Waits for', state: 'missing', text: 'the stick check' })
   expect(waiting.waiting).toEqual([])
-  expect(waiting.rows[0]?.badge).not.toBe('you')
+  // Nobody can do anything about it now, and nobody works on it: the badge
+  // says that it waits, not that it is idle, also hours later and while
+  // GitHub still runs checks.
+  expect(waiting.rows[0]?.badge).toBe('blocked')
+  const later = { 'alpha#7': { pr: 7, reason: 'the stick check', at: NOW - 30 * HOUR } }
+  expect(build({ repos, changelogs, ready: { alpha: said }, waits: later }).rows[0]?.badge).toBe('blocked')
+  const checking = { alpha: repo({ prs: [{ ...open, checks: 'PENDING' }] }), beta: repo() }
+  expect(build({ repos: checking, changelogs, ready: { alpha: said }, waits }).rows[0]?.badge).toBe('blocked')
+  // A session at work on it, or the wait lifted, ends the waiting.
+  const running = { at: NOW, sessions: [{ project: 'alpha', title: 'alpha: work', state: 'running', lastActivityAt: NOW }] }
+  expect(build({ repos, changelogs, ready: { alpha: said }, waits, sessions: running as never }).rows[0]?.badge).toBe('working')
+  expect(build({ repos, changelogs, ready: { alpha: said } }).rows[0]?.badge).toBe('you')
   // With the review missing too, the wait is named first.
   expect(build({ repos, changelogs, waits }).rows[0]?.status.text).toBe(
     '#7 is not ready yet: waits for the stick check, review, privacy',
@@ -1177,6 +1188,32 @@ test('a project reported as blocked reads so with its own words, and holds no sl
   expect(badgeFor({ overrides: blocked, decisions: [question] })).toBe('you')
   // A reported idle is still idle.
   expect(badgeFor({ overrides: { alpha: { ...blocked.alpha, state: 'idle' } } })).toBe('idle')
+})
+
+test('a reported wait does not end because time passes, only by a newer word or by what matters more', () => {
+  const waits = { state: 'blocked' as const, text: 'waits for the beta-tools release on 1 December', at: NOW - 7 * HOUR }
+  const blocked = { alpha: waits }
+  const question = { id: 'd1', project: 'alpha', kind: 'plan' as const, question: 'Approve?', detail: null, options: ['Yes', 'No'], askedAt: NOW, answer: null, answeredAt: null }
+  const board = build({ overrides: blocked })
+
+  // Past six hours, and days later, the card still says what it waits for.
+  expect(board.rows[0]?.badge).toBe('blocked')
+  expect(board.rows[0]?.status).toEqual({ state: 'blocked', text: 'waits for the beta-tools release on 1 December' })
+  expect(board.rows[0]?.statusAt).toBe(NOW - 7 * HOUR)
+  expect(badgeFor({ overrides: { alpha: { ...waits, at: NOW - 30 * 24 * HOUR } } })).toBe('blocked')
+  // It holds no slot, and it is not the user's turn.
+  expect(board.slots.working).toBe(0)
+  expect(board.waiting).toEqual([])
+  // What matters more still shows first: a question, a hold, a session started since.
+  expect(badgeFor({ overrides: blocked, decisions: [question] })).toBe('you')
+  expect(badgeFor({ overrides: blocked, holds: { all: null, projects: { alpha: { at: NOW, wasWorking: false } } } })).toBe('hold')
+  expect(badgeFor({ overrides: blocked, sessions: listOf('running', NOW) })).toBe('working')
+  // The other reported states still give way after six hours: "working" would
+  // hold a slot nobody uses, and "you", "idle" and "error" fall back to what
+  // GitHub and the plan show.
+  for (const state of ['working', 'you', 'idle', 'error'] as const) {
+    expect(build({ overrides: { alpha: { ...waits, state } } }).rows[0]?.statusAt).toBe(null)
+  }
 })
 
 test('a report that says "ready to merge" is dropped once no pull request can be merged with one click', () => {

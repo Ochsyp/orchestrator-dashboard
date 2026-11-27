@@ -6,6 +6,13 @@ All notable changes to this project are listed here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- A card that waits says "Waits" until something really changes. A project reported as waiting
+  (for a date, a decision or another project's release) no longer falls back to "Idle" after six
+  hours; a newer report or a finished step ends the wait. A pull request that waits for a check
+  says "Waits" too, instead of "Idle". The queue tool says the same as the card.
+
 ## [1.0.1] - 2026-11-26
 
 ### Changed

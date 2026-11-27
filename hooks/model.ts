@@ -64,7 +64,11 @@ import { isObject } from './util'
 export type { Dashboard, Note, Override, Row } from '../types'
 
 // A status the orchestrator reported is trusted this long. After that the
-// row falls back to what GitHub shows, so a stale line cannot linger.
+// row falls back to what GitHub shows, so a stale line cannot linger: above
+// all a "working" that was never taken back, which would hold a slot. A
+// wait ("blocked") is the one exception: it does not end because time
+// passes, only when a newer report, a finished step or a clear replaces it
+// (see `freshOf`, and `applyReport` in report.ts).
 export const STATUS_MAX_AGE_MS = 6 * 60 * 60 * 1000
 export const SINCE_WINDOW_MS = 24 * 60 * 60 * 1000
 
@@ -271,11 +275,16 @@ export const buildDashboard = (input: {
   )
   const queue = queueOf(input.plan, classified, input.priorities ?? {})
   const placeOf = new Map(queue.entries.map((entry, index) => [entry.repo, { entry, index }]))
-  // A status the orchestrator reported and that is still fresh.
+  // A status the orchestrator reported and that still holds: a wait for a
+  // date, a decision or another project's release holds until a newer
+  // report replaces it; every other state only while it is fresh. What
+  // matters more (the user's turn, a hold, a session at work) still shows
+  // first on the badge.
   const freshOf = (repo: string): Override | null => {
     const override = input.overrides[repo]
+    if (override === undefined) return null
 
-    return override !== undefined && input.now - override.at <= STATUS_MAX_AGE_MS
+    return override.state === 'blocked' || input.now - override.at <= STATUS_MAX_AGE_MS
       ? override
       : null
   }
@@ -461,6 +470,7 @@ export const buildDashboard = (input: {
       // A project put on hold on its card is held, whatever it waits for.
       isBlocked:
         place !== undefined && place.left === 0 && place.waitsOn !== null && place.group !== 'hold',
+      isPrWaiting: pulls.some(one => one.ready.parts.some(part => part.name === 'Waits for')),
       // A pull request left open still asks for something, plan or not.
       isFinished: place?.group === 'finished' && pulls.length === 0,
       isVerified: place?.isVerified === true,
