@@ -948,6 +948,21 @@ test('the report tool sets a status and notes a finished step, and the page show
   expect(w.card()?.activity).toEqual(['Wrote the hook tests · now'])
 })
 
+test('a project reported as waiting still says so hours later, on the card and in the queue', async ($, on) => {
+  // Reported seven hours ago, and nothing has changed since.
+  const sevenHoursAgo = 1_000_000 - 7 * 60 * 60_000
+  const w = await started($, on, {
+    store: {
+      active: ['session-1'],
+      overrides: { alpha: { state: 'blocked', text: 'waits for standard 1.2.0', at: sevenHoursAgo } },
+    },
+  })
+
+  expect(w.card()?.badge).toEqual({ label: 'Waits', tone: 'warn' })
+  expect(w.card()?.status).toBe('waits for standard 1.2.0')
+  expect(String((await tool($, w, 'queue', {})).result)).toContain('1. alpha: 1 step left (blocked)')
+})
+
 test('the report tool takes blocked: the card says Waits, in yellow, with what it waits for', async ($, on) => {
   const w = await started($, on)
   const state = (w.seen.schemas.report as { properties: { state: { enum: string[]; description?: string } } })

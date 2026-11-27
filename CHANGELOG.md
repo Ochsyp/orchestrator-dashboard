@@ -6,6 +6,12 @@ All notable changes to this project are listed here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- A project reported as waiting (for a date, a decision or another project's release) keeps its
+  "Waits" badge until a newer report replaces it, instead of falling back to "Idle" after six
+  hours. The queue tool says the same. Other reported states still count for six hours.
+
 ## [1.0.1] - 2026-11-26
 
 ### Changed
