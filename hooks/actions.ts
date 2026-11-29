@@ -208,6 +208,14 @@ export const parseAction = (json: string): Action | null => {
   return null
 }
 
+// Why a click is refused while the last read of a repo failed. Such a line
+// is taken off the page with the next good read: it is not true any more.
+export const unknownPulls = (repo: string): string =>
+  `GitHub did not answer for ${repo}, so its pull requests are not known right now.`
+
+export const unknownReleases = (repo: string): string =>
+  `GitHub did not answer for ${repo}, so its releases are not known right now.`
+
 // May this pull request be merged right now, judged by the dashboard's own
 // latest GitHub data? The page only shows a button for one that may, but a
 // click can arrive after the pull request has changed, or from something
@@ -229,12 +237,7 @@ export const mergeCheck = (
   if (!plan.projects.some(project => project.repo === repo) || data === undefined) {
     return { ok: false, reason: `${repo} is not a project in the plan.` }
   }
-  if (data.error) {
-    return {
-      ok: false,
-      reason: `GitHub did not answer for ${repo}, so its pull requests are not known right now.`,
-    }
-  }
+  if (data.error) return { ok: false, reason: unknownPulls(repo) }
   if (githubAt === null || now - githubAt > MAX_DATA_AGE_MS) {
     return {
       ok: false,
@@ -292,12 +295,7 @@ export const publishCheck = (
   if (!plan.projects.some(project => project.repo === repo) || data === undefined) {
     return { ok: false, reason: `${repo} is not a project in the plan.` }
   }
-  if (data.error) {
-    return {
-      ok: false,
-      reason: `GitHub did not answer for ${repo}, so its releases are not known right now.`,
-    }
-  }
+  if (data.error) return { ok: false, reason: unknownReleases(repo) }
   if (githubAt === null || now - githubAt > MAX_DATA_AGE_MS) {
     return {
       ok: false,

@@ -105,6 +105,9 @@ export const queueOf = (
   plan: Plan,
   classified: Record<string, ClassifiedStep[]>,
   priorities: Record<string, Priority>,
+  // The projects whose steps are not known (never read from GitHub). A wait
+  // for one of their steps may be over already.
+  unread: ReadonlySet<string> = new Set(),
 ): {
   entries: QueueEntry[]
   problems: string[]
@@ -129,6 +132,15 @@ export const queueOf = (
     unmet.set(from, [...(unmet.get(from) ?? []), edge.to])
   }
 
+  // What one step is said to wait for: a wait that is certain blocks it,
+  // whatever the others turn out to be.
+  const isCertain = (wait: WaitsFor): boolean => !unread.has(wait.repo)
+  const waitOf = (repo: string, name: string): WaitsFor | undefined => {
+    const waits = unmet.get(keyOf(repo, name)) ?? []
+
+    return waits.find(isCertain) ?? waits[0]
+  }
+
   const entries = plan.projects.map((project, index) => {
     const checks = new Set(project.steps.filter(step => step.verify === true).map(step => step.name))
     const steps = classified[project.repo] ?? []
@@ -138,7 +150,10 @@ export const queueOf = (
     const isVerified = checks.size > 0 && steps.length > 0 && steps.every(step => step.state === 'done')
     const waiting = open.filter(step => unmet.has(keyOf(project.repo, step.name)))
     const left = open.length - waiting.length
-    const first = waiting[0] ? unmet.get(keyOf(project.repo, waiting[0].name))?.[0] : undefined
+    // And a project's: one that is not certain first, because then nobody
+    // can say that all of its steps are blocked.
+    const waits = waiting.flatMap(step => waitOf(project.repo, step.name) ?? [])
+    const first = waits.find(wait => !isCertain(wait)) ?? waits[0]
     const priority = priorities[project.repo] ?? 'auto'
     const group: QueueGroup =
       open.length === 0
@@ -165,7 +180,7 @@ export const queueOf = (
   const stepWaits: Record<string, Record<string, string>> = {}
   for (const project of plan.projects) {
     for (const step of classified[project.repo] ?? []) {
-      const first = step.state === 'done' ? undefined : unmet.get(keyOf(project.repo, step.name))?.[0]
+      const first = step.state === 'done' ? undefined : waitOf(project.repo, step.name)
       if (first === undefined) continue
 
       stepWaits[project.repo] = {

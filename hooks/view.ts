@@ -29,6 +29,7 @@ import type {
 } from '../types'
 import { testAlertWait } from './actions'
 import { isNews } from './files'
+import { UNREAD_WAIT } from './model'
 import { isOnlyUnchecked, saysReadyToMerge } from './ready'
 import { requestWords } from './requests'
 import { restartBand } from './restart'
@@ -86,7 +87,8 @@ export type Card = {
   ideas: string | null
   // Its place in the order of work, and what is left of its plan.
   rank: string
-  left: string
+  // Null while nothing of the project was read, unless it is on hold.
+  left: string | null
   waits: string | null
   // The user's setting, with the three choices the card offers.
   priority: { value: Priority; options: { value: Priority; label: string }[] }
@@ -401,6 +403,7 @@ const BADGES: Record<BadgeKind, { label: string; tone: Tone }> = {
   verified: { label: 'Plan verified', tone: 'good' },
   idle: { label: 'Idle', tone: 'dim' },
   error: { label: 'Problem', tone: 'bad' },
+  unread: { label: 'Not read yet', tone: 'dim' },
 }
 
 // The badge the model worked out from facts. A row built without one goes
@@ -509,7 +512,9 @@ const NEED_WORDS: Record<NeedRow['kind'], readonly [string, string]> = {
 // alone. Among equals, what has waited longest comes first; a merge or a
 // release has no such time and follows the dated ones.
 export const needsOf = (board: Dashboard, nowMs: number): NeedRow[] => {
-  const isRow = (repo: string): boolean => board.rows.some(row => row.repo === repo)
+  // What waits behind a project whose steps were not read is not known.
+  const isRow = (repo: string): boolean =>
+    board.rows.some(row => row.repo === repo && row.neverRead !== true)
   // A project holds up every other one that can do nothing else until it
   // merges: all its open steps wait, and the first of them names this one.
   // One with other work left, or one on hold, is not held up by it now.
@@ -633,7 +638,12 @@ const tilesOf = (board: Dashboard, nowMs: number): Tile[] => {
   const released = board.rows
     .filter(row => row.release !== null)
     .map(row => `${row.repo} ${row.release}`)
-  const publicCount = board.rows.filter(row => row.visibility === 'PUBLIC').length
+  // Nothing is claimed about a project GitHub has told nothing about yet.
+  const read = board.rows.filter(row => row.neverRead !== true)
+  const unread = board.rows.length - read.length
+  const isNoneRead = read.length === 0 && unread > 0
+  const notRead = { value: 'n/a', sub: 'not read yet' }
+  const publicCount = read.filter(row => row.visibility === 'PUBLIC').length
   // The tile counts what the list "Needs you" shows, so the two can never
   // disagree, and names the kinds in the list's own words.
   const needs = needsOf(board, nowMs)
@@ -649,7 +659,8 @@ const tilesOf = (board: Dashboard, nowMs: number): Tile[] => {
     {
       label: 'Steps merged',
       value: `${percent(board.merged, board.total)}%`,
-      sub: `${board.merged} of ${board.total}`,
+      sub: `${board.merged} of ${board.total}${unread === 0 ? '' : `, ${unread} project${unread === 1 ? '' : 's'} not read yet`}`,
+      ...(isNoneRead ? notRead : {}),
       tone: 'plain',
     },
     {
@@ -665,12 +676,14 @@ const tilesOf = (board: Dashboard, nowMs: number): Tile[] => {
       label: 'Released',
       value: String(released.length),
       sub: released.join(', ') || 'no release yet',
+      ...(unread > 0 && released.length === 0 ? notRead : {}),
       tone: 'plain',
     },
     {
       label: 'Public repos',
-      value: `${publicCount} of ${board.rows.length}`,
-      sub: `${board.rows.length - publicCount} private`,
+      value: `${publicCount} of ${read.length}`,
+      sub: `${read.length - publicCount} private`,
+      ...(isNoneRead ? notRead : {}),
       tone: 'plain',
     },
     ...board.usage.map(
@@ -804,27 +817,39 @@ const otherPullsOf = (row: Row): string | null => {
   return `${others.length} more open: ${words.join(', ')}`
 }
 
+const NOT_READ = 'steps not read yet'
+
+// A wait that is not certain is not called one.
+const waitText = (wait: string): string => `${wait.endsWith(UNREAD_WAIT) ? 'may wait' : 'waits'} for ${wait}`
+
 // What is left of a project's plan, and what holds it up. A hold says since
 // when, where the board knows it.
 const leftOf = (row: Row, board: Dashboard, nowMs: number): Pick<Card, 'left' | 'waits'> => {
-  const steps = `${row.left} step${row.left === 1 ? '' : 's'} left`
   const heldAt = board.holds?.projects[row.repo]?.at
+  // Its progress line says that the steps were not read; how many are left,
+  // and what they wait for, is not known.
+  const onHold = `on hold${heldAt === undefined ? '' : ` (${age(heldAt, nowMs)})`}`
+  if (row.neverRead === true) return { left: row.group === 'hold' ? onHold : null, waits: null }
+
+  const steps = `${row.left} step${row.left === 1 ? '' : 's'} left`
   const left =
     row.group === 'finished'
       ? row.isVerified === true
         ? 'plan verified'
         : 'plan complete'
       : row.group === 'hold'
-        ? `${steps}, on hold${heldAt === undefined ? '' : ` (${age(heldAt, nowMs)})`}`
+        ? `${steps}, ${onHold}`
         : row.left === 0
-          ? 'nothing it can do now'
+          ? row.waitsOn?.endsWith(UNREAD_WAIT) === true
+            ? 'nothing it is known to be able to do now'
+            : 'nothing it can do now'
           : steps
   const waits =
     row.waitsOn === null || row.group === 'finished' || row.group === 'hold'
       ? null
       : row.left === 0
-        ? `waits for ${row.waitsOn}`
-        : `a step waits for ${row.waitsOn}`
+        ? waitText(row.waitsOn)
+        : `a step ${waitText(row.waitsOn)}`
 
   return { left, waits }
 }
@@ -939,7 +964,7 @@ const detailOf = (row: Row, nowMs: number, board: Dashboard, lean: Lean): Omit<C
     return {
       state: isWaiting ? 'waiting' : step.state,
       name: step.name,
-      note: isWaiting ? `waits for ${step.waits}` : `${STEP_WORDS[step.state]}${step.state === 'active' ? pr : ''}`,
+      note: isWaiting ? waitText(step.waits ?? '') : `${STEP_WORDS[step.state]}${step.state === 'active' ? pr : ''}`,
       detail: lean >= 2 ? null : (step.detail ?? null),
       stats: step.stats ?? [],
     }
@@ -1044,9 +1069,15 @@ const MARKS: Record<PartState, string> = { ok: '✓', failed: '✗', missing: '�
 // Where the plan stands, in one line under the head's track: the step in
 // work and its place, or what blocks the project, or that it is complete.
 const captionOf = (row: Row, board: Dashboard, nowMs: number): string => {
+  if (row.neverRead === true) return 'Steps not read yet'
+
   const merged = `${row.merged} of ${row.total} merged`
   if (row.group === 'finished') return `${row.isVerified === true ? 'Plan verified' : 'Plan complete'}, ${merged}`
-  if (row.group !== 'hold' && row.left === 0 && row.waitsOn !== null) return `Waits for ${row.waitsOn}, ${merged}`
+  if (row.group !== 'hold' && row.left === 0 && row.waitsOn !== null) {
+    const wait = waitText(row.waitsOn)
+
+    return `${wait.charAt(0).toUpperCase()}${wait.slice(1)}, ${merged}`
+  }
   if (row.steps.length === 0) return 'No plan steps yet'
 
   const active = row.steps.findIndex(step => step.state === 'active')
@@ -1240,7 +1271,10 @@ const windowViews = (row: Row, base: CardBase, board: Dashboard, nowMs: number):
       empty: !isQuiet
         ? null
         : {
-            text: 'Nothing waits for you in this project, and no pull request is open.',
+            text:
+              row.neverRead === true
+                ? 'Nothing is known to wait for you in this project. Its pull requests were not read from GitHub yet.'
+                : 'Nothing waits for you in this project, and no pull request is open.',
             last: newest === undefined ? null : { kind: newest.kind, text: newest.text, age: newest.age },
           },
     },
@@ -1254,7 +1288,12 @@ const windowViews = (row: Row, base: CardBase, board: Dashboard, nowMs: number):
         detail.planExtras.length === 0
           ? null
           : `Also in the plan text: ${detail.planExtras.map(extra => extra.name).join(', ')}`,
-      empty: plan.length === 0 ? 'This project has no plan steps yet.' : null,
+      empty:
+        plan.length > 0
+          ? null
+          : row.neverRead === true
+            ? 'The steps were not read from GitHub yet.'
+            : 'This project has no plan steps yet.',
     },
     history: {
       week: weekWords(row.weekNumbers),
@@ -1311,7 +1350,10 @@ const cardBase = (row: Row, nowMs: number, index: number, board: Dashboard, lean
         title: `${step.name}: ${STEP_WORDS[state]}${step.pr === null ? '' : ` (#${step.pr})`}`,
       })),
   ),
-  progress: `${row.merged} of ${row.total} merged, ${percent(row.merged, row.total)}%`,
+  progress:
+    row.neverRead === true
+      ? NOT_READ
+      : `${row.merged} of ${row.total} merged, ${percent(row.merged, row.total)}%`,
   status: row.status.text,
   statusAge:
     row.statusAt === null
@@ -1403,7 +1445,8 @@ export const queueText = (
 ): string => {
   const order = board.rows.map((row, index) => {
     const { left, waits } = leftOf(row, board, nowMs)
-    const what = [row.priority === 'first' ? 'do first' : null, left, waits]
+    const unknown = row.neverRead === true ? NOT_READ : null
+    const what = [row.priority === 'first' ? 'do first' : null, unknown, left, waits]
       .filter(part => part !== null)
       .join(', ')
 
@@ -1418,6 +1461,14 @@ export const queueText = (
   const asked = (board.proposals ?? []).map(one => `${one.name} (${one.id})`)
   const allHeldAt = board.holds?.all ?? null
   const onHold = board.rows.filter(row => row.priority === 'hold').map(row => row.repo)
+  const unread = board.rows.filter(row => row.neverRead === true).map(row => row.repo)
+  const behind = board.rows
+    .filter(row => unread.some(repo => row.waitsOn?.startsWith(`${repo}: `) === true))
+    .map(row => row.repo)
+  const behindWords =
+    behind.length === 0
+      ? ''
+      : `, and so may that of what waits for ${unread.length === 1 ? 'it' : 'them'}: ${behind.join(', ')}`
 
   return [
     // First, so that it cannot be missed: the user's hold beats the order.
@@ -1428,6 +1479,11 @@ export const queueText = (
         ]),
     'Order of work (the first goes next):',
     ...order,
+    ...(unread.length === 0
+      ? []
+      : [
+          `Not read from GitHub yet: ${unread.join(', ')}. ${unread.length === 1 ? 'Its place' : 'Their places'} in this order may be wrong${behindWords}.`,
+        ]),
     ...(onHold.length === 0
       ? []
       : [`On hold by the user, start or resume nothing for: ${onHold.join(', ')}.`]),

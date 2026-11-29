@@ -1477,11 +1477,22 @@ test('the tools are refused in a session whose dashboard is off', async ($, on) 
   expect(decided.deny).toBe(off)
 })
 
-test('when gh prints nothing usable the card says so and nothing throws', async ($, on) => {
+test('when gh prints nothing usable from the start the card says so and nothing throws', async ($, on) => {
   const w = await started($, on, { ...ACTIVE, ghStdout: '' })
 
-  expect(w.card()?.badge.label).toBe('Problem')
+  expect(w.card()?.badge.label).toBe('Not read yet')
+  expect(w.card()?.status).toBe('not read yet')
+  expect(w.card()?.progress).toBe('steps not read yet')
+  const queued = async () => String((await tool($, w, 'queue', {})).result).split('\n')
+  expect(await queued()).toContain('1. alpha: steps not read yet (unread)')
+  await w.clock.advance(60_000)
+  expect(w.card()?.status).toBe('not read yet')
+  await w.clock.advance(60_000)
+  expect(w.card()?.badge.label).toBe('Not read yet')
   expect(w.card()?.status).toBe('GitHub did not answer')
+  expect(await queued()).toContain('1. alpha: steps not read yet (unread)')
+  expect(w.seen.prompts).toEqual([])
+  expect(w.seen.notices).toEqual([])
   expect(w.card()?.merge).toBe(null)
   expect(w.lastView()?.footer.text).toBe('GitHub checked never · stale')
 })
@@ -1947,10 +1958,10 @@ test('a publish that gh refuses stays on the card with the reason, and nothing i
   expect(w.card()?.draft?.canPublish).toBe(true)
   expect(w.card()?.publishNote).toBe(`Publish failed: ${said}`)
 
-  // While GitHub does not answer, nothing is known to be gone: the line stays.
+  // While GitHub does not answer, nothing is known to be gone: the draft and the line stay.
   w.githubSays('')
   await w.clock.advance(60_000)
-  expect(w.card()?.draft).toBe(undefined)
+  expect(w.card()?.draft?.tag).toBe('v1.2.0')
   expect(w.card()?.publishNote).toBe(`Publish failed: ${said}`)
 
   // When the draft is gone, by whatever way, the line goes with it.
@@ -1992,9 +2003,14 @@ test('a draft that is gone on GitHub, or a GitHub that does not answer, stops a 
   w.githubSays('')
   await w.click(PUBLISH)
   expect(w.card()?.publishNote).toBe(
-    'Publish failed: GitHub did not answer for alpha, so its releases are not known right now.',
+    'Publish failed: GitHub did not answer for alpha, so its releases are not known right now. Nothing was published.',
   )
   expect(w.seen.publishes).toEqual([])
+  // The click reached as far as asking GitHub again: what became of it stays
+  // to be read, also after the next good read.
+  w.githubSays(draftAnswer())
+  await w.clock.advance(60_000)
+  expect(w.card()?.publishNote).toContain('Nothing was published.')
 })
 
 test('a publish whose gh cannot be run says so, and a later try publishes and clears the line', async ($, on) => {
@@ -5609,4 +5625,130 @@ test('a tool call that fails inside the dashboard is refused, not let through', 
   expect(answered.deny).toBe(
     'The dashboard could not finish this call. Part of it may have been taken: check the dashboard before you call again.',
   )
+})
+
+test('a missed GitHub read leaves the card as it was, the third in a row says so, and a good one ends it', async ($, on) => {
+  const w = await started($, on, { ...ACTIVE, ghStdout: githubAnswer({ mergeable: 'CONFLICTING' }) })
+  const shown = () => {
+    const card = w.card()
+
+    return [card?.badge.label, card?.status, card?.progress, card?.mergeNote, card?.left]
+  }
+  const good = shown()
+  expect(good[0]).toBe('Problem')
+
+  w.githubSays('')
+  await w.clock.advance(60_000)
+  expect(shown()).toEqual(good)
+  await w.clock.advance(60_000)
+  expect(shown()).toEqual(good)
+  await w.clock.advance(60_000)
+  expect(shown()).toEqual([good[0], 'GitHub did not answer · #1 needs a fix: conflicts', ...good.slice(2)])
+  // How old the data is stands at the page's foot all along.
+  expect(w.lastView()?.footer.text).toBe('GitHub checked 3 min ago')
+  await w.clock.advance(60_000)
+  expect(w.lastView()?.footer.text).toBe('GitHub checked 4 min ago · stale')
+
+  w.githubSays(githubAnswer({ mergeable: 'CONFLICTING' }))
+  await w.clock.advance(60_000)
+  expect(shown()).toEqual(good)
+  // The count starts again.
+  w.githubSays('')
+  await w.clock.advance(120_000)
+  expect(shown()).toEqual(good)
+})
+
+test('a merge is refused while the last read failed, though the card still shows its pull request', async ($, on) => {
+  const w = await started($, on, { store: GREEN_TOLD })
+
+  w.githubSays('')
+  await w.clock.advance(60_000)
+  expect(w.card()?.merge?.pr).toBe(1)
+  await w.click({ type: 'merge', repo: 'alpha', pr: 1, headOid: 'abc123' })
+
+  expect(w.seen.merges).toEqual([])
+  expect(w.card()?.mergeNote).toBe(
+    'Merge failed: GitHub did not answer for alpha, so its pull requests are not known right now.',
+  )
+  // Still true at the next miss, and not any more after a good read.
+  await w.clock.advance(60_000)
+  expect(w.card()?.mergeNote).not.toBe(null)
+  w.githubSays(githubAnswer())
+  await w.clock.advance(60_000)
+  expect(w.card()?.mergeNote).toBe(null)
+})
+
+test('a publish is refused while the last read failed, though the card still shows its draft', async ($, on) => {
+  const w = await started($, on, DRAFTED)
+
+  w.githubSays('')
+  await w.clock.advance(60_000)
+  expect(w.card()?.draft?.canPublish).toBe(true)
+  const asked = w.seen.gh
+  await w.click(PUBLISH)
+
+  expect(w.seen.publishes).toEqual([])
+  // Refused before GitHub is asked again.
+  expect(w.seen.gh).toBe(asked)
+  expect(w.card()?.publishNote).toBe(
+    'Publish failed: GitHub did not answer for alpha, so its releases are not known right now.',
+  )
+  w.githubSays(draftAnswer())
+  await w.clock.advance(60_000)
+  expect('publishNote' in (w.card() ?? {})).toBe(false)
+})
+
+test('nothing is alerted, woken for or looked up on data of a missed read', async ($, on) => {
+  const w = await started($, on, { store: GREEN_TOLD, ghStdout: FAILED_CHECKS, startStdout: 'not json' })
+  const before = { starts: w.seen.starts.length, views: w.seen.views.length, prompts: w.seen.prompts.length }
+
+  w.githubSays('')
+  for (let minute = 0; minute < 5; minute += 1) await w.clock.advance(60_000)
+
+  // An outage does not use up the tries after which failed checks count as real.
+  expect(w.seen.starts.length).toBe(before.starts)
+  expect(w.seen.views.length).toBe(before.views)
+  expect(w.seen.prompts.length).toBe(before.prompts)
+  expect(w.seen.notices).toEqual([])
+})
+
+test('a look that comes back after GitHub went silent makes nothing ready until a good read', async ($, on) => {
+  // The look hangs for longer than a refresh may take, so the next refresh
+  // starts beside it, and its read fails before the look is answered.
+  const w = await started($, on, {
+    store: {
+      ...GREEN_TOLD,
+      ready: { 'alpha#1': { pr: 1, headOid: 'abc123', review: 'clean', privacy: 'clean', at: 5 } },
+    },
+    viewDelayMs: 350_000,
+  })
+  w.githubSays('')
+  for (let minute = 0; minute < 6; minute += 1) await w.clock.advance(60_000)
+
+  expect(w.card()?.ready.map(line => line.state)).toEqual(['ok', 'ok', 'ok', 'ok'])
+  expect(w.seen.notices).toEqual([])
+  expect((w.held.prFacts as Record<string, { readyAt: number | null }> | undefined)?.['alpha#1']?.readyAt ?? null).toBe(null)
+
+  w.githubSays(githubAnswer())
+  await w.clock.advance(60_000)
+  expect(w.seen.notices.map(one => one.text)).toEqual(['alpha #1 is ready to merge'])
+})
+
+test('a result reported while the last read failed is refused', async ($, on) => {
+  const w = await started($, on, {
+    store: {
+      ...GREEN_TOLD,
+      ready: { 'alpha#1': { pr: 1, headOid: 'abc123', review: 'clean', privacy: 'clean', at: 5 } },
+      waits: { 'alpha#1': { pr: 1, reason: 'the stick check', at: 5 } },
+    },
+  })
+  expect(w.seen.notices).toEqual([])
+
+  w.githubSays('')
+  await w.clock.advance(60_000)
+  expect((await tool($, w, 'report', CLEAN)).deny).toBe('alpha has no open pull request on the dashboard.')
+  expect((await tool($, w, 'report', { project: 'alpha', pr: 1, waitOver: true })).deny).toBe(
+    'alpha has no open pull request on the dashboard.',
+  )
+  expect(w.seen.notices).toEqual([])
 })

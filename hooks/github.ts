@@ -28,14 +28,24 @@ export const MAX_TAG = 200
 // run has ended; see `commitChecks`.
 const COMMIT_CHECKS = 'statusCheckRollup { state } checkSuites(first: 20) { nodes { status app { slug } } }'
 
+const PR_FIELDS = `number title state headRefName mergedAt createdAt isDraft mergeable
+        headRefOid isCrossRepository author { login }`
+
+// The checks are asked of the open pull requests only. Asked of all of them
+// they were most of the answer, nothing used them, and the query took most
+// of the ten seconds GitHub gives it.
 const REPO_FIELDS = `
     visibility
     viewerDefaultMergeMethod
     pullRequests(first: 100, orderBy: {field: CREATED_AT, direction: DESC}) {
       pageInfo { hasNextPage }
       nodes {
-        number title state headRefName mergedAt createdAt isDraft mergeable
-        headRefOid isCrossRepository author { login }
+        ${PR_FIELDS}
+      }
+    }
+    openPulls: pullRequests(first: 50, states: OPEN, orderBy: {field: CREATED_AT, direction: DESC}) {
+      nodes {
+        ${PR_FIELDS}
         commits(last: 1) { nodes { commit { ${COMMIT_CHECKS} } } }
       }
     }
@@ -147,13 +157,19 @@ const repoOf = (block: unknown): RepoData => {
 
   const pulls = block.pullRequests
   const page = isObject(pulls) ? pulls.pageInfo : null
+  // An open one is read whole from the list that carries the checks, so its
+  // commit and its checks belong together. One missing there has no checks,
+  // and so is not ready.
+  const withChecks = new Map(nodesOf(block.openPulls).map(node => [node.number, node]))
   const releases = nodesOf(block.releases)
     .filter(node => node.isDraft !== true)
     .map(releaseOf)
 
   return {
     error: false,
-    prs: nodesOf(pulls).map(prOf),
+    prs: nodesOf(pulls).map(node =>
+      prOf((node.state === 'OPEN' ? withChecks.get(node.number) : undefined) ?? node),
+    ),
     branches: nodesOf(block.refs)
       .map(node => text(node.name))
       .filter(name => name !== '' && name !== 'main'),
@@ -414,7 +430,7 @@ const START_QUERY = `query($owner: String!, $name: String!, $oid: GitObjectID!) 
               ... on CheckRun {
                 status conclusion
                 steps(first: 1) { totalCount }
-                checkSuite { app { slug } }
+                checkSuite { id conclusion app { slug } workflowRun { event runNumber workflow { id } } }
                 annotations(first: 5) { nodes { message } }
               }
               ... on StatusContext { state }
@@ -457,6 +473,53 @@ const FAILED_RUNS: readonly string[] = [
 // own, such as a mistake in the workflow file, and that is a real failure.
 const NOT_STARTED_WORDS = /\bwas not started because\b/i
 
+// GitHub's own words on one job of a run it cancelled because a newer run
+// of the same workflow came ("Canceling since a higher priority waiting
+// request for ... exists"). The run's other jobs carry no words at all.
+const REPLACED_WORDS = /\bCanceling since a higher priority waiting request\b/i
+
+const hasWords = (node: Loose, words: RegExp): boolean =>
+  nodesOf(node.annotations).some(note => words.test(text(note.message)))
+
+// The run of a workflow a job belongs to; null when it cannot be read.
+const runOf = (node: Loose): { id: string; isCancelled: boolean; key: string; number: number } | null => {
+  const suite = isObject(node.checkSuite) ? node.checkSuite : null
+  const run = suite !== null && isObject(suite.workflowRun) ? suite.workflowRun : null
+  const workflow = run !== null && isObject(run.workflow) ? text(run.workflow.id) : ''
+  const event = run !== null ? text(run.event) : ''
+  const id = suite !== null ? text(suite.id) : ''
+  if (run === null || id === '' || workflow === '' || event === '') return null
+  if (typeof run.runNumber !== 'number') return null
+
+  return { id, isCancelled: suite?.conclusion === 'CANCELLED', key: `${event} ${workflow}`, number: run.runNumber }
+}
+
+// The runs that GitHub cancelled because a newer one replaced them, by the
+// id of their suite: GitHub says so on one of the run's jobs, the run as a
+// whole was cancelled, and of a newer run of the same workflow for the same
+// event GitHub says that it did not start it.
+const replacedRuns = (jobs: Loose[]): Set<string> => {
+  const runs = jobs.map(node => ({
+    run: runOf(node),
+    isSaid: hasWords(node, REPLACED_WORDS),
+    isRefused: FAILED_RUNS.includes(text(node.conclusion)) && isUnstartedJob(node),
+  }))
+
+  return new Set(
+    runs.flatMap(({ run, isSaid }) =>
+      run !== null &&
+      isSaid &&
+      run.isCancelled &&
+      runs.some(
+        other =>
+          other.isRefused && other.run !== null && other.run.key === run.key && other.run.number > run.number,
+      )
+        ? [run.id]
+        : [],
+    ),
+  )
+}
+
 const stepsOf = (node: Loose): unknown => (isObject(node.steps) ? node.steps.totalCount : null)
 
 // A job of GitHub Actions that GitHub ended before anything of the workflow
@@ -469,14 +532,15 @@ const isUnstartedJob = (node: Loose): boolean => {
     node.__typename === 'CheckRun' &&
     app?.slug === 'github-actions' &&
     stepsOf(node) === 0 &&
-    nodesOf(node.annotations).some(note => NOT_STARTED_WORDS.test(text(note.message)))
+    hasWords(node, NOT_STARTED_WORDS)
   )
 }
 
 // Did any of a commit's checks start? False only when that is certain: no
 // job ran a single step, every job has ended, and every failed check is a
-// job of GitHub Actions that GitHub says it did not start. True for
-// everything else that can be read, so a doubt never hides a real failure.
+// job of GitHub Actions that GitHub says it did not start (or one cancelled
+// with a run that a newer run replaced). True for everything else that can
+// be read, so a doubt never hides a real failure.
 // Null when the answer cannot be read, or while a job has not ended yet:
 // what it will do is not known.
 export const parseStart = (stdout: string): boolean | null => {
@@ -504,17 +568,23 @@ export const parseStart = (stdout: string): boolean | null => {
   // A job that is queued or running may still run and fail.
   if (runs.some(node => typeof node.status === 'string' && node.status !== 'COMPLETED')) return null
 
+  const replaced = replacedRuns(runs)
+  const isReplaced = (node: Loose): boolean => {
+    const run = runOf(node)
+
+    return node.conclusion === 'CANCELLED' && stepsOf(node) === 0 && run !== null && replaced.has(run.id)
+  }
   const failed = nodesOf(contexts).filter(node =>
     node.__typename === 'StatusContext'
       ? node.state === 'FAILURE' || node.state === 'ERROR'
-      : FAILED_RUNS.includes(text(node.conclusion)),
+      : FAILED_RUNS.includes(text(node.conclusion)) && !isReplaced(node),
   )
 
   return failed.length === 0 || failed.some(node => !isUnstartedJob(node))
 }
 
 // Never throws: GitHub's answer is outside our control, and a bad one must
-// leave the dashboard showing "GitHub did not answer", not nothing.
+// count as a missed read, not stop the dashboard.
 export const parseRepos = (answer: unknown, repos: string[]): Record<string, RepoData> => {
   const data = isObject(answer) && isObject(answer.data) ? answer.data : null
   if (data === null) return failedRepos(repos)

@@ -42,6 +42,7 @@ import {
   ciState,
   classify,
   derivedStatus,
+  isSilent,
   latestRelease,
   sinceItems,
   unmatched,
@@ -74,6 +75,7 @@ export const SINCE_WINDOW_MS = 24 * 60 * 60 * 1000
 
 const MISSING: RepoData = {
   error: true,
+  neverRead: true,
   prs: [],
   branches: [],
   worktrees: [],
@@ -83,17 +85,23 @@ const MISSING: RepoData = {
   mergeMethod: 'MERGE',
 }
 
+// How a wait ends that is not certain, because what it waits for belongs to
+// a project GitHub has told nothing about yet.
+export const UNREAD_WAIT = ' (not read yet)'
+
 // How a drafted release is named where the ones published from here are held.
 export const draftKey = (repo: string, tag: string): string => `${repo}@${tag}`
 
-// The one drafted release of a repo that the card shows and its Publish
-// button acts on: the newest that was not just published from here (GitHub
-// can list it as a draft for a moment longer). None while GitHub is not
-// answering, because the last known state may no longer be true.
+// The one drafted release of a repo that the card shows: the newest that was
+// not just published from here (GitHub can list it as a draft for a moment
+// longer). It may be what GitHub said some reads ago.
+const lastDraft = (repo: string, data: RepoData, published: string[]): Draft | null =>
+  (data.drafts ?? []).find(one => !published.includes(draftKey(repo, one.tagName))) ?? null
+
+// The same for everything that acts on it, above all Publish: none while
+// the last read failed, because the last known state may no longer be true.
 export const shownDraft = (repo: string, data: RepoData, published: string[]): Draft | null =>
-  data.error
-    ? null
-    : ((data.drafts ?? []).find(one => !published.includes(draftKey(repo, one.tagName))) ?? null)
+  data.error ? null : lastDraft(repo, data, published)
 
 // The draft with whether its failed checks started, when that was asked
 // about the very commit its tag points at; as it is otherwise.
@@ -109,14 +117,12 @@ export const withDraftStart = (
     : draft
 }
 
-// Every open pull request of a repo that the dashboard deals with: not a
-// draft, not from someone else's fork, and not just merged from here (GitHub
-// can report it as open for a minute longer). The project's own come first,
+// Every open pull request of a repo that the card shows: not a draft, not
+// from someone else's fork, and not just merged from here (GitHub can report
+// it as open for a minute longer). The project's own come first,
 // Dependabot's last: a version bump must not stand in front of the work that
-// waits for the user.
-export const openPrs = (repo: string, data: RepoData, mergedPrs: string[]): Pr[] => {
-  if (data.error) return []
-
+// waits for the user. It may be what GitHub said some reads ago.
+const lastPrs = (repo: string, data: RepoData, mergedPrs: string[]): Pr[] => {
   const open = data.prs.filter(
     one =>
       one.state === 'OPEN' &&
@@ -130,6 +136,11 @@ export const openPrs = (repo: string, data: RepoData, mergedPrs: string[]): Pr[]
     ...open.filter(one => isDependabot(one.author)),
   ]
 }
+
+// The same for everything that acts on them (Merge, alerts, wake-ups, the
+// looks into them, a reported result): none while the last read failed.
+export const openPrs = (repo: string, data: RepoData, mergedPrs: string[]): Pr[] =>
+  data.error ? [] : lastPrs(repo, data, mergedPrs)
 
 const openPrOf = (found: Pr, data: RepoData): OpenPr => ({
   number: found.number,
@@ -273,7 +284,19 @@ export const buildDashboard = (input: {
       classify(project.steps, input.repos[project.repo] ?? MISSING),
     ]),
   )
-  const queue = queueOf(input.plan, classified, input.priorities ?? {})
+  const unreadRepos = new Set(
+    input.plan.projects
+      .map(project => project.repo)
+      .filter(repo => (input.repos[repo] ?? MISSING).neverRead === true),
+  )
+  const queue = queueOf(input.plan, classified, input.priorities ?? {}, unreadRepos)
+  // A wait for a step of a project that was never read: whether that step is
+  // merged is not known. The waiting project keeps its careful place in the
+  // order, but nothing calls it blocked, and the wait says what it is.
+  const isUnreadWait = (waitsOn: string): boolean =>
+    [...unreadRepos].some(repo => waitsOn.startsWith(`${repo}: `))
+  const waitWords = (waitsOn: string): string =>
+    isUnreadWait(waitsOn) ? `${waitsOn}${UNREAD_WAIT}` : waitsOn
   const placeOf = new Map(queue.entries.map((entry, index) => [entry.repo, { entry, index }]))
   // A status the orchestrator reported and that still holds: a wait for a
   // date, a decision or another project's release holds until a newer
@@ -302,6 +325,9 @@ export const buildDashboard = (input: {
 
   const unordered = input.plan.projects.map((project): Row => {
     const data = input.repos[project.repo] ?? MISSING
+    // Nothing is known about its steps, so none are shown and none counted.
+    const isUnread = data.neverRead === true
+    const isMissing = isSilent(data)
     const waits = queue.stepWaits[project.repo] ?? {}
     const files = input.projectFiles?.[project.repo]
     // What the project's own plan text says about each step, by its name.
@@ -316,14 +342,14 @@ export const buildDashboard = (input: {
       decisions: input.decisions,
       now: input.now,
     })
-    const steps = (classified[project.repo] ?? []).map((step, index) => {
+    const steps = (isUnread ? [] : (classified[project.repo] ?? [])).map((step, index) => {
       const waitsFor = waits[step.name]
       const detail = planText === undefined ? null : planDetail(planText, step.name)
       const stats = took[index] ?? null
 
       return {
         ...step,
-        ...(waitsFor === undefined ? {} : { waits: waitsFor }),
+        ...(waitsFor === undefined ? {} : { waits: waitWords(waitsFor) }),
         ...(detail === null ? {} : { detail }),
         ...(stats === null ? {} : { stats }),
       }
@@ -347,8 +373,10 @@ export const buildDashboard = (input: {
     // Every open pull request with what is held about it. Results and
     // lookups are kept per pull request; a store from before that holds
     // them per project.
-    const open = openPrs(project.repo, data, input.mergedPrs)
-    const shownOne = shownDraft(project.repo, data, input.publishedDrafts ?? [])
+    // The card keeps what GitHub last said through reads that failed; what
+    // acts on GitHub asks openPrs and shownDraft, which do not.
+    const open = lastPrs(project.repo, data, input.mergedPrs)
+    const shownOne = lastDraft(project.repo, data, input.publishedDrafts ?? [])
     const draft = shownOne === null ? null : withDraftStart(project.repo, shownOne, input.draftStarts)
     const publishError = input.publishErrors?.[project.repo]
     const pulls: Pull[] = open.map(one => {
@@ -378,11 +406,12 @@ export const buildDashboard = (input: {
     // A report that says "ready to merge" holds only while a pull request
     // can be merged with one click. After a new commit, a conflict or checks
     // that turned red it describes a state that is gone, and the card goes
-    // by what GitHub shows instead of repeating it for hours.
+    // by what GitHub shows instead of repeating it for hours. While GitHub
+    // does not answer no click merges either.
     const override =
       reported !== null &&
       saysReadyToMerge(reported.text) &&
-      !pulls.some(one => one.ready.isReady && !one.pr.hasConflicts)
+      (isMissing || !pulls.some(one => one.ready.isReady && !one.pr.hasConflicts))
         ? null
         : reported
     // A merge that failed for a pull request which is no longer open has no
@@ -436,13 +465,19 @@ export const buildDashboard = (input: {
     // The first one is not the user's turn, but another one is ready: then
     // it is their turn after all. What the first one needs fixed is still
     // said, so the turn does not hide an error.
-    const derived: Status =
+    const known: Status =
       byFirst.state !== 'you' && otherReady !== undefined
         ? {
             state: 'you',
             text: `#${otherReady.pr.number} is ready to merge${byFirst.state === 'error' ? ` · ${byFirst.text}` : ''}`,
           }
         : byFirst
+    // After some missed reads the card says so. It is nobody's problem to
+    // solve, so it is no error, and the badge goes on by what was last known.
+    // A fix a pull request needs is still said, so the badge is explained.
+    const derived: Status = isMissing
+      ? { state: 'idle', text: `GitHub did not answer${known.state === 'error' ? ` · ${known.text}` : ''}` }
+      : known
 
     // The badge is worked out from facts, whatever the status was called.
     const status: Status = override ? { state: override.state, text: override.text } : derived
@@ -466,10 +501,16 @@ export const buildDashboard = (input: {
               at: listed.at,
               isFresh: isListFresh,
             },
-      hasProblem: status.state === 'error',
+      hasProblem: (override ?? known).state === 'error',
+      isUnread,
       // A project put on hold on its card is held, whatever it waits for.
       isBlocked:
-        place !== undefined && place.left === 0 && place.waitsOn !== null && place.group !== 'hold',
+        !isUnread &&
+        place !== undefined &&
+        place.left === 0 &&
+        place.waitsOn !== null &&
+        !isUnreadWait(place.waitsOn) &&
+        place.group !== 'hold',
       isPrWaiting: pulls.some(one => one.ready.parts.some(part => part.name === 'Waits for')),
       // A pull request left open still asks for something, plan or not.
       isFinished: place?.group === 'finished' && pulls.length === 0,
@@ -492,14 +533,17 @@ export const buildDashboard = (input: {
       repo: project.repo,
       visibility: data.visibility,
       release: latestRelease(data.releases),
-      // The drafted release the Publish button acts on; a row without one
-      // has no such field at all.
+      // The drafted release the card shows, with its Publish button (which
+      // is refused while the last read failed); a row without one has no
+      // such field at all.
       ...(draft === null ? {} : { draft }),
       ...(publishError === undefined ? {} : { publishError }),
       note: project.note ?? null,
       steps,
       merged: steps.filter(step => step.state === 'done').length,
       total: steps.length,
+      ...(data.missed === undefined ? {} : { missed: data.missed }),
+      ...(isUnread ? { neverRead: true as const } : {}),
       status,
       badge,
       statusAt: override ? override.at : null,
@@ -509,10 +553,11 @@ export const buildDashboard = (input: {
       pulls,
       mergeError: pulls[0]?.mergeError ?? strayError ?? null,
       priority: place?.priority ?? 'auto',
-      group: place?.group ?? 'auto',
-      left: place?.left ?? 0,
-      waitsOn: place?.waitsOn ?? null,
-      ...(place?.isVerified === true ? { isVerified: true as const } : {}),
+      // Of a project that was never read only what the user set is known.
+      group: (isUnread ? place?.priority : place?.group) ?? 'auto',
+      left: isUnread ? 0 : (place?.left ?? 0),
+      waitsOn: isUnread || place === undefined || place.waitsOn === null ? null : waitWords(place.waitsOn),
+      ...(!isUnread && place?.isVerified === true ? { isVerified: true as const } : {}),
       ready,
       look: pulls[0]?.look ?? null,
       findings: pulls[0]?.findings ?? [],
@@ -598,9 +643,10 @@ export const buildDashboard = (input: {
   }
 }
 
-// When GitHub fails for a repo, keep what it last told us and mark the repo
-// as failed: the step counts stay on screen and the row says GitHub did not
-// answer. Local branches are added here because they come from git, not gh.
+// When GitHub fails for a repo, keep what it last told us, mark the repo as
+// failed and count the misses: the card stays as it was, and after some of
+// them says that GitHub did not answer. One that was never read stays marked
+// as that. Local branches are added here because they come from git, not gh.
 export const mergeRepos = (
   previous: Record<string, RepoData>,
   fresh: Record<string, RepoData>,
@@ -609,7 +655,11 @@ export const mergeRepos = (
   Object.fromEntries(
     Object.entries(fresh).map(([repo, data]) => {
       const last = previous[repo]
-      const base = data.error && last ? { ...last, error: true } : data
+      const base: RepoData = !data.error
+        ? data
+        : last
+          ? { ...last, error: true, missed: (last.missed ?? 0) + 1 }
+          : { ...data, missed: 1, neverRead: true }
 
       return [repo, { ...base, worktrees: worktrees[repo] ?? base.worktrees }]
     }),

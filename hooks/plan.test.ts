@@ -4,6 +4,7 @@ import {
   ciState,
   classify,
   derivedStatus,
+  isSilent,
   latestRelease,
   matches,
   short,
@@ -123,10 +124,10 @@ test('a phase name is shortened to its number, other names stay whole', () => {
   expect(short('Release 1.0.0')).toBe('Release 1.0.0')
 })
 
-test('status: GitHub not answering is a problem', () => {
-  expect(derivedStatus([], repo({ error: true }))).toEqual({
-    state: 'error',
-    text: 'GitHub did not answer',
+test('status: a project GitHub has told nothing about is not read yet', () => {
+  expect(derivedStatus([], repo({ error: true, neverRead: true }))).toEqual({
+    state: 'idle',
+    text: 'not read yet',
   })
 })
 
@@ -242,4 +243,10 @@ test('status: only the final check open says so; it done too says the plan is ve
   expect(derivedStatus([done, check('active')], repo())).toEqual({ state: 'working', text: 'Final check' })
   // Without a final check nothing changes.
   expect(derivedStatus([done], repo())).toEqual({ state: 'idle', text: 'plan complete' })
+})
+
+test('GitHub counts as not answering from the third missed read in a row', () => {
+  expect(isSilent(repo())).toBe(false)
+  expect(isSilent(repo({ error: true, missed: 2 }))).toBe(false)
+  expect(isSilent(repo({ error: true, missed: 3 }))).toBe(true)
 })

@@ -21,6 +21,15 @@ All notable changes to this project are listed here. The format follows
   (for a date, a decision or another project's release) no longer falls back to "Idle" after six
   hours; a newer report or a finished step ends the wait. A pull request that waits for a check
   says "Waits" too, instead of "Idle". The queue tool says the same as the card.
+- A card no longer turns to "Problem" because GitHub did not answer. It keeps its last good state,
+  and the page's foot says how old that is. From the third missed read in a row the card says
+  "GitHub did not answer", which is no problem and wakes or alerts nobody. After a start, until
+  GitHub has answered once, it says "not read yet" instead of wrong step counts, on the page and in
+  the queue tool. Merge and Publish still refuse while the last read failed.
+- The read of GitHub asks for checks of open pull requests only and takes less than half as long,
+  so fewer reads fail.
+- Checks that GitHub never started no longer read as failed when an edit of the pull request made
+  a newer run replace the first one: the jobs cancelled with the replaced run do not count.
 
 ## [1.0.1] - 2026-11-26
 

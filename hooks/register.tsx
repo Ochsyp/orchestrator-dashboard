@@ -31,7 +31,7 @@ import type {
   SentMessage,
   SessionsReport,
 } from '../types'
-import { mayTestAlert, mergeCheck, parseAction, publishCheck } from './actions'
+import { mayTestAlert, mergeCheck, parseAction, publishCheck, unknownPulls, unknownReleases } from './actions'
 import {
   addUntold,
   againText,
@@ -671,6 +671,10 @@ const alert = async (
 // are stored, so a restart does not announce the same ones again.
 const alertReady = async ($: EngineInterface, mine: Live, board: Dashboard): Promise<void> => {
   for (const row of board.rows) {
+    // Not on what GitHub said some reads ago, which a look that comes back
+    // late can make ready: the next good read alerts.
+    if (row.missed !== undefined) continue
+
     for (const pull of row.pulls ?? []) {
       // Ready means all four parts of the check hold, not green checks alone.
       if (!pull.ready.isReady || pull.pr.hasConflicts) continue
@@ -755,6 +759,9 @@ const publish = async (
   // not looked up yet, and that is no news about the pull request.
   let facts = mine.prFacts
   for (const row of built?.rows ?? []) {
+    // What GitHub said some reads ago is no news about a pull request.
+    if (row.missed !== undefined) continue
+
     for (const pull of row.pulls ?? []) {
       facts = noteReady(
         facts,
@@ -1077,7 +1084,10 @@ const lookUpChangelogs = async ($: EngineInterface, mine: Live): Promise<void> =
   // A merge that failed for a pull request GitHub no longer lists as open
   // has nothing left to stand beside: it goes with the pull request.
   mine.mergeErrors = Object.fromEntries(
-    Object.entries(mine.mergeErrors).filter(([key]) => openKeys.has(key) || isUnknown(key)),
+    Object.entries(mine.mergeErrors).filter(
+      ([key, reason]) =>
+        isUnknown(key) || (openKeys.has(key) && reason !== unknownPulls(key.slice(0, key.lastIndexOf('#')))),
+    ),
   )
   // A draft published from here is remembered only while GitHub still lists
   // it as a draft. After that the same tag may be drafted anew, and is shown.
@@ -1097,7 +1107,9 @@ const lookUpChangelogs = async ($: EngineInterface, mine: Live): Promise<void> =
 
       return (
         isUnknown(repo) ||
-        (data !== undefined && shownDraft(repo, data, mine.published)?.tagName === held.tag)
+        (data !== undefined &&
+          held.reason !== unknownReleases(repo) &&
+          shownDraft(repo, data, mine.published)?.tagName === held.tag)
       )
     }),
   )
@@ -2786,7 +2798,9 @@ const publishDraft = async (
     const readAt = await $.clock.now()
     const again = publishCheck(plan, fresh, repo, tag, readAt, readAt, mine.published)
     if (!again.ok) {
-      failure = again.reason
+      // Not the line of a click that was refused at once, which the next
+      // good read takes away: this one says what became of a started publish.
+      failure = again.reason === unknownReleases(repo) ? `${again.reason} Nothing was published.` : again.reason
     } else if (again.target !== check.target) {
       // A draft without a tag is made at its target: that must still be the
       // commit the board showed, and a tag must not have come or gone since.
