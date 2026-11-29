@@ -496,17 +496,24 @@ const runOf = (node: Loose): { id: string; isCancelled: boolean; key: string; nu
 
 // The runs that GitHub cancelled because a newer one replaced them, by the
 // id of their suite: GitHub says so on one of the run's jobs, the run as a
-// whole was cancelled, and a newer run of the same workflow for the same
-// event is listed, so that one's jobs are what counts.
+// whole was cancelled, and of a newer run of the same workflow for the same
+// event GitHub says that it did not start it.
 const replacedRuns = (jobs: Loose[]): Set<string> => {
-  const runs = jobs.map(node => ({ run: runOf(node), isSaid: hasWords(node, REPLACED_WORDS) }))
+  const runs = jobs.map(node => ({
+    run: runOf(node),
+    isSaid: hasWords(node, REPLACED_WORDS),
+    isRefused: FAILED_RUNS.includes(text(node.conclusion)) && isUnstartedJob(node),
+  }))
 
   return new Set(
     runs.flatMap(({ run, isSaid }) =>
       run !== null &&
       isSaid &&
       run.isCancelled &&
-      runs.some(other => other.run !== null && other.run.key === run.key && other.run.number > run.number)
+      runs.some(
+        other =>
+          other.isRefused && other.run !== null && other.run.key === run.key && other.run.number > run.number,
+      )
         ? [run.id]
         : [],
     ),
@@ -532,7 +539,8 @@ const isUnstartedJob = (node: Loose): boolean => {
 // Did any of a commit's checks start? False only when that is certain: no
 // job ran a single step, every job has ended, and every failed check is a
 // job of GitHub Actions that GitHub says it did not start (or one cancelled
-// with a run that a newer run replaced). True for everything else that can be read, so a doubt never hides a real failure.
+// with a run that a newer run replaced). True for everything else that can
+// be read, so a doubt never hides a real failure.
 // Null when the answer cannot be read, or while a job has not ended yet:
 // what it will do is not known.
 export const parseStart = (stdout: string): boolean | null => {

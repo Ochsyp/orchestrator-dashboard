@@ -829,6 +829,28 @@ test('a replaced run hides nothing that is not certain', () => {
   expect(
     parseStart(startAnswer([job('FAILURE', 0, runSuite(40)), job('CANCELLED', 0, { ...runSuite(39), annotations: NO_WORDS })])),
   ).toBe(true)
+  for (const message of ['The run was canceled by @alex.', 'Canceling since the runner was lost']) {
+    expect(
+      parseStart(
+        startAnswer([
+          job('FAILURE', 0, runSuite(40)),
+          job('CANCELLED', 0, { ...runSuite(39), annotations: { nodes: [{ message }] } }),
+        ]),
+      ),
+    ).toBe(true)
+  }
+  // GitHub did not refuse the newer run: it skipped everything, or ended without a step.
+  for (const conclusion of ['SKIPPED', 'STALE', 'NEUTRAL', 'SUCCESS']) {
+    expect(
+      parseStart(
+        startAnswer([
+          job('FAILURE', 0, runSuite(7, {}, { workflow: { id: 'lint' } })),
+          job('CANCELLED', 0, { ...runSuite(39), annotations: REPLACED }),
+          job(conclusion, 0, runSuite(40)),
+        ]),
+      ),
+    ).toBe(true)
+  }
   // The words of another run do not speak for this one.
   expect(
     parseStart(
@@ -842,7 +864,12 @@ test('a replaced run hides nothing that is not certain', () => {
   // The run as a whole was not cancelled, or what it is cannot be read.
   expect(parseStart(startAnswer(replacedRun(runSuite(39, { conclusion: 'FAILURE' }))))).toBe(true)
   expect(parseStart(startAnswer(replacedRun(runSuite(39, { workflowRun: null }))))).toBe(true)
+  expect(parseStart(startAnswer(replacedRun(runSuite(39, { conclusion: null }))))).toBe(true)
   expect(parseStart(startAnswer(replacedRun(runSuite(39, { id: undefined }))))).toBe(true)
+  for (const unread of [{ workflow: { id: '' } }, { event: '' }]) {
+    expect(parseStart(startAnswer(replacedRun(runSuite(39, {}, unread), runSuite(40, {}, unread))))).toBe(true)
+  }
+  expect(parseStart(startAnswer([...replacedRun(), job('CANCELLED', 0, { ...runSuite(39), steps: null })]))).toBe(true)
   // Nothing but a replaced run failed: that is not "not started".
   expect(
     parseStart(
