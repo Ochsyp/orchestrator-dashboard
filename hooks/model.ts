@@ -85,6 +85,10 @@ const MISSING: RepoData = {
   mergeMethod: 'MERGE',
 }
 
+// How a wait ends that is not certain, because what it waits for belongs to
+// a project GitHub has told nothing about yet.
+export const UNREAD_WAIT = ' (not read yet)'
+
 // How a drafted release is named where the ones published from here are held.
 export const draftKey = (repo: string, tag: string): string => `${repo}@${tag}`
 
@@ -280,16 +284,19 @@ export const buildDashboard = (input: {
       classify(project.steps, input.repos[project.repo] ?? MISSING),
     ]),
   )
-  const queue = queueOf(input.plan, classified, input.priorities ?? {})
+  const unreadRepos = new Set(
+    input.plan.projects
+      .map(project => project.repo)
+      .filter(repo => (input.repos[repo] ?? MISSING).neverRead === true),
+  )
+  const queue = queueOf(input.plan, classified, input.priorities ?? {}, unreadRepos)
   // A wait for a step of a project that was never read: whether that step is
   // merged is not known. The waiting project keeps its careful place in the
   // order, but nothing calls it blocked, and the wait says what it is.
   const isUnreadWait = (waitsOn: string): boolean =>
-    input.plan.projects.some(
-      one => waitsOn.startsWith(`${one.repo}: `) && (input.repos[one.repo] ?? MISSING).neverRead === true,
-    )
+    [...unreadRepos].some(repo => waitsOn.startsWith(`${repo}: `))
   const waitWords = (waitsOn: string): string =>
-    isUnreadWait(waitsOn) ? `${waitsOn} (not read yet)` : waitsOn
+    isUnreadWait(waitsOn) ? `${waitsOn}${UNREAD_WAIT}` : waitsOn
   const placeOf = new Map(queue.entries.map((entry, index) => [entry.repo, { entry, index }]))
   // A status the orchestrator reported and that still holds: a wait for a
   // date, a decision or another project's release holds until a newer

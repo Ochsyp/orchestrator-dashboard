@@ -2630,7 +2630,15 @@ test('while some projects were not read, the queue names those that wait for the
     'Not read from GitHub yet: beta. Its place in this order may be wrong, and so may that of what waits for it: alpha.',
   )
   expect(boardView(shown, NOW).tiles.find(one => one.label === 'Released')).toMatchObject({ value: 'n/a', sub: 'not read yet' })
-  expect(boardView(shown, NOW).cards[0]?.waits).toBe('waits for beta: Core (not read yet)')
+  expect(boardView(shown, NOW).cards[0]).toMatchObject({
+    left: 'nothing it is known to be able to do now',
+    waits: 'may wait for beta: Core (not read yet)',
+  })
+  expect(boardView(shown, NOW).cards[0]?.detail.views.head.caption).toBe('May wait for beta: Core (not read yet), 1 of 4 merged')
+  const step = { name: 'P1', state: 'planned' as const, pr: null, waits: 'beta: Core (not read yet)' }
+  expect(boardView(board({ rows: [row({ steps: [step] })] }), NOW).cards[0]?.detail.track[0]?.note).toBe(
+    'may wait for beta: Core (not read yet)',
+  )
   // Nothing is counted as standing behind a project whose steps are not known.
   const asked = { id: 'd1', kind: 'question' as const, project: 'beta', question: 'Which?', detail: null, options: ['a', 'b'], askedAt: NOW, answer: null, answeredAt: null }
   expect(needsOf({ ...shown, decisions: [asked] }, NOW)[0]?.holds).toBeNull()

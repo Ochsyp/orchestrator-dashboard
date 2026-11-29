@@ -2003,9 +2003,14 @@ test('a draft that is gone on GitHub, or a GitHub that does not answer, stops a 
   w.githubSays('')
   await w.click(PUBLISH)
   expect(w.card()?.publishNote).toBe(
-    'Publish failed: GitHub did not answer for alpha, so its releases are not known right now.',
+    'Publish failed: GitHub did not answer for alpha, so its releases are not known right now. Nothing was published.',
   )
   expect(w.seen.publishes).toEqual([])
+  // The click reached as far as asking GitHub again: what became of it stays
+  // to be read, also after the next good read.
+  w.githubSays(draftAnswer())
+  await w.clock.advance(60_000)
+  expect(w.card()?.publishNote).toContain('Nothing was published.')
 })
 
 test('a publish whose gh cannot be run says so, and a later try publishes and clears the line', async ($, on) => {
@@ -5720,7 +5725,7 @@ test('a look that comes back after GitHub went silent makes nothing ready until 
   w.githubSays('')
   for (let minute = 0; minute < 6; minute += 1) await w.clock.advance(60_000)
 
-  expect(w.card()?.ready.every(line => line.state === 'ok')).toBe(true)
+  expect(w.card()?.ready.map(line => line.state)).toEqual(['ok', 'ok', 'ok', 'ok'])
   expect(w.seen.notices).toEqual([])
   expect((w.held.prFacts as Record<string, { readyAt: number | null }> | undefined)?.['alpha#1']?.readyAt ?? null).toBe(null)
 

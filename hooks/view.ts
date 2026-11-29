@@ -29,6 +29,7 @@ import type {
 } from '../types'
 import { testAlertWait } from './actions'
 import { isNews } from './files'
+import { UNREAD_WAIT } from './model'
 import { isOnlyUnchecked, saysReadyToMerge } from './ready'
 import { requestWords } from './requests'
 import { restartBand } from './restart'
@@ -818,6 +819,9 @@ const otherPullsOf = (row: Row): string | null => {
 
 const NOT_READ = 'steps not read yet'
 
+// A wait that is not certain is not called one.
+const waitText = (wait: string): string => `${wait.endsWith(UNREAD_WAIT) ? 'may wait' : 'waits'} for ${wait}`
+
 // What is left of a project's plan, and what holds it up. A hold says since
 // when, where the board knows it.
 const leftOf = (row: Row, board: Dashboard, nowMs: number): Pick<Card, 'left' | 'waits'> => {
@@ -836,14 +840,16 @@ const leftOf = (row: Row, board: Dashboard, nowMs: number): Pick<Card, 'left' | 
       : row.group === 'hold'
         ? `${steps}, ${onHold}`
         : row.left === 0
-          ? 'nothing it can do now'
+          ? row.waitsOn?.endsWith(UNREAD_WAIT) === true
+            ? 'nothing it is known to be able to do now'
+            : 'nothing it can do now'
           : steps
   const waits =
     row.waitsOn === null || row.group === 'finished' || row.group === 'hold'
       ? null
       : row.left === 0
-        ? `waits for ${row.waitsOn}`
-        : `a step waits for ${row.waitsOn}`
+        ? waitText(row.waitsOn)
+        : `a step ${waitText(row.waitsOn)}`
 
   return { left, waits }
 }
@@ -958,7 +964,7 @@ const detailOf = (row: Row, nowMs: number, board: Dashboard, lean: Lean): Omit<C
     return {
       state: isWaiting ? 'waiting' : step.state,
       name: step.name,
-      note: isWaiting ? `waits for ${step.waits}` : `${STEP_WORDS[step.state]}${step.state === 'active' ? pr : ''}`,
+      note: isWaiting ? waitText(step.waits ?? '') : `${STEP_WORDS[step.state]}${step.state === 'active' ? pr : ''}`,
       detail: lean >= 2 ? null : (step.detail ?? null),
       stats: step.stats ?? [],
     }
@@ -1067,7 +1073,11 @@ const captionOf = (row: Row, board: Dashboard, nowMs: number): string => {
 
   const merged = `${row.merged} of ${row.total} merged`
   if (row.group === 'finished') return `${row.isVerified === true ? 'Plan verified' : 'Plan complete'}, ${merged}`
-  if (row.group !== 'hold' && row.left === 0 && row.waitsOn !== null) return `Waits for ${row.waitsOn}, ${merged}`
+  if (row.group !== 'hold' && row.left === 0 && row.waitsOn !== null) {
+    const wait = waitText(row.waitsOn)
+
+    return `${wait.charAt(0).toUpperCase()}${wait.slice(1)}, ${merged}`
+  }
   if (row.steps.length === 0) return 'No plan steps yet'
 
   const active = row.steps.findIndex(step => step.state === 'active')

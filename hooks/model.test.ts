@@ -1471,6 +1471,30 @@ test('a project that was read does not claim to wait for one that was not', () =
     steps: [{ waits: 'beta: Core (not read yet)' }],
   })
   expect(row({ alpha: repo(), beta: repo() })).toMatchObject({ badge: 'blocked', waitsOn: 'beta: Core' })
+  // With several waits, one that is certain blocks its step whatever the others are,
+  // and the project is blocked only when every open step is.
+  const both = (steps: Plan['projects'][number]['steps']) => ({
+    ...plan,
+    projects: [{ repo: 'alpha', steps }, ...plan.projects.slice(1), { repo: 'gamma', steps: [{ name: 'G1', branch: 'x/' }] }],
+  })
+  const beta = { repo: 'beta', step: 'Core' }
+  const gamma = { repo: 'gamma', step: 'G1' }
+  const read = { alpha: repo(), gamma: repo() }
+  const first = (steps: Plan['projects'][number]['steps']) =>
+    build({ plan: both(steps), repos: read }).rows.find(one => one.repo === 'alpha')
+  for (const waitsFor of [[beta, gamma], [gamma, beta]]) {
+    expect(first([{ name: 'P1', branch: 'phase/1-', waitsFor }])).toMatchObject({ badge: 'blocked', waitsOn: 'gamma: G1' })
+  }
+  expect(
+    first([
+      { name: 'P1', branch: 'phase/1-', waitsFor: gamma },
+      { name: 'P2', branch: 'phase/2-', waitsFor: beta },
+    ]),
+  ).toMatchObject({
+    badge: 'idle',
+    waitsOn: 'beta: Core (not read yet)',
+    steps: [{ waits: 'gamma: G1' }, { waits: 'beta: Core (not read yet)' }],
+  })
   // Read once, what beta last said holds through missed reads.
   expect(row({ alpha: repo(), beta: repo({ error: true, missed: 5 }) })).toMatchObject({
     badge: 'blocked',

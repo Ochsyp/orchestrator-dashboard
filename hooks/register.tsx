@@ -2798,7 +2798,9 @@ const publishDraft = async (
     const readAt = await $.clock.now()
     const again = publishCheck(plan, fresh, repo, tag, readAt, readAt, mine.published)
     if (!again.ok) {
-      failure = again.reason
+      // Not the line of a click that was refused at once, which the next
+      // good read takes away: this one says what became of a started publish.
+      failure = again.reason === unknownReleases(repo) ? `${again.reason} Nothing was published.` : again.reason
     } else if (again.target !== check.target) {
       // A draft without a tag is made at its target: that must still be the
       // commit the board showed, and a tag must not have come or gone since.
