@@ -430,7 +430,7 @@ const START_QUERY = `query($owner: String!, $name: String!, $oid: GitObjectID!) 
               ... on CheckRun {
                 status conclusion
                 steps(first: 1) { totalCount }
-                checkSuite { app { slug } }
+                checkSuite { id conclusion app { slug } workflowRun { event runNumber workflow { id } } }
                 annotations(first: 5) { nodes { message } }
               }
               ... on StatusContext { state }
@@ -473,6 +473,46 @@ const FAILED_RUNS: readonly string[] = [
 // own, such as a mistake in the workflow file, and that is a real failure.
 const NOT_STARTED_WORDS = /\bwas not started because\b/i
 
+// GitHub's own words on one job of a run it cancelled because a newer run
+// of the same workflow came ("Canceling since a higher priority waiting
+// request for ... exists"). The run's other jobs carry no words at all.
+const REPLACED_WORDS = /\bCanceling since a higher priority waiting request\b/i
+
+const hasWords = (node: Loose, words: RegExp): boolean =>
+  nodesOf(node.annotations).some(note => words.test(text(note.message)))
+
+// The run of a workflow a job belongs to; null when it cannot be read.
+const runOf = (node: Loose): { id: string; isCancelled: boolean; key: string; number: number } | null => {
+  const suite = isObject(node.checkSuite) ? node.checkSuite : null
+  const run = suite !== null && isObject(suite.workflowRun) ? suite.workflowRun : null
+  const workflow = run !== null && isObject(run.workflow) ? text(run.workflow.id) : ''
+  const event = run !== null ? text(run.event) : ''
+  const id = suite !== null ? text(suite.id) : ''
+  if (run === null || id === '' || workflow === '' || event === '') return null
+  if (typeof run.runNumber !== 'number') return null
+
+  return { id, isCancelled: suite?.conclusion === 'CANCELLED', key: `${event} ${workflow}`, number: run.runNumber }
+}
+
+// The runs that GitHub cancelled because a newer one replaced them, by the
+// id of their suite: GitHub says so on one of the run's jobs, the run as a
+// whole was cancelled, and a newer run of the same workflow for the same
+// event is listed, so that one's jobs are what counts.
+const replacedRuns = (jobs: Loose[]): Set<string> => {
+  const runs = jobs.map(node => ({ run: runOf(node), isSaid: hasWords(node, REPLACED_WORDS) }))
+
+  return new Set(
+    runs.flatMap(({ run, isSaid }) =>
+      run !== null &&
+      isSaid &&
+      run.isCancelled &&
+      runs.some(other => other.run !== null && other.run.key === run.key && other.run.number > run.number)
+        ? [run.id]
+        : [],
+    ),
+  )
+}
+
 const stepsOf = (node: Loose): unknown => (isObject(node.steps) ? node.steps.totalCount : null)
 
 // A job of GitHub Actions that GitHub ended before anything of the workflow
@@ -485,14 +525,14 @@ const isUnstartedJob = (node: Loose): boolean => {
     node.__typename === 'CheckRun' &&
     app?.slug === 'github-actions' &&
     stepsOf(node) === 0 &&
-    nodesOf(node.annotations).some(note => NOT_STARTED_WORDS.test(text(note.message)))
+    hasWords(node, NOT_STARTED_WORDS)
   )
 }
 
 // Did any of a commit's checks start? False only when that is certain: no
 // job ran a single step, every job has ended, and every failed check is a
-// job of GitHub Actions that GitHub says it did not start. True for
-// everything else that can be read, so a doubt never hides a real failure.
+// job of GitHub Actions that GitHub says it did not start (or one cancelled
+// with a run that a newer run replaced). True for everything else that can be read, so a doubt never hides a real failure.
 // Null when the answer cannot be read, or while a job has not ended yet:
 // what it will do is not known.
 export const parseStart = (stdout: string): boolean | null => {
@@ -520,10 +560,16 @@ export const parseStart = (stdout: string): boolean | null => {
   // A job that is queued or running may still run and fail.
   if (runs.some(node => typeof node.status === 'string' && node.status !== 'COMPLETED')) return null
 
+  const replaced = replacedRuns(runs)
+  const isReplaced = (node: Loose): boolean => {
+    const run = runOf(node)
+
+    return node.conclusion === 'CANCELLED' && stepsOf(node) === 0 && run !== null && replaced.has(run.id)
+  }
   const failed = nodesOf(contexts).filter(node =>
     node.__typename === 'StatusContext'
       ? node.state === 'FAILURE' || node.state === 'ERROR'
-      : FAILED_RUNS.includes(text(node.conclusion)),
+      : FAILED_RUNS.includes(text(node.conclusion)) && !isReplaced(node),
   )
 
   return failed.length === 0 || failed.some(node => !isUnstartedJob(node))

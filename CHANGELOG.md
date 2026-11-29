@@ -28,6 +28,8 @@ All notable changes to this project are listed here. The format follows
   the queue tool. Merge and Publish still refuse while the last read failed.
 - The read of GitHub asks for checks of open pull requests only and takes less than half as long,
   so fewer reads fail.
+- Checks that GitHub never started no longer read as failed when an edit of the pull request made
+  a newer run replace the first one: the jobs cancelled with the replaced run do not count.
 
 ## [1.0.1] - 2026-11-26
 

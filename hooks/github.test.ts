@@ -718,7 +718,9 @@ test('the start lookup is one gh call whose owner, repo and commit travel as var
   // The query itself names none of them, and asks for what the answer needs.
   expect(argv[4]?.startsWith('query=query($owner: String!, $name: String!, $oid: GitObjectID!)')).toBe(true)
   expect(argv[4]).toContain('steps(first: 1) { totalCount }')
-  expect(argv[4]).toContain('checkSuite { app { slug } }')
+  expect(argv[4]).toContain(
+    'checkSuite { id conclusion app { slug } workflowRun { event runNumber workflow { id } } }',
+  )
   expect(argv[4]).toContain('annotations(first: 5) { nodes { message } }')
   expect(argv[4]).toContain('status conclusion')
   expect(argv[4]).not.toContain('abc123')
@@ -776,6 +778,97 @@ test('in doubt the checks count as started, so a doubt never hides a real failur
   expect(parseStart(startAnswer([job('SUCCESS', 0)]))).toBe(true)
   expect(parseStart(startAnswer([]))).toBe(true)
   expect(parseStart(startAnswer([job('FAILURE', 0)], true))).toBe(true)
+})
+
+// A job of one run of a workflow: 39 was replaced by 40 unless the test says otherwise.
+const REPLACED = { nodes: [{ message: 'Canceling since a higher priority waiting request for ci-16 exists' }] }
+const NO_WORDS = { nodes: [] }
+const runSuite = (runNumber: number, part: Record<string, unknown> = {}, run: Record<string, unknown> = {}) => ({
+  checkSuite: {
+    id: `suite-${runNumber}`,
+    conclusion: runNumber === 39 ? 'CANCELLED' : 'FAILURE',
+    app: { slug: 'github-actions' },
+    workflowRun: { event: 'pull_request', runNumber, workflow: { id: 'ci' }, ...run },
+    ...part,
+  },
+})
+// What GitHub answered for a commit whose first run an edit of the pull
+// request replaced, while it started no job of either run.
+const replacedRun = (old = runSuite(39), newer = runSuite(40)) => [
+  job('FAILURE', 0, newer),
+  job('CANCELLED', 0, { ...old, annotations: REPLACED }),
+  job('CANCELLED', 0, { ...old, annotations: NO_WORDS }),
+  job('SKIPPED', 0, old),
+  job('FAILURE', 0, old),
+  job('SKIPPED', 0, newer),
+]
+
+test('a run that a newer run of its workflow replaced does not count against "not started"', () => {
+  expect(parseStart(startAnswer(replacedRun()))).toBe(false)
+  // Two runs in a row can be replaced.
+  expect(
+    parseStart(
+      startAnswer([
+        ...replacedRun(),
+        job('CANCELLED', 0, { ...runSuite(38, { conclusion: 'CANCELLED' }), annotations: REPLACED }),
+        job('CANCELLED', 0, { ...runSuite(38, { conclusion: 'CANCELLED' }), annotations: NO_WORDS }),
+      ]),
+    ),
+  ).toBe(false)
+})
+
+test('a replaced run hides nothing that is not certain', () => {
+  // The newer run is what counts: it failed for a reason of its own, ran a step, or still runs.
+  expect(parseStart(startAnswer([...replacedRun(), job('FAILURE', 0, { ...runSuite(40), annotations: NO_WORDS })]))).toBe(true)
+  expect(parseStart(startAnswer([...replacedRun(), job('SUCCESS', 5, runSuite(40))]))).toBe(true)
+  expect(parseStart(startAnswer([...replacedRun(), job(null, 0, { ...runSuite(40), status: 'QUEUED' })]))).toBeNull()
+  // A job of the replaced run failed by itself, or had run a step.
+  expect(parseStart(startAnswer([...replacedRun(), job('FAILURE', 0, { ...runSuite(39), annotations: NO_WORDS })]))).toBe(true)
+  expect(parseStart(startAnswer([...replacedRun(), job('CANCELLED', 2, runSuite(39))]))).toBe(true)
+  // Cancelled by hand: no job of it carries GitHub's words.
+  expect(
+    parseStart(startAnswer([job('FAILURE', 0, runSuite(40)), job('CANCELLED', 0, { ...runSuite(39), annotations: NO_WORDS })])),
+  ).toBe(true)
+  // The words of another run do not speak for this one.
+  expect(
+    parseStart(
+      startAnswer([...replacedRun(), job('CANCELLED', 0, { ...runSuite(38, { conclusion: 'CANCELLED' }), annotations: NO_WORDS })]),
+    ),
+  ).toBe(true)
+  // No newer run, or only one of another workflow or event.
+  expect(parseStart(startAnswer(replacedRun(runSuite(39), runSuite(38))))).toBe(true)
+  expect(parseStart(startAnswer(replacedRun(runSuite(39), runSuite(40, {}, { workflow: { id: 'other' } }))))).toBe(true)
+  expect(parseStart(startAnswer(replacedRun(runSuite(39), runSuite(40, {}, { event: 'push' }))))).toBe(true)
+  // The run as a whole was not cancelled, or what it is cannot be read.
+  expect(parseStart(startAnswer(replacedRun(runSuite(39, { conclusion: 'FAILURE' }))))).toBe(true)
+  expect(parseStart(startAnswer(replacedRun(runSuite(39, { workflowRun: null }))))).toBe(true)
+  expect(parseStart(startAnswer(replacedRun(runSuite(39, { id: undefined }))))).toBe(true)
+  // Nothing but a replaced run failed: that is not "not started".
+  expect(
+    parseStart(
+      startAnswer([job('CANCELLED', 0, { ...runSuite(39), annotations: REPLACED }), job('SKIPPED', 0, runSuite(40))]),
+    ),
+  ).toBe(true)
+})
+
+test('a pull request whose replaced run was followed by one that passed is green', () => {
+  // GitHub's sum at the pull request leaves the replaced run out; its suite is still listed.
+  const suite = (conclusion: string) => ({ status: 'COMPLETED', conclusion, app: { slug: 'github-actions' } })
+  const commit = {
+    statusCheckRollup: { state: 'SUCCESS' },
+    checkSuites: { nodes: [suite('SUCCESS'), suite('CANCELLED'), suite('SUCCESS')] },
+  }
+  const node = { number: 3, title: 't', state: 'OPEN', headRefName: 'b', headRefOid: 'new' }
+  const answer = {
+    data: {
+      r0: {
+        pullRequests: { nodes: [node] },
+        openPulls: { nodes: [{ ...node, commits: { nodes: [{ commit }] } }] },
+      },
+    },
+  }
+
+  expect(parseRepos(answer, ['a']).a?.prs[0]?.checks).toBe('SUCCESS')
 })
 
 test('a start answer that cannot be read is no answer', () => {
