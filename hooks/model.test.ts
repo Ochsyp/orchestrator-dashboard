@@ -546,10 +546,10 @@ test('steps, a failed merge and decisions reach the board', () => {
   expect(board.decisions).toEqual([decision])
 })
 
-test('a repo GitHub did not answer for is a problem row, the others are unaffected', () => {
+test('a repo GitHub has told nothing about is not read yet, the others are unaffected', () => {
   const board = build({ repos: { beta: repo() } })
 
-  expect(board.rows[0]?.status).toEqual({ state: 'error', text: 'GitHub did not answer' })
+  expect(board.rows[0]?.status).toEqual({ state: 'idle', text: 'not read yet' })
   expect(board.failed).toEqual(['alpha'])
   expect(board.rows[1]?.status).toEqual({ state: 'idle', text: 'plan complete' })
 })
@@ -948,15 +948,14 @@ test('a repo GitHub failed for keeps its last good data, marked as failed', () =
     { alpha: ['phase/2-x'], beta: [] },
   )
 
-  expect(merged.alpha).toEqual({ ...good, error: true, worktrees: ['phase/2-x'] })
+  expect(merged.alpha).toEqual({ ...good, error: true, missed: 1, worktrees: ['phase/2-x'] })
   expect(merged.beta).toEqual(repo())
 })
 
 test('a repo that never answered stays a plain failure', () => {
   const merged = mergeRepos({}, { alpha: repo({ error: true }) }, {})
 
-  expect(merged.alpha?.error).toBe(true)
-  expect(merged.alpha?.prs).toEqual([])
+  expect(merged.alpha).toMatchObject({ error: true, prs: [], missed: 1, neverRead: true })
 })
 
 test('after a plan error the last good board stays, with the error on it', () => {
@@ -1138,7 +1137,7 @@ test('a hold shows on the badge, a session that waits for its run too, and a pro
   expect(badgeFor({ overrides: waiting, sessions: listOf('idle', NOW) })).toBe('waiting')
   expect(badgeFor({ repos: failing })).toBe('error')
   expect(badgeFor({ repos: failing, sessions: listOf('running') })).toBe('working')
-  expect(badgeFor({ repos: { alpha: repo({ error: true }), beta: repo() } })).toBe('error')
+  expect(badgeFor({ repos: { alpha: repo({ error: true, missed: 9 }), beta: repo() } })).toBe('idle')
 })
 
 test('a project whose open steps all wait for another project reads as blocked, unless something matters more', () => {
@@ -1356,4 +1355,156 @@ test("a plan's final check: left alone it reads as complete, done it reads as ve
   expect('isVerified' in (early ?? {})).toBe(false)
   // A plan without a final check reads as before.
   expect(build().rows.find(row => row.repo === 'beta')?.badge).toBe('finished')
+})
+
+const FAILED = repo({ error: true, visibility: 'UNKNOWN' })
+// The repos after the given number of reads that failed for alpha alone.
+const afterMisses = (start: Record<string, RepoData>, count: number): Record<string, RepoData> =>
+  Array.from({ length: count }).reduce<Record<string, RepoData>>(
+    held => mergeRepos(held, { alpha: FAILED, beta: repo() }, {}),
+    start,
+  )
+
+test('missed reads are counted per repo, and one good read ends the count', () => {
+  const good = repo({ prs: [pr({ number: 9, state: 'MERGED' })] })
+  const held = afterMisses({ alpha: good, beta: repo() }, 2)
+
+  expect(held.alpha).toMatchObject({ error: true, missed: 2, prs: good.prs })
+  // A partial answer: beta was read.
+  expect(held.beta).toEqual(repo())
+  const back = mergeRepos(held, { alpha: good, beta: repo() }, {})
+  expect(back.alpha).toEqual(good)
+  expect(afterMisses(back, 1).alpha?.missed).toBe(1)
+  // Never read, then read.
+  const never = afterMisses({}, 2)
+  expect(never.alpha).toMatchObject({ missed: 2, neverRead: true })
+  expect(mergeRepos(never, { alpha: good, beta: repo() }, {}).alpha).toEqual(good)
+})
+
+test('one or two missed reads leave a card as it was, the third says GitHub did not answer and is no problem', () => {
+  const start = {
+    alpha: repo({ prs: [pr({ number: 9, state: 'MERGED', headRefName: 'phase/1-x' })], visibility: 'PUBLIC' }),
+    beta: repo(),
+  }
+  const [good] = build({ repos: start }).rows
+  for (const count of [1, 2]) {
+    const { missed, ...rest } = build({ repos: afterMisses(start, count) }).rows[0] ?? {}
+    expect(missed).toBe(count)
+    expect(rest).toEqual({ ...good })
+  }
+  const board = build({ repos: afterMisses(start, 3) })
+  expect(board.rows[0]).toEqual({
+    ...good,
+    missed: 3,
+    status: { state: 'idle', text: 'GitHub did not answer' },
+  })
+  expect(board.rows[0]?.badge).toBe('idle')
+  expect([board.merged, board.total]).toEqual([2, 3])
+  expect(board.waiting).toEqual([])
+  // The card of a project that is complete stays with its badge.
+  const done = { alpha: repo(), beta: repo() }
+  const missing = mergeRepos(
+    mergeRepos(mergeRepos(done, { beta: FAILED }, {}), { beta: FAILED }, {}),
+    { beta: FAILED },
+    {},
+  )
+  expect(build({ repos: { ...done, ...missing } }).rows[1]).toMatchObject({
+    badge: 'finished',
+    status: { state: 'idle', text: 'GitHub did not answer' },
+  })
+  // What the orchestrator reported is said first, as ever.
+  const overrides = { alpha: { state: 'working' as const, text: 'builds phase 2', at: NOW } }
+  expect(build({ repos: afterMisses(start, 3), overrides }).rows[0]?.status.text).toBe('builds phase 2')
+})
+
+test('missed reads keep the pull request, the draft and a ready report on the card, up to the third', () => {
+  const start = {
+    alpha: repo({
+      prs: [pr({ number: 7, checks: 'SUCCESS', mergeable: true, author: 'dependabot' })],
+      drafts: [{ tagName: 'v1.1.0', checks: 'SUCCESS' }],
+    }),
+    beta: repo(),
+  }
+  const ready = {
+    changelogs: { alpha: { pr: 7, headOid: 'abc123', has: true } },
+    ready: { alpha: { pr: 7, headOid: 'abc123', review: 'clean' as const, privacy: 'clean' as const, at: NOW } },
+    overrides: { alpha: { state: 'you' as const, text: '#7 is ready to merge', at: NOW } },
+  }
+  const [good] = build({ repos: start, ...ready }).rows
+  expect(good).toMatchObject({ badge: 'you', pr: { number: 7 }, draft: { tagName: 'v1.1.0' }, status: { text: '#7 is ready to merge' } })
+  expect(build({ repos: afterMisses(start, 2), ...ready }).rows[0]).toEqual({ ...good, missed: 2 })
+  // Its words promise a click that would be refused now; the badge still
+  // knows that something waits.
+  const silent = build({ repos: afterMisses(start, 3), ...ready }).rows[0]
+  expect(silent).toMatchObject({ badge: 'you', pr: { number: 7 }, status: { state: 'idle', text: 'GitHub did not answer' } })
+  // For what acts on GitHub they are not known while the last read failed.
+  const missed = afterMisses(start, 1).alpha ?? repo()
+  expect(openPrs('alpha', missed, [])).toEqual([])
+  expect(shownDraft('alpha', missed, [])).toBeNull()
+})
+
+test('a pull request that really needs a fix stays a problem while GitHub does not answer', () => {
+  const start = { alpha: repo({ prs: [pr({ number: 7, checks: 'FAILURE' })] }), beta: repo() }
+
+  expect(build({ repos: start }).rows[0]?.badge).toBe('error')
+  const silent = build({ repos: afterMisses(start, 4) }).rows[0]
+  expect(silent?.badge).toBe('error')
+  expect(silent?.status).toEqual({ state: 'idle', text: 'GitHub did not answer' })
+})
+
+test('a second pull request that is ready does not cover that GitHub did not answer', () => {
+  const start = {
+    alpha: repo({
+      prs: [pr({ number: 7, checks: 'PENDING' }), pr({ number: 8, checks: 'SUCCESS', headOid: 'def456' })],
+    }),
+    beta: repo(),
+  }
+  const held = {
+    changelogs: { 'alpha#8': { pr: 8, headOid: 'def456', has: true } },
+    ready: { 'alpha#8': { pr: 8, headOid: 'def456', review: 'clean' as const, privacy: 'clean' as const, at: NOW } },
+  }
+
+  expect(build({ repos: start, ...held }).rows[0]?.status.text).toBe('#8 is ready to merge')
+  expect(build({ repos: afterMisses(start, 3), ...held }).rows[0]?.status.text).toBe('GitHub did not answer')
+})
+
+test('a project GitHub has told nothing about shows no steps, no counts, no wait and no plan state', () => {
+  const plan: Plan = {
+    ...PLAN,
+    projects: [
+      { repo: 'alpha', steps: [{ name: 'Phase 1', branch: 'phase/1-', waitsFor: { repo: 'beta', step: 'Core' } }] },
+      { repo: 'beta', steps: [{ name: 'Core', branch: 'phase/1-' }] },
+      { repo: 'gamma', steps: [{ name: 'Old', done: true }] },
+    ],
+  }
+  const first = build({ plan, repos: {} })
+  expect(first.rows.map(one => [one.repo, one.status.text, one.badge, one.neverRead])).toEqual(
+    expect.arrayContaining([
+      ['alpha', 'not read yet', 'unread', true],
+      ['beta', 'not read yet', 'unread', true],
+      ['gamma', 'not read yet', 'unread', true],
+    ]),
+  )
+  for (const row of first.rows) {
+    expect(row).toMatchObject({ steps: [], merged: 0, total: 0, left: 0, waitsOn: null, group: 'auto' })
+  }
+  expect([first.merged, first.total]).toEqual([0, 0])
+  // Three reads without an answer: still no problem, and still no counts.
+  const never = mergeRepos(
+    mergeRepos(mergeRepos({}, { alpha: FAILED }, {}), { alpha: FAILED }, {}),
+    { alpha: FAILED },
+    {},
+  )
+  expect(build({ repos: { ...never, beta: repo() } }).rows.find(one => one.repo === 'alpha')).toMatchObject({
+    status: { state: 'idle', text: 'GitHub did not answer' },
+    badge: 'unread',
+    total: 0,
+  })
+  // Only what was read counts in the sums.
+  const partly = build({ repos: { beta: repo() } })
+  expect([partly.merged, partly.total]).toEqual([1, 1])
+  // A hold and an order the user set stay.
+  const set = build({ plan, repos: {}, priorities: { alpha: 'hold', beta: 'first' } }).rows
+  expect(set.find(one => one.repo === 'alpha')?.group).toBe('hold')
+  expect(set.find(one => one.repo === 'beta')?.group).toBe('first')
 })

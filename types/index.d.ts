@@ -52,7 +52,14 @@ export type Draft = { tagName: string; checks: Checks; oid?: string; hasStarted?
 // tag (`draftKey`) and valid only for the commit it was asked about.
 export type DraftStart = { tag: string; headOid: string; hasStarted: boolean; at: number }
 export type RepoData = {
+  // The last read failed for this repo: what is here is what GitHub last
+  // said, or nothing. Whatever acts on GitHub goes by this alone.
   error: boolean
+  // How many reads in a row failed; absent when the last one did not.
+  missed?: number
+  // GitHub has told nothing about this repo since the dashboard started, so
+  // what is here is empty and not known; absent once it has.
+  neverRead?: true
   prs: Pr[]
   branches: string[]
   worktrees: string[]
@@ -117,6 +124,7 @@ export type BadgeKind =
   | 'blocked'
   | 'checks'
   | 'error'
+  | 'unread'
   | 'finished'
   | 'verified'
   | 'idle'
@@ -391,6 +399,10 @@ export type Row = {
   steps: ClassifiedStep[]
   merged: number
   total: number
+  // From the repo's data (see RepoData). A project that was never read has
+  // no steps and no counts here, because none of them are known.
+  missed?: number
+  neverRead?: true
   status: Status
   statusAt: number | null
   // Set when the orchestrator reported the project as working and waiting

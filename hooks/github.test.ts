@@ -786,3 +786,49 @@ test('a start answer that cannot be read is no answer', () => {
   expect(parseStart('{"data":{"repository":{"object":{"statusCheckRollup":null}}}}')).toBeNull()
   expect(parseStart('{"data":{"repository":{"object":{"statusCheckRollup":{"contexts":{"nodes":7}}}}}}')).toBeNull()
 })
+
+test('checks are asked of the open pull requests only, and taken from there by number', () => {
+  const query = buildQuery('o', ['a'])
+  const lists = query.slice(0, query.indexOf('refs(refPrefix'))
+  const [all = '', open = ''] = lists.split('openPulls:')
+
+  expect(all).toContain('pullRequests(first: 100')
+  expect(all).not.toContain('statusCheckRollup')
+  expect(open).toContain('states: OPEN')
+  expect(open).toContain('statusCheckRollup')
+
+  const node = (number: number, part: Record<string, unknown> = {}) => ({
+    number,
+    title: `t${number}`,
+    state: 'OPEN',
+    headRefName: 'b',
+    headRefOid: 'new',
+    ...part,
+  })
+  const commits = {
+    nodes: [
+      {
+        commit: {
+          statusCheckRollup: { state: 'SUCCESS' },
+          checkSuites: { nodes: [{ status: 'COMPLETED', app: { slug: 'github-actions' } }] },
+        },
+      },
+    ],
+  }
+  const answer = {
+    data: {
+      r0: {
+        pullRequests: { nodes: [node(3), node(2), node(1, { state: 'MERGED' })] },
+        openPulls: { nodes: [node(3, { commits })] },
+      },
+    },
+  }
+  const prs = parseRepos(answer, ['a']).a?.prs ?? []
+
+  expect(prs.map(one => [one.number, one.state, one.checks])).toEqual([
+    [3, 'OPEN', 'SUCCESS'],
+    // Open, but past the list that carries the checks: none known, so it is not ready.
+    [2, 'OPEN', null],
+    [1, 'MERGED', null],
+  ])
+})

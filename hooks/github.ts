@@ -28,14 +28,24 @@ export const MAX_TAG = 200
 // run has ended; see `commitChecks`.
 const COMMIT_CHECKS = 'statusCheckRollup { state } checkSuites(first: 20) { nodes { status app { slug } } }'
 
+const PR_FIELDS = `number title state headRefName mergedAt createdAt isDraft mergeable
+        headRefOid isCrossRepository author { login }`
+
+// The checks are asked of the open pull requests only. Asked of all of them
+// they were most of the answer, nothing used them, and the query took most
+// of the ten seconds GitHub gives it.
 const REPO_FIELDS = `
     visibility
     viewerDefaultMergeMethod
     pullRequests(first: 100, orderBy: {field: CREATED_AT, direction: DESC}) {
       pageInfo { hasNextPage }
       nodes {
-        number title state headRefName mergedAt createdAt isDraft mergeable
-        headRefOid isCrossRepository author { login }
+        ${PR_FIELDS}
+      }
+    }
+    openPulls: pullRequests(first: 50, states: OPEN, orderBy: {field: CREATED_AT, direction: DESC}) {
+      nodes {
+        ${PR_FIELDS}
         commits(last: 1) { nodes { commit { ${COMMIT_CHECKS} } } }
       }
     }
@@ -147,13 +157,17 @@ const repoOf = (block: unknown): RepoData => {
 
   const pulls = block.pullRequests
   const page = isObject(pulls) ? pulls.pageInfo : null
+  // An open one is read whole from the list that carries the checks, so its
+  // commit and its checks belong together. One missing there has no checks,
+  // and so is not ready.
+  const withChecks = new Map(nodesOf(block.openPulls).map(node => [node.number, node]))
   const releases = nodesOf(block.releases)
     .filter(node => node.isDraft !== true)
     .map(releaseOf)
 
   return {
     error: false,
-    prs: nodesOf(pulls).map(prOf),
+    prs: nodesOf(pulls).map(node => prOf(withChecks.get(node.number) ?? node)),
     branches: nodesOf(block.refs)
       .map(node => text(node.name))
       .filter(name => name !== '' && name !== 'main'),
@@ -514,7 +528,7 @@ export const parseStart = (stdout: string): boolean | null => {
 }
 
 // Never throws: GitHub's answer is outside our control, and a bad one must
-// leave the dashboard showing "GitHub did not answer", not nothing.
+// count as a missed read, not stop the dashboard.
 export const parseRepos = (answer: unknown, repos: string[]): Record<string, RepoData> => {
   const data = isObject(answer) && isObject(answer.data) ? answer.data : null
   if (data === null) return failedRepos(repos)

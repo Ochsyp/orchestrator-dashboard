@@ -2561,3 +2561,56 @@ test('a plan whose final check is done reads "Plan verified" in words alone, and
   expect(viewsOf(complete, 'omega')?.head.caption).toBe('Plan complete, 1 of 2 merged')
   expect(queueText(complete, NOW, false).split('\n')[1]).toBe('1. omega: plan complete (finished)')
 })
+
+const UNREAD = row({
+  neverRead: true,
+  steps: [],
+  merged: 0,
+  total: 0,
+  left: 0,
+  visibility: 'UNKNOWN',
+  status: { state: 'idle', text: 'not read yet' },
+  badge: 'unread',
+})
+
+test('a project that was not read yet shows no counts, on its card, its window, the tiles and the queue', () => {
+  const shown = board({ rows: [UNREAD], merged: 0, total: 0, waiting: [] })
+  const view = boardView(shown, NOW)
+  const card = view.cards[0]
+
+  expect(card?.badge).toEqual({ label: 'Not read yet', tone: 'dim' })
+  expect(card).toMatchObject({ status: 'not read yet', progress: 'steps not read yet', left: null, waits: null, segments: [] })
+  expect(card?.detail.views.plan).toMatchObject({ facts: 'steps not read yet', empty: 'The steps were not read from GitHub yet.' })
+  expect(card?.detail.views.head.caption).toBe('Steps not read yet')
+  const tile = (label: string) => view.tiles.find(one => one.label === label)
+  expect(tile('Steps merged')).toMatchObject({ value: 'n/a', sub: 'not read yet' })
+  expect(tile('Public repos')).toMatchObject({ value: 'n/a', sub: 'not read yet' })
+  expect(tile('Released')).toMatchObject({ value: 'n/a', sub: 'not read yet' })
+  const text = queueText(shown, NOW, false)
+  expect(text).toContain('1. shared-config: steps not read yet (unread)')
+  expect(text).toContain('Not read from GitHub yet: shared-config. Its place in this order may be wrong.')
+  expect(text).not.toContain('left')
+  expect(text).not.toContain('error')
+})
+
+test('beside projects that were read, the one that was not is left out of the sums and named', () => {
+  const shown = board({ rows: [row({ visibility: 'PUBLIC' }), { ...UNREAD, repo: 'beta', group: 'hold', priority: 'hold' }] })
+  const view = boardView(shown, NOW)
+  const tile = (label: string) => view.tiles.find(one => one.label === label)
+
+  expect(tile('Steps merged')).toMatchObject({ value: '25%', sub: '1 of 4, 1 project not read yet' })
+  expect(tile('Public repos')).toMatchObject({ value: '1 of 1', sub: '0 private' })
+  expect(view.cards[1]?.left).toBe('on hold')
+  expect(queueText(shown, NOW, false)).toContain('2. beta: steps not read yet, on hold (unread)')
+  // Nothing of this is said of projects that were read.
+  expect(queueText(board(), NOW, false)).not.toContain('Not read from GitHub')
+})
+
+test('a card whose last reads failed says nothing but its status line', () => {
+  const silent = row({ missed: 3, status: { state: 'idle', text: 'GitHub did not answer' }, badge: 'verified' })
+  const card = boardView(board({ rows: [silent] }), NOW).cards[0]
+
+  expect(card?.badge.label).toBe('Plan verified')
+  expect(card?.status).toBe('GitHub did not answer')
+  expect(card?.progress).toBe('1 of 4 merged, 25%')
+})

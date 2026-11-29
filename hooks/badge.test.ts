@@ -11,6 +11,7 @@ const facts = (part: Partial<BadgeFacts> = {}): BadgeFacts => ({
   report: null,
   session: null,
   hasProblem: false,
+  isUnread: false,
   isBlocked: false,
   isPrWaiting: false,
   isFinished: false,
@@ -178,4 +179,14 @@ test('a complete plan whose final check is done too reads as verified, after eve
   expect(badgeOf(facts({ isFinished: true, isVerified: true, report: report('blocked') }))).toBe('blocked')
   expect(badgeOf(facts({ isFinished: true, isVerified: true, areChecksRunning: true }))).toBe('checks')
   expect(badgeOf(facts({ isFinished: true, isVerified: true, hasProblem: true }))).toBe('error')
+})
+
+test('a project GitHub has told nothing about yet reads as not read, unless something is known', () => {
+  expect(badgeOf(facts({ isUnread: true }))).toBe('unread')
+  expect(badgeOf(facts({ isUnread: true, isFinished: true, isVerified: true }))).toBe('unread')
+  expect(badgeOf(facts({ isUnread: true, isYours: true }))).toBe('you')
+  expect(badgeOf(facts({ isUnread: true, isHeld: true }))).toBe('hold')
+  expect(badgeOf(facts({ isUnread: true, session: session(true) }))).toBe('working')
+  expect(badgeOf(facts({ isUnread: true, report: report('blocked') }))).toBe('blocked')
+  expect(badgeOf(facts({ isUnread: true, hasProblem: true }))).toBe('error')
 })

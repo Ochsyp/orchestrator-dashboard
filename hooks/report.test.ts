@@ -696,3 +696,11 @@ test('writing a wait drops the waits of pull requests of the project that are no
 
   expect(Object.keys(done.held.waits ?? {}).sort()).toEqual(['alpha#7', 'beta#3'])
 })
+
+test('the status line of a project that was not read yet claims no counts', () => {
+  expect(
+    statusText([
+      { repo: 'alpha', merged: 0, total: 0, status: { state: 'idle', text: 'not read yet' }, neverRead: true },
+    ]),
+  ).toBe('alpha: steps not read yet; idle: not read yet')
+})

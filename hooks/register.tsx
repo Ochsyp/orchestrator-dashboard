@@ -671,6 +671,9 @@ const alert = async (
 // are stored, so a restart does not announce the same ones again.
 const alertReady = async ($: EngineInterface, mine: Live, board: Dashboard): Promise<void> => {
   for (const row of board.rows) {
+    // Not on what GitHub said some reads ago: the next good read alerts.
+    if (row.missed !== undefined) continue
+
     for (const pull of row.pulls ?? []) {
       // Ready means all four parts of the check hold, not green checks alone.
       if (!pull.ready.isReady || pull.pr.hasConflicts) continue
@@ -755,6 +758,9 @@ const publish = async (
   // not looked up yet, and that is no news about the pull request.
   let facts = mine.prFacts
   for (const row of built?.rows ?? []) {
+    // What GitHub said some reads ago is no news about a pull request.
+    if (row.missed !== undefined) continue
+
     for (const pull of row.pulls ?? []) {
       facts = noteReady(
         facts,

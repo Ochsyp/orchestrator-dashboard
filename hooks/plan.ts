@@ -78,10 +78,17 @@ export const ciState = (
 export const short = (name: string): string =>
   name.startsWith('Phase ') ? (name.split(':')[0] ?? name) : name
 
-// What a project is doing, judged from GitHub alone. A status the
-// orchestrator reports wins over this (see model.ts).
+// From this many missed reads in a row (one a minute) a card says that
+// GitHub did not answer. Fewer change nothing on it: what GitHub last said
+// stays, and the page's foot says how old that is.
+const MISSES_SAID = 3
+
+export const isSilent = (data: RepoData): boolean => (data.missed ?? 0) >= MISSES_SAID
+
+// What a project is doing, judged from what GitHub last said alone. A status
+// the orchestrator reports wins over this (see model.ts).
 export const derivedStatus = (steps: ClassifiedStep[], data: RepoData): Status => {
-  if (data.error) return { state: 'error', text: 'GitHub did not answer' }
+  if (data.neverRead === true) return { state: 'idle', text: 'not read yet' }
 
   const waiting = data.prs.find(one => one.state === 'OPEN' && !one.isDraft)
   if (waiting) {

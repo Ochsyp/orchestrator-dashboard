@@ -384,8 +384,12 @@ export const restoreWaits = (held: Record<string, unknown>): Record<string, PrWa
 // One line per project, in the shape the old report printed, so the two can
 // be compared side by side.
 export const statusText = (
-  rows: Pick<Row, 'repo' | 'merged' | 'total' | 'status'>[],
+  rows: Pick<Row, 'repo' | 'merged' | 'total' | 'status' | 'neverRead'>[],
 ): string =>
   rows
-    .map(row => `${row.repo}: ${row.merged}/${row.total} merged; ${row.status.state}: ${row.status.text}`)
+    .map(row => {
+      const steps = row.neverRead === true ? 'steps not read yet' : `${row.merged}/${row.total} merged`
+
+      return `${row.repo}: ${steps}; ${row.status.state}: ${row.status.text}`
+    })
     .join('\n')

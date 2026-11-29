@@ -20,9 +20,12 @@ export type BadgeFacts = {
   // can still be believed when it calls a session running: one read long
   // ago, or taken back from before a start of the dashboard, cannot.
   session: { isRunning: boolean; at: number; isFresh: boolean } | null
-  // GitHub did not answer, or a pull request needs a fix, when no fresh
-  // report says otherwise.
+  // A pull request needs a fix, when no fresh report says otherwise. That
+  // GitHub did not answer is no problem of the project.
   hasProblem: boolean
+  // GitHub has told nothing about the project yet, so its plan's state is
+  // not known.
+  isUnread: boolean
   // The plan leaves nothing to do now: every open step waits for a step of
   // another project.
   isBlocked: boolean
@@ -82,6 +85,9 @@ export const badgeOf = (facts: BadgeFacts): BadgeKind => {
   if (facts.areChecksRunning) return 'checks'
 
   if (facts.hasProblem) return 'error'
+
+  // Before the plan's own words: with nothing read they would be guesses.
+  if (facts.isUnread) return 'unread'
 
   // Nothing is left to do, which is not the same as having nothing to do now.
   if (!facts.isFinished) return 'idle'
