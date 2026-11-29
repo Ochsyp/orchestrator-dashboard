@@ -281,6 +281,15 @@ export const buildDashboard = (input: {
     ]),
   )
   const queue = queueOf(input.plan, classified, input.priorities ?? {})
+  // A wait for a step of a project that was never read: whether that step is
+  // merged is not known. The waiting project keeps its careful place in the
+  // order, but nothing calls it blocked, and the wait says what it is.
+  const isUnreadWait = (waitsOn: string): boolean =>
+    input.plan.projects.some(
+      one => waitsOn.startsWith(`${one.repo}: `) && (input.repos[one.repo] ?? MISSING).neverRead === true,
+    )
+  const waitWords = (waitsOn: string): string =>
+    isUnreadWait(waitsOn) ? `${waitsOn} (not read yet)` : waitsOn
   const placeOf = new Map(queue.entries.map((entry, index) => [entry.repo, { entry, index }]))
   // A status the orchestrator reported and that still holds: a wait for a
   // date, a decision or another project's release holds until a newer
@@ -333,7 +342,7 @@ export const buildDashboard = (input: {
 
       return {
         ...step,
-        ...(waitsFor === undefined ? {} : { waits: waitsFor }),
+        ...(waitsFor === undefined ? {} : { waits: waitWords(waitsFor) }),
         ...(detail === null ? {} : { detail }),
         ...(stats === null ? {} : { stats }),
       }
@@ -458,7 +467,10 @@ export const buildDashboard = (input: {
         : byFirst
     // After some missed reads the card says so. It is nobody's problem to
     // solve, so it is no error, and the badge goes on by what was last known.
-    const derived: Status = isMissing ? { state: 'idle', text: 'GitHub did not answer' } : known
+    // A fix a pull request needs is still said, so the badge is explained.
+    const derived: Status = isMissing
+      ? { state: 'idle', text: `GitHub did not answer${known.state === 'error' ? ` · ${known.text}` : ''}` }
+      : known
 
     // The badge is worked out from facts, whatever the status was called.
     const status: Status = override ? { state: override.state, text: override.text } : derived
@@ -490,6 +502,7 @@ export const buildDashboard = (input: {
         place !== undefined &&
         place.left === 0 &&
         place.waitsOn !== null &&
+        !isUnreadWait(place.waitsOn) &&
         place.group !== 'hold',
       isPrWaiting: pulls.some(one => one.ready.parts.some(part => part.name === 'Waits for')),
       // A pull request left open still asks for something, plan or not.
@@ -513,8 +526,9 @@ export const buildDashboard = (input: {
       repo: project.repo,
       visibility: data.visibility,
       release: latestRelease(data.releases),
-      // The drafted release the Publish button acts on; a row without one
-      // has no such field at all.
+      // The drafted release the card shows, with its Publish button (which
+      // is refused while the last read failed); a row without one has no
+      // such field at all.
       ...(draft === null ? {} : { draft }),
       ...(publishError === undefined ? {} : { publishError }),
       note: project.note ?? null,
@@ -535,7 +549,7 @@ export const buildDashboard = (input: {
       // Of a project that was never read only what the user set is known.
       group: (isUnread ? place?.priority : place?.group) ?? 'auto',
       left: isUnread ? 0 : (place?.left ?? 0),
-      waitsOn: isUnread ? null : (place?.waitsOn ?? null),
+      waitsOn: isUnread || place === undefined || place.waitsOn === null ? null : waitWords(place.waitsOn),
       ...(!isUnread && place?.isVerified === true ? { isVerified: true as const } : {}),
       ready,
       look: pulls[0]?.look ?? null,

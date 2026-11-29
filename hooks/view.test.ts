@@ -2614,3 +2614,24 @@ test('a card whose last reads failed says nothing but its status line', () => {
   expect(card?.status).toBe('GitHub did not answer')
   expect(card?.progress).toBe('1 of 4 merged, 25%')
 })
+
+test('the window of a project that was not read yet does not say that no pull request is open', () => {
+  const windowOf = (one: Row) => boardView(board({ rows: [one], decisions: [] }), NOW).cards[0]?.detail.views.now.empty?.text
+
+  expect(windowOf(UNREAD)).toBe('Nothing is known to wait for you in this project. Its pull requests were not read from GitHub yet.')
+  expect(windowOf(row())).toBe('Nothing waits for you in this project, and no pull request is open.')
+})
+
+test('while some projects were not read, the queue names those that wait for them, and no tile says there is no release', () => {
+  const waits = row({ repo: 'alpha', group: 'waiting', left: 0, waitsOn: 'beta: Core (not read yet)' })
+  const shown = board({ rows: [waits, { ...UNREAD, repo: 'beta' }] })
+
+  expect(queueText(shown, NOW, false)).toContain(
+    'Not read from GitHub yet: beta. Its place in this order may be wrong, and so may that of what waits for it: alpha.',
+  )
+  expect(boardView(shown, NOW).tiles.find(one => one.label === 'Released')).toMatchObject({ value: 'n/a', sub: 'not read yet' })
+  expect(boardView(shown, NOW).cards[0]?.waits).toBe('waits for beta: Core (not read yet)')
+  // Nothing is counted as standing behind a project whose steps are not known.
+  const asked = { id: 'd1', kind: 'question' as const, project: 'beta', question: 'Which?', detail: null, options: ['a', 'b'], askedAt: NOW, answer: null, answeredAt: null }
+  expect(needsOf({ ...shown, decisions: [asked] }, NOW)[0]?.holds).toBeNull()
+})

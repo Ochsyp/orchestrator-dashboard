@@ -1449,7 +1449,33 @@ test('a pull request that really needs a fix stays a problem while GitHub does n
   expect(build({ repos: start }).rows[0]?.badge).toBe('error')
   const silent = build({ repos: afterMisses(start, 4) }).rows[0]
   expect(silent?.badge).toBe('error')
-  expect(silent?.status).toEqual({ state: 'idle', text: 'GitHub did not answer' })
+  // The card says why it reads as one.
+  expect(silent?.status).toEqual({ state: 'idle', text: 'GitHub did not answer · #7 needs a fix: checks' })
+})
+
+test('a project that was read does not claim to wait for one that was not', () => {
+  const plan: Plan = {
+    ...PLAN,
+    projects: [
+      { repo: 'alpha', steps: [{ name: 'Phase 1', branch: 'phase/1-', waitsFor: { repo: 'beta', step: 'Core' } }] },
+      { repo: 'beta', steps: [{ name: 'Core', branch: 'phase/1-' }] },
+    ],
+  }
+  const row = (repos: Record<string, RepoData>) => build({ plan, repos }).rows.find(one => one.repo === 'alpha')
+
+  // Whether beta's step is merged is not known: not free to start, and no wait either.
+  expect(row({ alpha: repo() })).toMatchObject({
+    badge: 'idle',
+    group: 'waiting',
+    waitsOn: 'beta: Core (not read yet)',
+    steps: [{ waits: 'beta: Core (not read yet)' }],
+  })
+  expect(row({ alpha: repo(), beta: repo() })).toMatchObject({ badge: 'blocked', waitsOn: 'beta: Core' })
+  // Read once, what beta last said holds through missed reads.
+  expect(row({ alpha: repo(), beta: repo({ error: true, missed: 5 }) })).toMatchObject({
+    badge: 'blocked',
+    waitsOn: 'beta: Core',
+  })
 })
 
 test('a second pull request that is ready does not cover that GitHub did not answer', () => {

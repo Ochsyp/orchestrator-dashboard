@@ -124,7 +124,7 @@ test('a phase name is shortened to its number, other names stay whole', () => {
   expect(short('Release 1.0.0')).toBe('Release 1.0.0')
 })
 
-test('status: GitHub not answering is a problem', () => {
+test('status: a project GitHub has told nothing about is not read yet', () => {
   expect(derivedStatus([], repo({ error: true, neverRead: true }))).toEqual({
     state: 'idle',
     text: 'not read yet',

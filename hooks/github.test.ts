@@ -832,3 +832,18 @@ test('checks are asked of the open pull requests only, and taken from there by n
     [1, 'MERGED', null],
   ])
 })
+
+test('a pull request that is not open in the full list never turns open by the list of open ones', () => {
+  const commits = { nodes: [{ commit: { statusCheckRollup: { state: 'SUCCESS' } } }] }
+  const node = { number: 3, title: 't', headRefName: 'b', headRefOid: 'new' }
+  const answer = {
+    data: {
+      r0: {
+        pullRequests: { nodes: [{ ...node, state: 'MERGED', mergedAt: '2026-11-12T07:00:00Z' }] },
+        openPulls: { nodes: [{ ...node, state: 'OPEN', commits }] },
+      },
+    },
+  }
+
+  expect(parseRepos(answer, ['a']).a?.prs[0]).toMatchObject({ state: 'MERGED', checks: null })
+})

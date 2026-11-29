@@ -5638,7 +5638,7 @@ test('a missed GitHub read leaves the card as it was, the third in a row says so
   await w.clock.advance(60_000)
   expect(shown()).toEqual(good)
   await w.clock.advance(60_000)
-  expect(shown()).toEqual([good[0], 'GitHub did not answer', ...good.slice(2)])
+  expect(shown()).toEqual([good[0], 'GitHub did not answer · #1 needs a fix: conflicts', ...good.slice(2)])
   // How old the data is stands at the page's foot all along.
   expect(w.lastView()?.footer.text).toBe('GitHub checked 3 min ago')
   await w.clock.advance(60_000)
@@ -5665,6 +5665,12 @@ test('a merge is refused while the last read failed, though the card still shows
   expect(w.card()?.mergeNote).toBe(
     'Merge failed: GitHub did not answer for alpha, so its pull requests are not known right now.',
   )
+  // Still true at the next miss, and not any more after a good read.
+  await w.clock.advance(60_000)
+  expect(w.card()?.mergeNote).not.toBe(null)
+  w.githubSays(githubAnswer())
+  await w.clock.advance(60_000)
+  expect(w.card()?.mergeNote).toBe(null)
 })
 
 test('a publish is refused while the last read failed, though the card still shows its draft', async ($, on) => {
@@ -5682,6 +5688,9 @@ test('a publish is refused while the last read failed, though the card still sho
   expect(w.card()?.publishNote).toBe(
     'Publish failed: GitHub did not answer for alpha, so its releases are not known right now.',
   )
+  w.githubSays(draftAnswer())
+  await w.clock.advance(60_000)
+  expect('publishNote' in (w.card() ?? {})).toBe(false)
 })
 
 test('nothing is alerted, woken for or looked up on data of a missed read', async ($, on) => {
@@ -5698,7 +5707,29 @@ test('nothing is alerted, woken for or looked up on data of a missed read', asyn
   expect(w.seen.notices).toEqual([])
 })
 
-test('a result reported while the last read failed is refused, and a ready alert never goes out on old data', async ($, on) => {
+test('a look that comes back after GitHub went silent makes nothing ready until a good read', async ($, on) => {
+  // The look hangs for longer than a refresh may take, so the next refresh
+  // starts beside it, and its read fails before the look is answered.
+  const w = await started($, on, {
+    store: {
+      ...GREEN_TOLD,
+      ready: { 'alpha#1': { pr: 1, headOid: 'abc123', review: 'clean', privacy: 'clean', at: 5 } },
+    },
+    viewDelayMs: 350_000,
+  })
+  w.githubSays('')
+  for (let minute = 0; minute < 6; minute += 1) await w.clock.advance(60_000)
+
+  expect(w.card()?.ready.every(line => line.state === 'ok')).toBe(true)
+  expect(w.seen.notices).toEqual([])
+  expect((w.held.prFacts as Record<string, { readyAt: number | null }> | undefined)?.['alpha#1']?.readyAt ?? null).toBe(null)
+
+  w.githubSays(githubAnswer())
+  await w.clock.advance(60_000)
+  expect(w.seen.notices.map(one => one.text)).toEqual(['alpha #1 is ready to merge'])
+})
+
+test('a result reported while the last read failed is refused', async ($, on) => {
   const w = await started($, on, {
     store: {
       ...GREEN_TOLD,

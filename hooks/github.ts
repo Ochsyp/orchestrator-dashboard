@@ -167,7 +167,9 @@ const repoOf = (block: unknown): RepoData => {
 
   return {
     error: false,
-    prs: nodesOf(pulls).map(node => prOf(withChecks.get(node.number) ?? node)),
+    prs: nodesOf(pulls).map(node =>
+      prOf((node.state === 'OPEN' ? withChecks.get(node.number) : undefined) ?? node),
+    ),
     branches: nodesOf(block.refs)
       .map(node => text(node.name))
       .filter(name => name !== '' && name !== 'main'),

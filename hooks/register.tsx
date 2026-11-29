@@ -31,7 +31,7 @@ import type {
   SentMessage,
   SessionsReport,
 } from '../types'
-import { mayTestAlert, mergeCheck, parseAction, publishCheck } from './actions'
+import { mayTestAlert, mergeCheck, parseAction, publishCheck, unknownPulls, unknownReleases } from './actions'
 import {
   addUntold,
   againText,
@@ -671,7 +671,8 @@ const alert = async (
 // are stored, so a restart does not announce the same ones again.
 const alertReady = async ($: EngineInterface, mine: Live, board: Dashboard): Promise<void> => {
   for (const row of board.rows) {
-    // Not on what GitHub said some reads ago: the next good read alerts.
+    // Not on what GitHub said some reads ago, which a look that comes back
+    // late can make ready: the next good read alerts.
     if (row.missed !== undefined) continue
 
     for (const pull of row.pulls ?? []) {
@@ -1083,7 +1084,10 @@ const lookUpChangelogs = async ($: EngineInterface, mine: Live): Promise<void> =
   // A merge that failed for a pull request GitHub no longer lists as open
   // has nothing left to stand beside: it goes with the pull request.
   mine.mergeErrors = Object.fromEntries(
-    Object.entries(mine.mergeErrors).filter(([key]) => openKeys.has(key) || isUnknown(key)),
+    Object.entries(mine.mergeErrors).filter(
+      ([key, reason]) =>
+        isUnknown(key) || (openKeys.has(key) && reason !== unknownPulls(key.slice(0, key.lastIndexOf('#')))),
+    ),
   )
   // A draft published from here is remembered only while GitHub still lists
   // it as a draft. After that the same tag may be drafted anew, and is shown.
@@ -1103,7 +1107,9 @@ const lookUpChangelogs = async ($: EngineInterface, mine: Live): Promise<void> =
 
       return (
         isUnknown(repo) ||
-        (data !== undefined && shownDraft(repo, data, mine.published)?.tagName === held.tag)
+        (data !== undefined &&
+          held.reason !== unknownReleases(repo) &&
+          shownDraft(repo, data, mine.published)?.tagName === held.tag)
       )
     }),
   )

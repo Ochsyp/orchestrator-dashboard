@@ -511,7 +511,9 @@ const NEED_WORDS: Record<NeedRow['kind'], readonly [string, string]> = {
 // alone. Among equals, what has waited longest comes first; a merge or a
 // release has no such time and follows the dated ones.
 export const needsOf = (board: Dashboard, nowMs: number): NeedRow[] => {
-  const isRow = (repo: string): boolean => board.rows.some(row => row.repo === repo)
+  // What waits behind a project whose steps were not read is not known.
+  const isRow = (repo: string): boolean =>
+    board.rows.some(row => row.repo === repo && row.neverRead !== true)
   // A project holds up every other one that can do nothing else until it
   // merges: all its open steps wait, and the first of them names this one.
   // One with other work left, or one on hold, is not held up by it now.
@@ -673,7 +675,7 @@ const tilesOf = (board: Dashboard, nowMs: number): Tile[] => {
       label: 'Released',
       value: String(released.length),
       sub: released.join(', ') || 'no release yet',
-      ...(isNoneRead ? notRead : {}),
+      ...(unread > 0 && released.length === 0 ? notRead : {}),
       tone: 'plain',
     },
     {
@@ -1259,7 +1261,10 @@ const windowViews = (row: Row, base: CardBase, board: Dashboard, nowMs: number):
       empty: !isQuiet
         ? null
         : {
-            text: 'Nothing waits for you in this project, and no pull request is open.',
+            text:
+              row.neverRead === true
+                ? 'Nothing is known to wait for you in this project. Its pull requests were not read from GitHub yet.'
+                : 'Nothing waits for you in this project, and no pull request is open.',
             last: newest === undefined ? null : { kind: newest.kind, text: newest.text, age: newest.age },
           },
     },
@@ -1447,6 +1452,13 @@ export const queueText = (
   const allHeldAt = board.holds?.all ?? null
   const onHold = board.rows.filter(row => row.priority === 'hold').map(row => row.repo)
   const unread = board.rows.filter(row => row.neverRead === true).map(row => row.repo)
+  const behind = board.rows
+    .filter(row => unread.some(repo => row.waitsOn?.startsWith(`${repo}: `) === true))
+    .map(row => row.repo)
+  const behindWords =
+    behind.length === 0
+      ? ''
+      : `, and so may that of what waits for ${unread.length === 1 ? 'it' : 'them'}: ${behind.join(', ')}`
 
   return [
     // First, so that it cannot be missed: the user's hold beats the order.
@@ -1460,7 +1472,7 @@ export const queueText = (
     ...(unread.length === 0
       ? []
       : [
-          `Not read from GitHub yet: ${unread.join(', ')}. ${unread.length === 1 ? 'Its place' : 'Their places'} in this order may be wrong.`,
+          `Not read from GitHub yet: ${unread.join(', ')}. ${unread.length === 1 ? 'Its place' : 'Their places'} in this order may be wrong${behindWords}.`,
         ]),
     ...(onHold.length === 0
       ? []
