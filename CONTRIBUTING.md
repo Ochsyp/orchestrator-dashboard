@@ -93,14 +93,14 @@ every pull request, from the repository root, one after the other:
 ```sh
 claude plugin test .
 claude plugin validate .
-node --test server/
+node --test server/*.test.mjs
 bats tests/
 ```
 
-Every test must pass; none may be skipped. CI does not run these tests (`CI_STAGES` is empty in
-`.github/standard.conf`). It would run the standard's checks, the privacy rules and the secret
-scan, but GitHub starts no jobs for this repository at present, so run the standard's checks here
-too:
+Every test must pass; none may be skipped. CI's `test` stage (`ci/test`, the one stage in
+`CI_STAGES`) runs the helper's tests and the release hooks' tests again, but not the mod's own
+tests, which need the app. CI also runs the standard's checks, the privacy rules and the secret
+scan; run the standard's checks here too, so that a problem shows before the push:
 
 ```sh
 sh .github/standard/bin/standard-check --local

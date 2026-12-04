@@ -14,6 +14,9 @@ All notable changes to this project are listed here. The format follows
   drafted `orchestrator-dashboard-X.Y.Z.zip` with its `SHA256SUMS`, which the maintainer
   publishes and a job then verifies. The archive holds the mod as the app loads it, and the
   README says how to check a release before installing it. `plugin.json` now follows `VERSION`.
+- CI runs the helper's tests and the release hooks' tests on GitHub, in a `test` stage. The docs
+  say what runs where now that GitHub runs this repository's jobs again, and the README says to
+  restart the app after copying the mod.
 
 ### Fixed
 
@@ -30,6 +33,12 @@ All notable changes to this project are listed here. The format follows
   so fewer reads fail.
 - Checks that GitHub never started no longer read as failed when an edit of the pull request made
   a newer run replace the first one: the jobs cancelled with the replaced run do not count.
+- "Merging…" on the page ends only on a note about this very click, or after two minutes, as
+  "Publishing…" does. Before, a note left on the card by an earlier try could end it while the
+  merge still ran, and a merge click lost on the way left the button "Merging…" for good.
+- A merge or publish refused because the GitHub data was more than two minutes old no longer
+  stays on the card: the next good read takes the line away, as it does for a missed read.
+- A "Ready to merge" alert is raised even when the dashboard cannot store that it was raised.
 
 ### Security
 

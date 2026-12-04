@@ -208,13 +208,18 @@ export const parseAction = (json: string): Action | null => {
   return null
 }
 
-// Why a click is refused while the last read of a repo failed. Such a line
-// is taken off the page with the next good read: it is not true any more.
+// Why a click is refused while the last read of a repo failed.
 export const unknownPulls = (repo: string): string =>
   `GitHub did not answer for ${repo}, so its pull requests are not known right now.`
 
 export const unknownReleases = (repo: string): string =>
   `GitHub did not answer for ${repo}, so its releases are not known right now.`
+
+const TOO_OLD = "The dashboard's GitHub data is more than two minutes old. Wait for the next refresh and try again."
+
+// A refusal that only the state of the dashboard's GitHub data gave carries
+// isTransient: the next good read makes it untrue, and it goes then.
+type Refused = { ok: false; reason: string; isTransient?: true }
 
 // May this pull request be merged right now, judged by the dashboard's own
 // latest GitHub data? The page only shows a button for one that may, but a
@@ -232,19 +237,13 @@ export const mergeCheck = (
   mergedPrs: string[] = [],
 ):
   | { ok: true; owner: string; method: MergeMethod; title: string; headOid: string }
-  | { ok: false; reason: string } => {
+  | Refused => {
   const data = repos[repo]
   if (!plan.projects.some(project => project.repo === repo) || data === undefined) {
     return { ok: false, reason: `${repo} is not a project in the plan.` }
   }
-  if (data.error) return { ok: false, reason: unknownPulls(repo) }
-  if (githubAt === null || now - githubAt > MAX_DATA_AGE_MS) {
-    return {
-      ok: false,
-      reason:
-        "The dashboard's GitHub data is more than two minutes old. Wait for the next refresh and try again.",
-    }
-  }
+  if (data.error) return { ok: false, reason: unknownPulls(repo), isTransient: true }
+  if (githubAt === null || now - githubAt > MAX_DATA_AGE_MS) return { ok: false, reason: TOO_OLD, isTransient: true }
   const found = data.prs.find(one => one.number === pr && one.state === 'OPEN')
   if (!found) return { ok: false, reason: `${repo} #${pr} is not an open pull request any more.` }
   if (found.isDraft) return { ok: false, reason: `${repo} #${pr} is still a draft.` }
@@ -290,19 +289,13 @@ export const publishCheck = (
   githubAt: number | null,
   now: number,
   published: string[] = [],
-): { ok: true; owner: string; target?: string } | { ok: false; reason: string } => {
+): { ok: true; owner: string; target?: string } | Refused => {
   const data = repos[repo]
   if (!plan.projects.some(project => project.repo === repo) || data === undefined) {
     return { ok: false, reason: `${repo} is not a project in the plan.` }
   }
-  if (data.error) return { ok: false, reason: unknownReleases(repo) }
-  if (githubAt === null || now - githubAt > MAX_DATA_AGE_MS) {
-    return {
-      ok: false,
-      reason:
-        "The dashboard's GitHub data is more than two minutes old. Wait for the next refresh and try again.",
-    }
-  }
+  if (data.error) return { ok: false, reason: unknownReleases(repo), isTransient: true }
+  if (githubAt === null || now - githubAt > MAX_DATA_AGE_MS) return { ok: false, reason: TOO_OLD, isTransient: true }
   // Only the one the card shows, with the checks it showed as passed.
   const draft = shownDraft(repo, data, published)
   if (draft === null || draft.tagName !== tag) {

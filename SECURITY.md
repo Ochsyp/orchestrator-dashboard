@@ -80,14 +80,15 @@ If a secret is ever committed, rotate it first, then remove it from the history.
 
 ### What runs here at present
 
-GitHub starts no jobs for this repository at present, for a billing reason on the account, so
-neither the `ci` nor the `secret-scan` workflow checks anything, and the `release` workflow
-neither builds, drafts nor verifies a release: `CI_STAGES` is empty, and the first release of the
-`zip` kind waits for the jobs. The hooks and the local checks in
-[CONTRIBUTING.md](CONTRIBUTING.md#checks) are the only checks. Dependabot only
-watches the versions of the GitHub Actions, with no pull requests (`open-pull-requests-limit: 0`);
-its alerts and security updates are on, though the mod has no package dependencies for them to
-watch.
+Since 2026-12-01 GitHub runs this repository's jobs. The `ci` workflow runs the standard's checks
+and the `test` stage (`ci/test`): the helper's tests and the release hooks' tests. The mod's own
+tests need the Claude app, so they run only on the maintainer's PC
+([CONTRIBUTING.md](CONTRIBUTING.md#checks)). The `hooks-windows` job runs only in public
+repositories, so not here. The `secret-scan` workflow runs as described above; two findings in the
+history, a made-up test token, are accepted in `.gitleaksignore`. The `release` workflow builds,
+drafts and verifies each release of the `zip` kind from 1.0.2 on. Dependabot only watches the
+versions of the GitHub Actions, with no pull requests (`open-pull-requests-limit: 0`); its alerts
+and security updates are on, though the mod has no package dependencies for them to watch.
 
 <!-- Under SEAL=yes the block sealed-releases follows here: tools/sync --init adds its markers,
 and a repository that sets SEAL=yes later adds them here first. -->

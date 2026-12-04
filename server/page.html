@@ -638,12 +638,31 @@ let isReachable = true
 const panels = new Map()    // decision id -> its question panel, built once and kept
 let showing = null          // id of the question the column shows
 const sent = new Set()      // decision ids answered from this page
-const merging = new Set()   // "repo#pr" merges asked from this page
-// "repo@tag" of each drafted release asked to be published from this page,
-// with the time of the click by the helper's clock.
+// "repo#pr" of each merge and "repo@tag" of each drafted release asked from
+// this page, with the time of the click by the helper's clock.
+const merging = new Map()
 const publishing = new Map()
-const PUBLISH_SHOWN_MS = 120000
 const asked = new Map()     // repo -> priority clicked here, until a board shows it
+
+// A Merge or Publish click is over, judged by a new board, once what it acted
+// on is gone from the card, or a board sent after the click says why it did
+// nothing (one from before the click may still carry the line of an earlier
+// try). And after two minutes in any case: a click lost on the way must not
+// leave the button dead.
+const CLICK_SHOWN_MS = 120000
+
+const isClickOver = (isGone, note, at, board) =>
+  isGone || (Boolean(note) && board.sentAt > at) || board.now - at > CLICK_SHOWN_MS
+
+// The block of the "repo#pr" a Merge click was for, with its button and its
+// note: the first pull request stands on the card itself, the others in its
+// window. None when the board shows no Merge button for it.
+const mergeBlockOf = (view, key) => {
+  const card = view && view.cards.find(one => key.startsWith(one.repo + '#'))
+  const shown = card ? [card, ...((card.detail && card.detail.morePulls) || [])] : []
+  return shown.find(one => one.merge && key === one.merge.repo + '#' + one.merge.pr)
+}
+
 let problem = ''            // a click the helper would not take
 // How long the dashboard takes no further test alert click, as the newest
 // board says (`alerts.testWaitMs`, counted from when it was sent). The page
@@ -1934,7 +1953,7 @@ const drawNow = (one, now) => {
   const detail = one.detail || {}
   const pullSig = JSON.stringify([
     one.repo, now.pulls, now.release, detail.pull || null, detail.morePulls || [], one.draft || null, one.merge, one.mergeNote,
-    [...merging], [...publishing.keys()], [...winOpen].filter(key => key.startsWith('pull:')),
+    [...merging.keys()], [...publishing.keys()], [...winOpen].filter(key => key.startsWith('pull:')),
   ])
   fill(winEl('now-pulls'), pullSig, () => pullBlocks(one, now))
   fill(winEl('now-problems'), JSON.stringify(now.problems), () => now.problems.map(text => el('div', 'bad', text)))
@@ -2298,7 +2317,7 @@ const askMerge = (merge, key) => {
   document.getElementById('confirm-no').onclick = () => box.close()
   document.getElementById('confirm-yes').onclick = async () => {
     box.close()
-    merging.add(key)
+    merging.set(key, Date.now() + skew)
     draw()
     // The commit this box described goes along: if the pull request has
     // moved on since, the mod refuses instead of merging something else.
@@ -2954,23 +2973,14 @@ const poll = async () => {
     if (!last || next.sentAt !== last.sentAt) {
       last = next
       // A new board has arrived: whatever it shows is the truth now. A merge
-      // asked from here is over once its button is gone or an error shows.
-      for (const key of [...merging]) {
-        const card = next.view && next.view.cards.find(one => key.startsWith(one.repo + '#'))
-        // The first pull request stands on the card, the others in its window.
-        const shown = card ? [card, ...((card.detail && card.detail.morePulls) || [])] : []
-        const still = shown.find(one => one.merge && key === one.merge.repo + '#' + one.merge.pr)
-        if (!still || still.mergeNote) merging.delete(key)
+      // or publish asked from here ends by the one rule of isClickOver.
+      for (const [key, at] of [...merging]) {
+        const still = mergeBlockOf(next.view, key)
+        if (isClickOver(!still, still && still.mergeNote, at, next)) merging.delete(key)
       }
-      // The same for a publish: over once the draft is gone from its card, or
-      // a board sent after the click says why it failed (one from before the
-      // click may still carry the line of an earlier try). And after two
-      // minutes in any case: a click lost on the way must not leave the
-      // button dead.
       for (const [key, at] of [...publishing]) {
         const card = next.view && next.view.cards.find(one => one.draft && key === one.draft.repo + '@' + one.draft.tag)
-        const isOver = !card || (card.publishNote && next.sentAt > at) || next.now - at > PUBLISH_SHOWN_MS
-        if (isOver) publishing.delete(key)
+        if (isClickOver(!card, card && card.publishNote, at, next)) publishing.delete(key)
       }
       const open = new Set(next.view && next.view.decisions ? next.view.decisions.map(one => one.id) : [])
       for (const id of [...sent]) if (!open.has(id)) sent.delete(id)

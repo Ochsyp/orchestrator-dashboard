@@ -31,7 +31,7 @@ import type {
   SentMessage,
   SessionsReport,
 } from '../types'
-import { mayTestAlert, mergeCheck, parseAction, publishCheck, unknownPulls, unknownReleases } from './actions'
+import { mayTestAlert, mergeCheck, parseAction, publishCheck, unknownReleases } from './actions'
 import {
   addUntold,
   againText,
@@ -213,6 +213,9 @@ const named = ($: EngineInterface) => {
 }
 
 type Stoppable = { return: (value: never) => unknown }
+// Why a click did nothing, and when. isTransient marks one that only the
+// state of the GitHub data gave (see actions.ts): the next good read ends it.
+type Refusal = { reason: string; at: number; isTransient?: true }
 type Live = {
   isOn: boolean
   isRefreshing: boolean
@@ -240,7 +243,7 @@ type Live = {
   activity: Record<string, Activity[]>
   decisions: Decision[]
   decisionCounter: number
-  mergeErrors: Record<string, string>
+  mergeErrors: Record<string, Refusal>
   merging: Set<string>
   // Pull requests merged from here, as "repo#number". GitHub can report one
   // as open for a minute after its merge; this keeps the button away and a
@@ -250,13 +253,16 @@ type Live = {
   // project did nothing (by repo, with the tag it was for), the ones being
   // published, and the ones published from here, both as `draftKey` names
   // them.
-  publishErrors: Record<string, { tag: string; reason: string }>
+  publishErrors: Record<string, Refusal & { tag: string }>
   publishing: Set<string>
   published: string[]
   // The app's sessions as the orchestrator last handed them in; null until
   // it did.
   sessions: SessionsReport | null
   wantsRefresh: boolean
+  // When the newest refresh whose GitHub read was used started: a refusal
+  // made before it is answered by that read.
+  readFrom: number
   // Clicks that were taken but could not be finished, for the page to show.
   actionProblems: string[]
   alerted: string[]
@@ -388,6 +394,7 @@ const idle = (): Live => ({
   published: [],
   sessions: null,
   wantsRefresh: false,
+  readFrom: 0,
   actionProblems: [],
   alerted: [],
   alertProblem: null,
@@ -685,7 +692,9 @@ const alertReady = async ($: EngineInterface, mine: Live, board: Dashboard): Pro
       if (mine.alerted.includes(key)) continue
 
       mine.alerted = [...mine.alerted, key].slice(-ALERTS_KEPT)
-      await $.store.set('alerted', mine.alerted)
+      // Kept so that a restart does not announce it again; an alert that
+      // cannot be kept is raised all the same.
+      await $.store.set('alerted', mine.alerted).catch(() => {})
       await alert($, mine, `${row.repo} #${pull.pr.number} is ready to merge`, 'Ready to merge', key, row.repo)
     }
   }
@@ -716,7 +725,9 @@ const publish = async (
           notes: mine.notes,
           activity: mine.activity,
           decisions: mine.decisions,
-          mergeErrors: mine.mergeErrors,
+          mergeErrors: Object.fromEntries(
+            Object.entries(mine.mergeErrors).map(([key, held]) => [key, held.reason]),
+          ),
           mergedPrs: mine.merged,
           publishErrors: Object.fromEntries(
             Object.entries(mine.publishErrors).map(([repo, held]) => [repo, held.reason]),
@@ -1083,10 +1094,14 @@ const lookUpChangelogs = async ($: EngineInterface, mine: Live): Promise<void> =
   )
   // A merge that failed for a pull request GitHub no longer lists as open
   // has nothing left to stand beside: it goes with the pull request.
+  // A refusal that the state of the data gave goes with the first good read
+  // that started after the click: that read makes it untrue.
+  const isOutdated = (repo: string, held: Refusal): boolean =>
+    held.isTransient === true && held.at < mine.readFrom && mine.repos[repo]?.error === false
   mine.mergeErrors = Object.fromEntries(
     Object.entries(mine.mergeErrors).filter(
-      ([key, reason]) =>
-        isUnknown(key) || (openKeys.has(key) && reason !== unknownPulls(key.slice(0, key.lastIndexOf('#')))),
+      ([key, held]) =>
+        isUnknown(key) || (openKeys.has(key) && !isOutdated(key.slice(0, key.lastIndexOf('#')), held)),
     ),
   )
   // A draft published from here is remembered only while GitHub still lists
@@ -1108,7 +1123,7 @@ const lookUpChangelogs = async ($: EngineInterface, mine: Live): Promise<void> =
       return (
         isUnknown(repo) ||
         (data !== undefined &&
-          held.reason !== unknownReleases(repo) &&
+          !isOutdated(repo, held) &&
           shownDraft(repo, data, mine.published)?.tagName === held.tag)
       )
     }),
@@ -1506,6 +1521,7 @@ const refresh = async ($: EngineInterface, mine: Live, isUrgent = false): Promis
     const fetched = await fetchAll(run, parsed)
     if (live !== mine || mine.refreshId !== myId) return
     mine.repos = mergeRepos(mine.repos, fetched, mine.worktrees)
+    mine.readFrom = startedAt
     if (Object.values(fetched).some(repo => !repo.error)) {
       mine.githubAt = await $.clock.now()
     }
@@ -2693,7 +2709,10 @@ const merge = async (
   mine.mergeErrors = Object.fromEntries(Object.entries(mine.mergeErrors).filter(([held]) => held !== key))
   if (!check.ok) {
     if (mine.plan.projects.some(project => project.repo === repo)) {
-      mine.mergeErrors = { ...mine.mergeErrors, [key]: check.reason }
+      mine.mergeErrors = {
+        ...mine.mergeErrors,
+        [key]: { reason: check.reason, at: now, ...(check.isTransient === true ? { isTransient: true as const } : {}) },
+      }
       await publish($, mine).catch(() => {})
     }
 
@@ -2719,7 +2738,7 @@ const merge = async (
   }
 
   if (failure !== null) {
-    mine.mergeErrors = { ...mine.mergeErrors, [key]: failure }
+    mine.mergeErrors = { ...mine.mergeErrors, [key]: { reason: failure, at: now } }
     await publish($, mine).catch(() => {})
 
     return
@@ -2769,8 +2788,11 @@ const publishDraft = async (
   if (plan === null || isTaken()) return
 
   const check = publishCheck(plan, mine.repos, repo, tag, mine.githubAt, now, mine.published)
-  const fail = async (reason: string): Promise<void> => {
-    mine.publishErrors = { ...mine.publishErrors, [repo]: { tag, reason } }
+  const fail = async (reason: string, isTransient = false): Promise<void> => {
+    mine.publishErrors = {
+      ...mine.publishErrors,
+      [repo]: { tag, reason, at: now, ...(isTransient ? { isTransient: true as const } : {}) },
+    }
     await publish($, mine).catch(() => {})
   }
   // A new click takes this project's old failure off the page.
@@ -2778,7 +2800,7 @@ const publishDraft = async (
     Object.entries(mine.publishErrors).filter(([held]) => held !== repo),
   )
   if (!check.ok) {
-    if (plan.projects.some(project => project.repo === repo)) await fail(check.reason)
+    if (plan.projects.some(project => project.repo === repo)) await fail(check.reason, check.isTransient === true)
 
     return
   }
@@ -2798,8 +2820,8 @@ const publishDraft = async (
     const readAt = await $.clock.now()
     const again = publishCheck(plan, fresh, repo, tag, readAt, readAt, mine.published)
     if (!again.ok) {
-      // Not the line of a click that was refused at once, which the next
-      // good read takes away: this one says what became of a started publish.
+      // It says what became of a publish that had started, so it stays
+      // like any failure of one.
       failure = again.reason === unknownReleases(repo) ? `${again.reason} Nothing was published.` : again.reason
     } else if (again.target !== check.target) {
       // A draft without a tag is made at its target: that must still be the
@@ -3637,6 +3659,11 @@ export const register: Register = on => {
       const words = (e as ReportInput).text
       if (typeof project === 'string' && typeof words === 'string' && saysReadyToMerge(words)) {
         const data = mine.repos[project]
+        if (data?.error === true) {
+          return {
+            deny: `Nothing was recorded: GitHub did not answer for ${project} at the last read, so whether a pull request is ready to merge is not known. Report it again after a read that GitHub answers.`,
+          }
+        }
         const open = data ? openPrs(project, data, mine.merged) : []
         const isAnyReady = open.some(
           pr =>

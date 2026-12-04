@@ -1467,10 +1467,14 @@ test('a project that was read does not claim to wait for one that was not', () =
   expect(row({ alpha: repo() })).toMatchObject({
     badge: 'idle',
     group: 'waiting',
-    waitsOn: 'beta: Core (not read yet)',
-    steps: [{ waits: 'beta: Core (not read yet)' }],
+    waitsOn: 'beta: Core',
+    isWaitUnsure: true,
+    steps: [{ waits: 'beta: Core', isWaitUnsure: true }],
   })
-  expect(row({ alpha: repo(), beta: repo() })).toMatchObject({ badge: 'blocked', waitsOn: 'beta: Core' })
+  const certain = row({ alpha: repo(), beta: repo() })
+  expect(certain).toMatchObject({ badge: 'blocked', waitsOn: 'beta: Core' })
+  expect('isWaitUnsure' in (certain ?? {})).toBe(false)
+  expect('isWaitUnsure' in (certain?.steps[0] ?? {})).toBe(false)
   // With several waits, one that is certain blocks its step whatever the others are,
   // and the project is blocked only when every open step is.
   const both = (steps: Plan['projects'][number]['steps']) => ({
@@ -1492,8 +1496,9 @@ test('a project that was read does not claim to wait for one that was not', () =
     ]),
   ).toMatchObject({
     badge: 'idle',
-    waitsOn: 'beta: Core (not read yet)',
-    steps: [{ waits: 'gamma: G1' }, { waits: 'beta: Core (not read yet)' }],
+    waitsOn: 'beta: Core',
+    isWaitUnsure: true,
+    steps: [{ waits: 'gamma: G1' }, { waits: 'beta: Core', isWaitUnsure: true }],
   })
   // Read once, what beta last said holds through missed reads.
   expect(row({ alpha: repo(), beta: repo({ error: true, missed: 5 }) })).toMatchObject({

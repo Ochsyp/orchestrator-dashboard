@@ -56,6 +56,7 @@ import {
   prKey,
   readyOf,
   saysReadyToMerge,
+  WAITS_FOR,
 } from './ready'
 import { SESSIONS_STALE_MS, sessionsOf } from './sessions'
 import { slotsOf } from './slots'
@@ -84,10 +85,6 @@ const MISSING: RepoData = {
   hasMorePrs: false,
   mergeMethod: 'MERGE',
 }
-
-// How a wait ends that is not certain, because what it waits for belongs to
-// a project GitHub has told nothing about yet.
-export const UNREAD_WAIT = ' (not read yet)'
 
 // How a drafted release is named where the ones published from here are held.
 export const draftKey = (repo: string, tag: string): string => `${repo}@${tag}`
@@ -290,13 +287,10 @@ export const buildDashboard = (input: {
       .filter(repo => (input.repos[repo] ?? MISSING).neverRead === true),
   )
   const queue = queueOf(input.plan, classified, input.priorities ?? {}, unreadRepos)
-  // A wait for a step of a project that was never read: whether that step is
-  // merged is not known. The waiting project keeps its careful place in the
-  // order, but nothing calls it blocked, and the wait says what it is.
-  const isUnreadWait = (waitsOn: string): boolean =>
-    [...unreadRepos].some(repo => waitsOn.startsWith(`${repo}: `))
-  const waitWords = (waitsOn: string): string =>
-    isUnreadWait(waitsOn) ? `${waitsOn}${UNREAD_WAIT}` : waitsOn
+  // A wait for a step of a project that was never read is not certain
+  // (isWaitUnsure, from the order): whether that step is merged is not known.
+  // The waiting project keeps its careful place in the order, but nothing
+  // calls it blocked, and the wait says what it is.
   const placeOf = new Map(queue.entries.map((entry, index) => [entry.repo, { entry, index }]))
   // A status the orchestrator reported and that still holds: a wait for a
   // date, a decision or another project's release holds until a newer
@@ -329,6 +323,7 @@ export const buildDashboard = (input: {
     const isUnread = data.neverRead === true
     const isMissing = isSilent(data)
     const waits = queue.stepWaits[project.repo] ?? {}
+    const unsure = queue.unsureSteps[project.repo] ?? []
     const files = input.projectFiles?.[project.repo]
     // What the project's own plan text says about each step, by its name.
     const planText = files?.plan
@@ -349,7 +344,8 @@ export const buildDashboard = (input: {
 
       return {
         ...step,
-        ...(waitsFor === undefined ? {} : { waits: waitWords(waitsFor) }),
+        ...(waitsFor === undefined ? {} : { waits: waitsFor }),
+        ...(waitsFor !== undefined && unsure.includes(step.name) ? { isWaitUnsure: true as const } : {}),
         ...(detail === null ? {} : { detail }),
         ...(stats === null ? {} : { stats }),
       }
@@ -436,8 +432,8 @@ export const buildDashboard = (input: {
       const parts = (ready?.parts ?? []).filter(part => part.state === state)
 
       return [
-        ...parts.filter(part => part.name === 'Waits for').map(part => `waits for ${part.text}`),
-        ...parts.filter(part => part.name !== 'Waits for').map(part => part.name.toLowerCase()),
+        ...parts.filter(part => part.name === WAITS_FOR).map(part => `waits for ${part.text}`),
+        ...parts.filter(part => part.name !== WAITS_FOR).map(part => part.name.toLowerCase()),
       ]
     }
     const broken = [...namesOf('failed'), ...(shown?.mergeable === false ? ['conflicts'] : [])]
@@ -509,9 +505,9 @@ export const buildDashboard = (input: {
         place !== undefined &&
         place.left === 0 &&
         place.waitsOn !== null &&
-        !isUnreadWait(place.waitsOn) &&
+        place.isWaitUnsure !== true &&
         place.group !== 'hold',
-      isPrWaiting: pulls.some(one => one.ready.parts.some(part => part.name === 'Waits for')),
+      isPrWaiting: pulls.some(one => one.ready.parts.some(part => part.name === WAITS_FOR)),
       // A pull request left open still asks for something, plan or not.
       isFinished: place?.group === 'finished' && pulls.length === 0,
       isVerified: place?.isVerified === true,
@@ -556,7 +552,8 @@ export const buildDashboard = (input: {
       // Of a project that was never read only what the user set is known.
       group: (isUnread ? place?.priority : place?.group) ?? 'auto',
       left: isUnread ? 0 : (place?.left ?? 0),
-      waitsOn: isUnread || place === undefined || place.waitsOn === null ? null : waitWords(place.waitsOn),
+      waitsOn: isUnread ? null : (place?.waitsOn ?? null),
+      ...(!isUnread && place?.isWaitUnsure === true ? { isWaitUnsure: true as const } : {}),
       ...(!isUnread && place?.isVerified === true ? { isVerified: true as const } : {}),
       ready,
       look: pulls[0]?.look ?? null,
