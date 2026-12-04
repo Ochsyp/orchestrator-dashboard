@@ -14,6 +14,9 @@ All notable changes to this project are listed here. The format follows
   drafted `orchestrator-dashboard-X.Y.Z.zip` with its `SHA256SUMS`, which the maintainer
   publishes and a job then verifies. The archive holds the mod as the app loads it, and the
   README says how to check a release before installing it. `plugin.json` now follows `VERSION`.
+- CI runs the helper's tests and the release hooks' tests on GitHub, in a `test` stage. The docs
+  say what runs where now that GitHub runs this repository's jobs again, and the README says to
+  restart the app after copying the mod.
 
 ### Fixed
 

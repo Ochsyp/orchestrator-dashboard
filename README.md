@@ -56,9 +56,10 @@ Every button that changes something:
 
 There is no installer. The mod is the folders `.claude-plugin`, `hooks`, `server`
 and `types` and the file `tsconfig.json`, in a `dashboard` folder in the app's
-mod folder. The app loads it from there and writes `.claude-plugin/types/`
-itself. `tsconfig.json` extends that generated folder, so type checking in an
-editor works once the app has loaded the mod.
+mod folder. The app loads it from there when it starts, so restart the app
+after a copy. It writes `.claude-plugin/types/` itself; `tsconfig.json`
+extends that generated folder, so type checking in an editor works once the
+app has loaded the mod.
 
 Install a published release, checked before it is copied. Each release from the
 first one after 1.0.1 has the asset `orchestrator-dashboard-X.Y.Z.zip` and a
@@ -100,7 +101,8 @@ commit of their tag). `OWNER` stands for the repository's owner. In Git Bash:
 
 The mod's tests run with the app's own test runner, so they run on a PC with the
 app, not on GitHub. The helper's tests run with Node, and the tests of the
-release hooks in `ci/` with bats. From this folder:
+release hooks in `ci/` with bats; CI runs those two on GitHub too. From this
+folder:
 
 ```sh
 claude plugin test .

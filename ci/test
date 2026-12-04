@@ -1,0 +1,15 @@
+#!/bin/bash
+# The test stage of this repository (the ci/ interface; run-stage runs it in CI): the tests that
+# GitHub's runners can run. The helper's tests run with Node, the release hooks' tests with the
+# pinned bats. no-skips then fails the stage on any failed or skipped test in either. The mod's
+# own tests need the Claude app's runner, which GitHub's runners do not have: they run on a PC
+# with the app before every pull request (CONTRIBUTING.md, Checks).
+set -euo pipefail
+PATH=$(.github/standard/bin/install-tools bats):$PATH
+dir=${RUNNER_TEMP:-${TMPDIR:-/tmp}}
+status=0
+node --version
+node --test --test-reporter=tap server/ | tee "$dir/server.tap" || status=1
+bats --tap tests/ | tee "$dir/tests.tap" || status=1
+.github/standard/bin/no-skips "$dir/server.tap" "$dir/tests.tap" || status=1
+exit "$status"
