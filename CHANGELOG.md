@@ -6,14 +6,25 @@ All notable changes to this project are listed here. The format follows
 
 ## [Unreleased]
 
+## [1.0.2] - 2026-12-04
+
+### Migration
+
+- After installing, restart the Claude app: it reads the mod's folder only when it starts. Then
+  reload the dashboard page in the browser, because the page itself changed. Nothing in
+  `.claude/orchestrator` changes, and no setting needs to be set again.
+- From this release on, install from the published release, checked first as the README's Install
+  says, instead of copying from `main`.
+
 ### Changed
 
-- Repository standard 1.4.0: the copies and blocks of this release. SECURITY says that
-  Dependabot's alerts and security updates are now on.
+- The repository follows version 1.4.0 of its shared rules (the repository standard). SECURITY says
+  that Dependabot's alerts and security updates are now on.
 - Releases are built and checked by GitHub Actions instead of made by hand. Each release is a
   drafted `orchestrator-dashboard-X.Y.Z.zip` with its `SHA256SUMS`, which the maintainer
   publishes and a job then verifies. The archive holds the mod as the app loads it, and the
-  README says how to check a release before installing it. `plugin.json` now follows `VERSION`.
+  README says how to check a release before installing it. The mod's own version number (in
+  `plugin.json`) now always matches the release.
 - CI runs the helper's tests and the release hooks' tests on GitHub, in a `test` stage. The docs
   say what runs where now that GitHub runs this repository's jobs again, and the README says to
   restart the app after copying the mod.
@@ -151,6 +162,7 @@ steps. This version holds all of it; the lines under Added follow the phases in 
   once.
 - A ready alert of a project with a long name was not shown.
 
-[Unreleased]: https://github.com/Ochsyp/orchestrator-dashboard/compare/v1.0.1...HEAD
+[Unreleased]: https://github.com/Ochsyp/orchestrator-dashboard/compare/v1.0.2...HEAD
+[1.0.2]: https://github.com/Ochsyp/orchestrator-dashboard/compare/v1.0.1...v1.0.2
 [1.0.1]: https://github.com/Ochsyp/orchestrator-dashboard/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/Ochsyp/orchestrator-dashboard/releases/tag/v1.0.0
