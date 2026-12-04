@@ -61,8 +61,8 @@ after a copy. It writes `.claude-plugin/types/` itself; `tsconfig.json`
 extends that generated folder, so type checking in an editor works once the
 app has loaded the mod.
 
-Install a published release, checked before it is copied. Each release from the
-first one after 1.0.1 has the asset `orchestrator-dashboard-X.Y.Z.zip` and a
+Install a published release, checked before it is copied. Each release from
+1.0.2 on has the asset `orchestrator-dashboard-X.Y.Z.zip` and a
 `SHA256SUMS` for it (1.0.0 and 1.0.1 have no assets, so install those from the
 commit of their tag). `OWNER` stands for the repository's owner. In Git Bash:
 
@@ -70,8 +70,7 @@ commit of their tag). `OWNER` stands for the repository's owner. In Git Bash:
    know the zip release), check the release, read-only. It must end with
    `vX.Y.Z is verified`: the release is published, immutable and drafted by
    GitHub Actions, the checksums match, and the archive's release manifest names
-   the tag's commit. The `verify` job of the `release` workflow ran the same
-   check when the release was published.
+   the tag's commit.
 
    ```sh
    GITHUB_REPOSITORY=OWNER/orchestrator-dashboard GH_REPO=OWNER/orchestrator-dashboard \
@@ -99,17 +98,8 @@ commit of their tag). `OWNER` stands for the repository's owner. In Git Bash:
 
 ## Tests
 
-The mod's tests run with the app's own test runner, so they run on a PC with the
-app, not on GitHub. The helper's tests run with Node, and the tests of the
-release hooks in `ci/` with bats; CI runs those two on GitHub too. From this
-folder:
-
-```sh
-claude plugin test .
-claude plugin validate .
-node --test server/*.test.mjs
-bats tests/
-```
+How to run the tests, and which of them CI runs:
+[CONTRIBUTING.md, Checks](CONTRIBUTING.md#checks).
 
 ## Licence
 

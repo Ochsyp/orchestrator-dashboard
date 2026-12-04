@@ -1,6 +1,6 @@
 # Contributing
 
-This repository holds the dashboard mod for the Claude desktop app. One maintainer runs it.
+This repository holds the dashboard mod for the Claude desktop app.
 
 <!-- standard:begin workflow -->
 ## Workflow
@@ -84,11 +84,11 @@ keeps the old private flag. Then that pull request merges before anything else: 
 
 ## Checks
 
-The mod's tests run with the Claude app's own test runner, which GitHub's runners do not have.
-The helper's tests (`server/*.test.mjs`) run with Node; `claude plugin test` does not run them.
-The tests of the release hooks (`tests/release.bats`) run with bats, which
-`.github/standard/bin/install-tools bats` installs. Run all of them on a PC with the app before
-every pull request, from the repository root, one after the other:
+The mod's own tests need the Claude app's test runner, which GitHub's runners do not have, so they
+run only on a PC with the app. The helper's tests (`server/*.test.mjs`) run with Node;
+`claude plugin test` does not run them. The tests of the release hooks (`tests/release.bats`) run
+with bats, which `.github/standard/bin/install-tools bats` installs. Run all of them on a PC with
+the app before every pull request, from the repository root, one after the other:
 
 ```sh
 claude plugin test .
@@ -98,9 +98,9 @@ bats tests/
 ```
 
 Every test must pass; none may be skipped. CI's `test` stage (`ci/test`, the one stage in
-`CI_STAGES`) runs the helper's tests and the release hooks' tests again, but not the mod's own
-tests, which need the app. CI also runs the standard's checks, the privacy rules and the secret
-scan; run the standard's checks here too, so that a problem shows before the push:
+`CI_STAGES`) runs the helper's tests and the release hooks' tests again, but not the mod's own.
+CI also runs the standard's checks, the privacy rules and the secret scan; run the standard's
+checks here too, so that a problem shows before the push:
 
 ```sh
 sh .github/standard/bin/standard-check --local
@@ -160,7 +160,8 @@ automation publishes a release, or edits or deletes a published one.
 
 ## Release contract
 
-Releases are of the `zip` kind. A release `vX.Y.Z` holds two assets:
+Releases are of the `zip` kind from 1.0.2 on. v1.0.0 and v1.0.1 were made by hand under the
+`legacy` kind, with no assets. A release `vX.Y.Z` holds two assets:
 - `orchestrator-dashboard-X.Y.Z.zip`, with the folder `orchestrator-dashboard-X.Y.Z` that holds
   the mod as the app loads it (`.claude-plugin`, `hooks`, `server`, `types` and `tsconfig.json`,
   as the release commit holds them) and the release manifest
@@ -174,5 +175,5 @@ changelog. `.claude-plugin/plugin.json` is a `VERSION_COPY`, so `release-prepare
 version with `VERSION`, and `standard-check` fails when the two differ.
 
 The mod is installed from a published release only after `release-verify` confirms it, as the
-README's Install says. v1.0.0 and v1.0.1 were made by hand under the `legacy` kind, with no
-assets; the first release after 1.0.1 is the first of the `zip` kind.
+README's Install says; the `verify` job of the `release` workflow runs the same check when the
+release is published.
