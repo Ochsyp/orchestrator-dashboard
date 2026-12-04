@@ -9,7 +9,9 @@ PATH=$(.github/standard/bin/install-tools bats):$PATH
 dir=${RUNNER_TEMP:-${TMPDIR:-/tmp}}
 status=0
 node --version
-node --test --test-reporter=tap server/ | tee "$dir/server.tap" || status=1
+# The test files by name: Node 24 takes a folder given to --test for a module to load, where
+# Node 26 runs the tests in it.
+node --test --test-reporter=tap server/*.test.mjs | tee "$dir/server.tap" || status=1
 bats --tap tests/ | tee "$dir/tests.tap" || status=1
 .github/standard/bin/no-skips "$dir/server.tap" "$dir/tests.tap" || status=1
 exit "$status"

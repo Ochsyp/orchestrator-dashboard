@@ -107,7 +107,7 @@ folder:
 ```sh
 claude plugin test .
 claude plugin validate .
-node --test server/
+node --test server/*.test.mjs
 bats tests/
 ```
 

@@ -93,7 +93,7 @@ every pull request, from the repository root, one after the other:
 ```sh
 claude plugin test .
 claude plugin validate .
-node --test server/
+node --test server/*.test.mjs
 bats tests/
 ```
 
