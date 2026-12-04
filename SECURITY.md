@@ -51,9 +51,9 @@ people use, do not run it.
 ## Data that stays private
 
 Everything the mod reads or writes in `.claude/orchestrator` ([README.md](README.md#dashboard)
-lists it) stays there, on the PC. Two kinds of text leave it: the alert texts above, and what the page hands to
-the managing session as a prompt, which goes wherever the app sends a session's prompts. The
-repository holds only the code and made-up test data.
+lists it) stays there, on the PC. Two kinds of text leave it: the alert texts above, and what the
+page hands to the managing session as a prompt, which goes wherever the app sends a session's
+prompts. The repository holds only the code and made-up test data.
 
 <!-- standard:begin automated-checks -->
 ## Automated checks

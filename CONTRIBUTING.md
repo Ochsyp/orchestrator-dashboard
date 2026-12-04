@@ -87,8 +87,8 @@ keeps the old private flag. Then that pull request merges before anything else: 
 The mod's own tests need the Claude app's test runner, which GitHub's runners do not have, so they
 run only on a PC with the app. The helper's tests (`server/*.test.mjs`) run with Node;
 `claude plugin test` does not run them. The tests of the release hooks (`tests/release.bats`) run
-with bats, which `.github/standard/bin/install-tools bats` installs. On such a PC, run all of them
-before every pull request, from the repository root, one after the other:
+with bats, which `.github/standard/bin/install-tools bats` installs. Run all of them on a PC with
+the app before every pull request, from the repository root, one after the other:
 
 ```sh
 claude plugin test .
