@@ -654,6 +654,15 @@ const CLICK_SHOWN_MS = 120000
 const isClickOver = (isGone, note, at, board) =>
   isGone || (Boolean(note) && board.sentAt > at) || board.now - at > CLICK_SHOWN_MS
 
+// The block of the "repo#pr" a Merge click was for, with its button and its
+// note: the first pull request stands on the card itself, the others in its
+// window. None when the board shows no Merge button for it.
+const mergeBlockOf = (view, key) => {
+  const card = view && view.cards.find(one => key.startsWith(one.repo + '#'))
+  const shown = card ? [card, ...((card.detail && card.detail.morePulls) || [])] : []
+  return shown.find(one => one.merge && key === one.merge.repo + '#' + one.merge.pr)
+}
+
 let problem = ''            // a click the helper would not take
 // How long the dashboard takes no further test alert click, as the newest
 // board says (`alerts.testWaitMs`, counted from when it was sent). The page
@@ -2966,10 +2975,7 @@ const poll = async () => {
       // A new board has arrived: whatever it shows is the truth now. A merge
       // or publish asked from here ends by the one rule of isClickOver.
       for (const [key, at] of [...merging]) {
-        const card = next.view && next.view.cards.find(one => key.startsWith(one.repo + '#'))
-        // The first pull request stands on the card, the others in its window.
-        const shown = card ? [card, ...((card.detail && card.detail.morePulls) || [])] : []
-        const still = shown.find(one => one.merge && key === one.merge.repo + '#' + one.merge.pr)
+        const still = mergeBlockOf(next.view, key)
         if (isClickOver(!still, still && still.mergeNote, at, next)) merging.delete(key)
       }
       for (const [key, at] of [...publishing]) {

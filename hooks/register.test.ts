@@ -1852,6 +1852,8 @@ test('a merge that gh refuses stays on the card with the reason, and nothing is 
   await w.clock.advance(180_000)
   expect(w.seen.merges.length).toBe(1)
   expect(w.card()?.merge?.label).toBe('Merge anyway')
+  // Good reads came since: what gh said is not made untrue by them, so it stays.
+  expect(w.card()?.mergeNote).toBe('Merge failed: GraphQL: branch protection requires a review')
 })
 
 test('a merge for a pull request that is no longer open never reaches gh', async ($, on) => {

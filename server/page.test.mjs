@@ -14,6 +14,7 @@ const source = name => {
   return found[0]
 }
 const isClickOver = new Function(`${source('CLICK_SHOWN_MS')}\n${source('isClickOver')}\nreturn isClickOver`)()
+const mergeBlockOf = new Function(`${source('mergeBlockOf')}\nreturn mergeBlockOf`)()
 
 const AT = 1_000_000
 const board = (sentAt, now = sentAt) => ({ sentAt, now })
@@ -39,4 +40,24 @@ test('Merge and Publish both go by that one rule', () => {
   assert.equal((page.match(/isClickOver\(/g) ?? []).length, 2)
   assert.match(page, /merging\.set\(key, Date\.now\(\) \+ skew\)/)
   assert.match(page, /publishing\.set\(key, Date\.now\(\) \+ skew\)/)
+  // The merge is judged by its own block, not the card's first one.
+  assert.match(page, /const still = mergeBlockOf\(next\.view, key\)\n\s*if \(isClickOver\(!still, still && still\.mergeNote, at, next\)\)/)
+})
+
+test('a Merge click is judged by the block of its own pull request, on the card or in its window', () => {
+  const block = (pr, mergeNote = null) => ({ merge: { repo: 'alpha', pr }, mergeNote })
+  const view = {
+    cards: [
+      { repo: 'beta', ...block(1, 'Merge failed: beta') },
+      { repo: 'alpha', ...block(7, 'Merge failed: the first'), detail: { morePulls: [block(8), block(9, 'Merge failed: the third')] } },
+    ],
+  }
+
+  assert.equal(mergeBlockOf(view, 'alpha#7').mergeNote, 'Merge failed: the first')
+  assert.equal(mergeBlockOf(view, 'alpha#8').mergeNote, null)
+  assert.equal(mergeBlockOf(view, 'alpha#9').mergeNote, 'Merge failed: the third')
+  // Gone, or shown without a Merge button (conflicts): the click is over.
+  assert.equal(mergeBlockOf(view, 'alpha#10'), undefined)
+  assert.equal(mergeBlockOf({ cards: [{ repo: 'alpha', merge: null, mergeNote: 'x' }] }, 'alpha#7'), undefined)
+  assert.equal(mergeBlockOf(null, 'alpha#7'), undefined)
 })
