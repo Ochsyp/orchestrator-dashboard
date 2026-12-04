@@ -50,10 +50,10 @@ people use, do not run it.
 
 ## Data that stays private
 
-The plan, the project notes, the history, the answers, the requests, the checklists and the usage
-counts stay in `.claude/orchestrator` on the PC. Two kinds of text leave it: the alert texts above,
-and what the page hands to the managing session as a prompt, which goes wherever the app sends a
-session's prompts. The repository holds only the code and made-up test data.
+Everything the mod reads or writes in `.claude/orchestrator` ([README.md](README.md#dashboard)
+lists it) stays there, on the PC. Two kinds of text leave it: the alert texts above, and what the page hands to
+the managing session as a prompt, which goes wherever the app sends a session's prompts. The
+repository holds only the code and made-up test data.
 
 <!-- standard:begin automated-checks -->
 ## Automated checks
@@ -80,13 +80,14 @@ If a secret is ever committed, rotate it first, then remove it from the history.
 ### What runs here at present
 
 Since 2026-12-01 GitHub runs this repository's jobs: the `ci`, `secret-scan` and `release`
-workflows run as described above, `release` for each release from 1.0.2 on. The tests that `ci`
-runs in its `test` stage (`ci/test`), and the mod's own tests, which run only on a PC with the
-app, are in [CONTRIBUTING.md](CONTRIBUTING.md#checks). The `hooks-windows` job runs only in public
-repositories, so not here. Two findings of the secret scan in the history, a made-up test token,
-are accepted in `.gitleaksignore`. Dependabot only watches the versions of the GitHub Actions,
-with no pull requests (`open-pull-requests-limit: 0`); its alerts and security updates are on,
-though the mod has no package dependencies for them to watch.
+workflows run as described above, `release` for each release from 1.0.2 on. The `test` stage of
+`ci` (`ci/test`) runs the helper's tests and the release hooks' tests; the mod's own tests need the
+Claude app, so they run only on the maintainer's PC ([CONTRIBUTING.md](CONTRIBUTING.md#checks)).
+The `hooks-windows` job runs only in public repositories, so not here. Two findings of the secret
+scan in the history, a made-up test token, are accepted in `.gitleaksignore`. Dependabot only
+watches the versions of the GitHub Actions, with no pull requests (`open-pull-requests-limit: 0`);
+its alerts and security updates are on, though the mod has no package dependencies for them to
+watch.
 
 <!-- Under SEAL=yes the block sealed-releases follows here: tools/sync --init adds its markers,
 and a repository that sets SEAL=yes later adds them here first. -->
