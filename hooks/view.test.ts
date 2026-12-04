@@ -2623,7 +2623,7 @@ test('the window of a project that was not read yet does not say that no pull re
 })
 
 test('while some projects were not read, the queue names those that wait for them, and no tile says there is no release', () => {
-  const waits = row({ repo: 'alpha', group: 'waiting', left: 0, waitsOn: 'beta: Core (not read yet)' })
+  const waits = row({ repo: 'alpha', group: 'waiting', left: 0, waitsOn: 'beta: Core', isWaitUnsure: true })
   const shown = board({ rows: [waits, { ...UNREAD, repo: 'beta' }] })
 
   expect(queueText(shown, NOW, false)).toContain(
@@ -2635,11 +2635,17 @@ test('while some projects were not read, the queue names those that wait for the
     waits: 'may wait for beta: Core (not read yet)',
   })
   expect(boardView(shown, NOW).cards[0]?.detail.views.head.caption).toBe('May wait for beta: Core (not read yet), 1 of 4 merged')
-  const step = { name: 'P1', state: 'planned' as const, pr: null, waits: 'beta: Core (not read yet)' }
+  const step = { name: 'P1', state: 'planned' as const, pr: null, waits: 'beta: Core', isWaitUnsure: true as const }
   expect(boardView(board({ rows: [row({ steps: [step] })] }), NOW).cards[0]?.detail.track[0]?.note).toBe(
     'may wait for beta: Core (not read yet)',
   )
   // Nothing is counted as standing behind a project whose steps are not known.
   const asked = { id: 'd1', kind: 'question' as const, project: 'beta', question: 'Which?', detail: null, options: ['a', 'b'], askedAt: NOW, answer: null, answeredAt: null }
   expect(needsOf({ ...shown, decisions: [asked] }, NOW)[0]?.holds).toBeNull()
+})
+
+test('a step whose name ends like an unsure wait is not taken for one', () => {
+  const sure = row({ group: 'waiting', left: 0, waitsOn: 'beta: Core (not read yet)' })
+
+  expect(boardView(board({ rows: [sure] }), NOW).cards[0]?.waits).toBe('waits for beta: Core (not read yet)')
 })

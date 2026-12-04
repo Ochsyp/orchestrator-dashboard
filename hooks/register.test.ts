@@ -160,6 +160,8 @@ const world = (
     releasesStdout: options.releasesStdout,
     targetStdout: options.targetStdout,
     publish: options.publish,
+    // How long GitHub takes to answer the minute read from now on.
+    ghDelayMs: undefined as number | undefined,
     // How the app's push tool and its desktop notification answer.
     push: 'active' as 'active' | 'sent' | 'phone' | 'none' | 'denied' | 'unconfirmed' | 'rambling',
     notify: 'sent' as 'sent' | 'no-surface',
@@ -422,7 +424,8 @@ const world = (
       return { value: { exitCode: 0, stdout: knobs.targetStdout ?? '{"data":{}}', stderr: '' } as never }
     }
     seen.gh += 1
-    if (options.ghDelayMs !== undefined) await clock.sleep(options.ghDelayMs)
+    const delay = knobs.ghDelayMs ?? options.ghDelayMs
+    if (delay !== undefined) await clock.sleep(delay)
 
     return {
       value: { exitCode: 0, stdout: knobs.ghStdout ?? githubAnswer(), stderr: '' } as never,
@@ -509,6 +512,10 @@ const world = (
     // What GitHub answers from the next time it is asked.
     githubSays: (stdout: string) => {
       knobs.ghStdout = stdout
+    },
+    // How long it takes for that, from the next time.
+    githubTakes: (ms: number | undefined) => {
+      knobs.ghDelayMs = ms
     },
     // What GitHub's REST API lists as the repo's releases from now on.
     releasesSay: (stdout: string) => {
@@ -5751,4 +5758,50 @@ test('a result reported while the last read failed is refused', async ($, on) =>
     'alpha has no open pull request on the dashboard.',
   )
   expect(w.seen.notices).toEqual([])
+})
+
+test('a refusal for old data goes with the first good read that started after it', async ($, on) => {
+  const w = await started($, on, { store: GREEN_TOLD })
+
+  // The next read hangs for 250 s, from 60 s to 310 s: the data the card shows grows old.
+  w.githubTakes(250_000)
+  await w.clock.advance(60_000)
+  w.githubTakes(undefined)
+  await w.clock.advance(150_000)
+  const before = w.seen.gh
+  await w.click({ type: 'merge', repo: 'alpha', pr: 1, headOid: 'abc123' })
+  const old = "Merge failed: The dashboard's GitHub data is more than two minutes old. Wait for the next refresh and try again."
+  expect(w.card()?.mergeNote).toBe(old)
+  // The read that was on its way when the user clicked has ended (the page's
+  // foot says fresh data), and no read started since: the line stays.
+  await w.clock.advance(110_000)
+  expect(w.seen.gh).toBe(before)
+  expect(w.lastView()?.footer.text).not.toContain('stale')
+  expect(w.card()?.mergeNote).toBe(old)
+  // The next one started after the click.
+  await w.clock.advance(60_000)
+  expect(w.seen.gh).toBe(before + 1)
+  expect(w.card()?.mergeNote).toBe(null)
+  expect(w.seen.merges).toEqual([])
+})
+
+test('a ready alert is raised even when the store cannot keep that it was', async ($, on) => {
+  const w = await started($, on, { ...ACTIVE, storeFails: ['alerted'] })
+
+  await tool($, w, 'report', CLEAN)
+  await w.clock.settle()
+
+  expect(w.seen.notices.map(one => one.text)).toEqual(['alpha #1 is ready to merge'])
+})
+
+test('"ready to merge" while the last read failed is refused for that reason', async ($, on) => {
+  const w = await started($, on, { store: GREEN_TOLD })
+
+  w.githubSays('')
+  await w.clock.advance(60_000)
+  const answered = await tool($, w, 'report', { project: 'alpha', state: 'you', text: '#1 is ready to merge' })
+
+  expect(answered.deny).toBe(
+    'Nothing was recorded: GitHub did not answer for alpha at the last read, so whether a pull request is ready to merge is not known. Report it again after a read that GitHub answers.',
+  )
 })

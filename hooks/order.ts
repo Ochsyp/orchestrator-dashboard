@@ -113,6 +113,8 @@ export const queueOf = (
   problems: string[]
   // Per project, each open step that waits, with what it waits for.
   stepWaits: Record<string, Record<string, string>>
+  // Per project, the open steps whose wait is not certain (see `unread`).
+  unsureSteps: Record<string, string[]>
 } => {
   const checked = checkedWaits(plan)
   const { edges } = checked
@@ -172,12 +174,14 @@ export const queueOf = (
         group,
         left,
         waitsOn: first ? `${first.repo}: ${first.step}` : null,
+        ...(first !== undefined && !isCertain(first) ? { isWaitUnsure: true as const } : {}),
         ...(isVerified ? { isVerified: true as const } : {}),
       },
     }
   })
 
   const stepWaits: Record<string, Record<string, string>> = {}
+  const unsureSteps: Record<string, string[]> = {}
   for (const project of plan.projects) {
     for (const step of classified[project.repo] ?? []) {
       const first = step.state === 'done' ? undefined : waitOf(project.repo, step.name)
@@ -187,11 +191,13 @@ export const queueOf = (
         ...stepWaits[project.repo],
         [step.name]: `${first.repo}: ${first.step}`,
       }
+      if (!isCertain(first)) unsureSteps[project.repo] = [...(unsureSteps[project.repo] ?? []), step.name]
     }
   }
 
   return {
     stepWaits,
+    unsureSteps,
     entries: entries
       .sort(
         (a, b) =>

@@ -42,6 +42,10 @@ const NOT_STARTED = 'not started by GitHub'
 // does not count.
 const READY_WORDS = /(?<!\b(?:not|never|almost|nearly|isn't|aren't|wasn't)\s+)\bready\s+(?:to|for)\s+(?:be\s+)?merg/i
 
+// The name of the ready part that says what a pull request waits for. Other
+// code tells that part by it, so it is named once.
+export const WAITS_FOR = 'Waits for'
+
 export const saysReadyToMerge = (text: string): boolean => READY_WORDS.test(text)
 
 // True when GitHub reports the checks as failed and it is known, for this
@@ -121,7 +125,7 @@ export const readyOf = (
         : { name: 'Privacy', state: 'missing', text: 'not checked at this commit' }
   const waits: ReadyPart[] =
     wait !== undefined && wait.pr === pr.number
-      ? [{ name: 'Waits for', state: 'missing', text: wait.reason }]
+      ? [{ name: WAITS_FOR, state: 'missing', text: wait.reason }]
       : []
   const parts = [checksPart(pr, start), review, changelogPart(pr, changelog), privacy, ...waits]
 

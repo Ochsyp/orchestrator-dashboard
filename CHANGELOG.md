@@ -33,6 +33,12 @@ All notable changes to this project are listed here. The format follows
   so fewer reads fail.
 - Checks that GitHub never started no longer read as failed when an edit of the pull request made
   a newer run replace the first one: the jobs cancelled with the replaced run do not count.
+- "Merging…" on the page ends only on a note about this very click, or after two minutes, as
+  "Publishing…" does. Before, a note left on the card by an earlier try could end it while the
+  merge still ran, and a merge click lost on the way left the button "Merging…" for good.
+- A merge or publish refused because the GitHub data was more than two minutes old no longer
+  stays on the card: the next good read takes the line away, as it does for a missed read.
+- A "Ready to merge" alert is raised even when the dashboard cannot store that it was raised.
 
 ### Security
 

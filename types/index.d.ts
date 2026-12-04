@@ -82,6 +82,9 @@ export type ClassifiedStep = {
   verify?: true
   // What the step waits for, as "repo: step"; absent when it does not wait.
   waits?: string
+  // That wait is on a project not read yet, so whether it is over is not
+  // known; absent otherwise.
+  isWaitUnsure?: true
   // What the project's plan text says about this step; absent without one.
   detail?: string
   // Short phrases on what the step took (time, waiting, review rounds,
@@ -141,6 +144,9 @@ export type QueueEntry = {
   left: number
   // The first step another project must merge before this one can go on.
   waitsOn: string | null
+  // That wait is on a project not read yet (see ClassifiedStep); absent
+  // otherwise.
+  isWaitUnsure?: true
   // Every step is done, the final check (`verify`) too; absent otherwise.
   isVerified?: true
 }
@@ -415,6 +421,8 @@ export type Row = {
   group: QueueGroup
   left: number
   waitsOn: string | null
+  // From the order: that wait is not certain (see QueueEntry).
+  isWaitUnsure?: true
   // From the order: every step is done, the final check too; absent otherwise.
   isVerified?: true
   // The ready check of the shown pull request; null when there is none.

@@ -46,10 +46,12 @@ test('a merge is refused when the GitHub data is more than two minutes old, or m
   expect(mergeCheck(PLAN, repos(), 'alpha', 7, 'abc123', NOW - 121_000, NOW)).toEqual({
     ok: false,
     reason: stale,
+    isTransient: true,
   })
   expect(mergeCheck(PLAN, repos(), 'alpha', 7, 'abc123', null, NOW)).toEqual({
     ok: false,
     reason: stale,
+    isTransient: true,
   })
   expect(mergeCheck(PLAN, repos(), 'alpha', 7, 'abc123', NOW - 119_000, NOW).ok).toBe(true)
 })
@@ -233,6 +235,7 @@ test('a drafted release may be published only when it is the one shown and its c
   expect(ask(withDrafts([{ tagName: 'v1.2.0', checks: 'SUCCESS' }], true))).toEqual({
     ok: false,
     reason: 'GitHub did not answer for alpha, so its releases are not known right now.',
+    isTransient: true,
   })
 })
 
@@ -263,8 +266,8 @@ test('a publish is refused when the GitHub data is more than two minutes old, or
   }
   const stale = "The dashboard's GitHub data is more than two minutes old. Wait for the next refresh and try again."
 
-  expect(publishCheck(PLAN, data, 'alpha', 'v1.2.0', NOW - 121_000, NOW)).toEqual({ ok: false, reason: stale })
-  expect(publishCheck(PLAN, data, 'alpha', 'v1.2.0', null, NOW)).toEqual({ ok: false, reason: stale })
+  expect(publishCheck(PLAN, data, 'alpha', 'v1.2.0', NOW - 121_000, NOW)).toEqual({ ok: false, reason: stale, isTransient: true })
+  expect(publishCheck(PLAN, data, 'alpha', 'v1.2.0', null, NOW)).toEqual({ ok: false, reason: stale, isTransient: true })
   expect(publishCheck(PLAN, data, 'alpha', 'v1.2.0', NOW - 119_000, NOW).ok).toBe(true)
 })
 
@@ -402,6 +405,7 @@ test('a merge is refused, with the reason, when the pull request cannot be merge
   expect(check(repos({}, true), 'alpha', 7)).toEqual({
     ok: false,
     reason: 'GitHub did not answer for alpha, so its pull requests are not known right now.',
+    isTransient: true,
   })
 })
 
@@ -446,4 +450,26 @@ test('the wait before the next test alert is the rest of the thirty seconds, and
   expect(testAlertWait(1_000, 21_000)).toBe(10_000)
   expect(testAlertWait(1_000, 31_000)).toBe(0)
   expect(testAlertWait(50_000, 1_000)).toBe(0)
+})
+
+test('a refusal that the next good read makes untrue says so', () => {
+  const plan: Plan = { owner: 'o', clones: 'C:/clones', projects: [{ repo: 'alpha', steps: [] }] }
+  const draft = { tagName: 'v1.0.0', checks: 'SUCCESS' as const }
+  const withDraft = (error: boolean) => {
+    const alpha = repos({ number: 1 }, error).alpha as RepoData
+
+    return { alpha: { ...alpha, drafts: [draft] } }
+  }
+  const good = withDraft(false)
+  const missed = withDraft(true)
+  const old = NOW - 120_001
+
+  expect(mergeCheck(plan, good, 'alpha', 1, 'abc123', old, NOW)).toMatchObject({ ok: false, isTransient: true })
+  expect(mergeCheck(plan, missed, 'alpha', 1, 'abc123', NOW, NOW)).toMatchObject({ ok: false, isTransient: true })
+  expect(publishCheck(plan, good, 'alpha', 'v1.0.0', old, NOW)).toMatchObject({ ok: false, isTransient: true })
+  expect(publishCheck(plan, missed, 'alpha', 'v1.0.0', NOW, NOW)).toMatchObject({ ok: false, isTransient: true })
+  // What a good read does not change keeps no such mark.
+  expect('isTransient' in mergeCheck(plan, good, 'alpha', 2, 'abc123', NOW, NOW)).toBe(false)
+  expect('isTransient' in mergeCheck(plan, good, 'alpha', 1, 'other', NOW, NOW)).toBe(false)
+  expect('isTransient' in publishCheck(plan, good, 'alpha', 'v9.9.9', NOW, NOW)).toBe(false)
 })

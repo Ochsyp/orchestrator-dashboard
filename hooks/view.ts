@@ -29,8 +29,7 @@ import type {
 } from '../types'
 import { testAlertWait } from './actions'
 import { isNews } from './files'
-import { UNREAD_WAIT } from './model'
-import { isOnlyUnchecked, saysReadyToMerge } from './ready'
+import { isOnlyUnchecked, saysReadyToMerge, WAITS_FOR } from './ready'
 import { requestWords } from './requests'
 import { restartBand } from './restart'
 import type { RestartBand } from './restart'
@@ -786,7 +785,7 @@ const readyLines = (ready: Ready | null): { state: PartState; text: string }[] =
 
 const lacksOf = (row: Row): Card['lacks'] => {
   const parts = row.pr === null ? [] : (row.ready?.parts ?? [])
-  const wait = parts.find(part => part.name === 'Waits for')
+  const wait = parts.find(part => part.name === WAITS_FOR)
   const namesOf = (state: PartState): string[] =>
     parts.filter(part => part.state === state && part !== wait).map(part => part.name.toLowerCase())
   const failed = namesOf('failed')
@@ -820,7 +819,8 @@ const otherPullsOf = (row: Row): string | null => {
 const NOT_READ = 'steps not read yet'
 
 // A wait that is not certain is not called one.
-const waitText = (wait: string): string => `${wait.endsWith(UNREAD_WAIT) ? 'may wait' : 'waits'} for ${wait}`
+const waitText = (wait: string, isUnsure: boolean): string =>
+  isUnsure ? `may wait for ${wait} (not read yet)` : `waits for ${wait}`
 
 // What is left of a project's plan, and what holds it up. A hold says since
 // when, where the board knows it.
@@ -840,7 +840,7 @@ const leftOf = (row: Row, board: Dashboard, nowMs: number): Pick<Card, 'left' | 
       : row.group === 'hold'
         ? `${steps}, ${onHold}`
         : row.left === 0
-          ? row.waitsOn?.endsWith(UNREAD_WAIT) === true
+          ? row.isWaitUnsure === true
             ? 'nothing it is known to be able to do now'
             : 'nothing it can do now'
           : steps
@@ -848,8 +848,8 @@ const leftOf = (row: Row, board: Dashboard, nowMs: number): Pick<Card, 'left' | 
     row.waitsOn === null || row.group === 'finished' || row.group === 'hold'
       ? null
       : row.left === 0
-        ? waitText(row.waitsOn)
-        : `a step ${waitText(row.waitsOn)}`
+        ? waitText(row.waitsOn, row.isWaitUnsure === true)
+        : `a step ${waitText(row.waitsOn, row.isWaitUnsure === true)}`
 
   return { left, waits }
 }
@@ -964,7 +964,7 @@ const detailOf = (row: Row, nowMs: number, board: Dashboard, lean: Lean): Omit<C
     return {
       state: isWaiting ? 'waiting' : step.state,
       name: step.name,
-      note: isWaiting ? waitText(step.waits ?? '') : `${STEP_WORDS[step.state]}${step.state === 'active' ? pr : ''}`,
+      note: isWaiting ? waitText(step.waits ?? '', step.isWaitUnsure === true) : `${STEP_WORDS[step.state]}${step.state === 'active' ? pr : ''}`,
       detail: lean >= 2 ? null : (step.detail ?? null),
       stats: step.stats ?? [],
     }
@@ -1074,7 +1074,7 @@ const captionOf = (row: Row, board: Dashboard, nowMs: number): string => {
   const merged = `${row.merged} of ${row.total} merged`
   if (row.group === 'finished') return `${row.isVerified === true ? 'Plan verified' : 'Plan complete'}, ${merged}`
   if (row.group !== 'hold' && row.left === 0 && row.waitsOn !== null) {
-    const wait = waitText(row.waitsOn)
+    const wait = waitText(row.waitsOn, row.isWaitUnsure === true)
 
     return `${wait.charAt(0).toUpperCase()}${wait.slice(1)}, ${merged}`
   }
@@ -1155,7 +1155,7 @@ const pullBlockOf = (
   source: number,
 ): PullBlock => {
   const parts = ready?.parts ?? []
-  const ordered = [...parts.filter(part => part.name === 'Waits for'), ...parts.filter(part => part.name !== 'Waits for')]
+  const ordered = [...parts.filter(part => part.name === WAITS_FOR), ...parts.filter(part => part.name !== WAITS_FOR)]
 
   return {
     key: `${repo}#${pr.number}`,
@@ -1163,7 +1163,7 @@ const pullBlockOf = (
     ready: ordered.map(part => ({
       state: part.state,
       mark: MARKS[part.state],
-      text: part.name === 'Waits for' ? `waits for ${part.text}` : `${part.name.toLowerCase()}: ${part.text}`,
+      text: part.name === WAITS_FOR ? `waits for ${part.text}` : `${part.name.toLowerCase()}: ${part.text}`,
     })),
     isReady: merge?.label === 'Merge',
     findingsShown: Math.min(findings.length, FINDINGS_SHOWN),
@@ -1462,9 +1462,7 @@ export const queueText = (
   const allHeldAt = board.holds?.all ?? null
   const onHold = board.rows.filter(row => row.priority === 'hold').map(row => row.repo)
   const unread = board.rows.filter(row => row.neverRead === true).map(row => row.repo)
-  const behind = board.rows
-    .filter(row => unread.some(repo => row.waitsOn?.startsWith(`${repo}: `) === true))
-    .map(row => row.repo)
+  const behind = board.rows.filter(row => row.isWaitUnsure === true).map(row => row.repo)
   const behindWords =
     behind.length === 0
       ? ''
