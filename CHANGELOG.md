@@ -6,6 +6,12 @@ All notable changes to this project are listed here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- README, CONTRIBUTING and SECURITY say each thing once: the tests and their commands stand in
+  CONTRIBUTING only, the data the mod keeps in the README, and SECURITY points there. No fact was
+  dropped.
+
 ## [1.0.2] - 2026-12-04
 
 ### Migration
