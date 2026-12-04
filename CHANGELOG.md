@@ -31,6 +31,12 @@ All notable changes to this project are listed here. The format follows
 - Checks that GitHub never started no longer read as failed when an edit of the pull request made
   a newer run replace the first one: the jobs cancelled with the replaced run do not count.
 
+### Security
+
+- The secret scan of the whole history accepts two findings, each for its one commit and line: a
+  made-up test token (the hex digits in order, twice) that came in with the import. No real key or
+  token was ever in the repository.
+
 ## [1.0.1] - 2026-11-26
 
 ### Changed
