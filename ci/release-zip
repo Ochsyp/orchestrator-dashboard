@@ -1,0 +1,35 @@
+#!/bin/bash
+# Reads a zip archive for the release hooks and their tests, with Python's zipfile. Python 3 is on
+# GitHub's runners and in the maintainer's Git Bash, where Git for Windows (2.56) has no unzip.
+#   ci/release-zip list ARCHIVE         every member's path, one per line, ending in LF
+#   ci/release-zip read ARCHIVE MEMBER  the member's bytes, unchanged
+# Exit 0; 1 when the archive or the member cannot be read; 64 usage.
+set -euo pipefail
+
+usage() {
+    echo "usage: ci/release-zip list ARCHIVE | ci/release-zip read ARCHIVE MEMBER" >&2
+    exit 64
+}
+
+case ${1:-} in
+    list) [[ $# -eq 2 ]] || usage ;;
+    read) [[ $# -eq 3 ]] || usage ;;
+    *) usage ;;
+esac
+# A python3 that cannot run, such as Windows' App Store alias, is named as such.
+python3 -c 'import zipfile' > /dev/null 2>&1 ||
+    { echo "ci/release-zip: python3 cannot run here; Python 3 is needed to read the archive" >&2; exit 1; }
+
+# Bytes go to stdout's buffer: Python on Windows would write CRLF for text.
+python3 -c '
+import sys, zipfile
+try:
+    with zipfile.ZipFile(sys.argv[2]) as archive:
+        if sys.argv[1] == "list":
+            sys.stdout.buffer.write("".join(name + "\n" for name in archive.namelist()).encode())
+        else:
+            sys.stdout.buffer.write(archive.read(sys.argv[3]))
+except (OSError, KeyError, zipfile.BadZipFile) as error:
+    sys.stderr.write("ci/release-zip: %s\n" % error)
+    sys.exit(1)
+' "$@"

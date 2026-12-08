@@ -10,6 +10,7 @@
 #     hooks/hooks.json, hooks/register.tsx, server/helper.mjs and server/page.html;
 #   - plugin.json names the version of the release.
 # One error per problem; the members are named by their path in the archive.
+# It reads the archive with ci/release-zip, so it needs no unzip.
 #   ci/release-check --archive FILE --version X.Y.Z[-dev]
 # Exit 0; 1 a problem; 64 usage.
 set -euo pipefail
@@ -57,7 +58,7 @@ name=$(conf_get NAME)
 manifest=$(conf_get RELEASE_MANIFEST)
 prefix=$name-$version/
 
-members=$(unzip -Z1 "$archive") || die "cannot list the archive"
+members=$(./ci/release-zip list "$archive") || die "cannot list the archive"
 declare -A top_level=()
 while IFS= read -r member; do
     [[ -n $member ]] || continue
@@ -86,7 +87,7 @@ for start in "${starts[@]}"; do
         problem "the archive holds no $start in $prefix"
 done
 
-if plugin=$(unzip -p "$archive" "$prefix.claude-plugin/plugin.json" 2> /dev/null); then
+if plugin=$(./ci/release-zip read "$archive" "$prefix.claude-plugin/plugin.json" 2> /dev/null); then
     named=$(sed -n 's/^[[:space:]]*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*$/\1/p' <<< "$plugin")
     if [[ -z $named ]]; then
         problem "plugin.json names no version"

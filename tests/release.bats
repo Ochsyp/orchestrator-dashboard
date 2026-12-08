@@ -17,7 +17,7 @@ setup() {
     # conf reads the rule packs; the scratch repository turns no hook on.
     cp -R "$REPO_ROOT/.github/standard/bin" "$MOD/.github/standard/bin"
     cp -R "$REPO_ROOT/.githooks/rules" "$MOD/.githooks/rules"
-    cp "$REPO_ROOT/ci/release-build" "$REPO_ROOT/ci/release-check" "$MOD/ci/"
+    cp "$REPO_ROOT/ci/release-build" "$REPO_ROOT/ci/release-check" "$REPO_ROOT/ci/release-zip" "$MOD/ci/"
     printf 'NAME=%s\nVISIBILITY=private\nCI_STAGES=\nRELEASE_KIND=zip\n' "$NAME" \
         > "$MOD/.github/standard.conf"
     printf '%s\n' "$VERSION" > "$MOD/VERSION"
@@ -85,8 +85,13 @@ check() {
     (cd "$MOD" && ./ci/release-check --archive "$1" --version "$VERSION")
 }
 
+# The archive is read with ci/release-zip, as ci/release-check reads it: no unzip is needed.
 members() {
-    unzip -Z1 "$1" | LC_ALL=C sort
+    "$REPO_ROOT/ci/release-zip" list "$1" | LC_ALL=C sort
+}
+
+member() {
+    "$REPO_ROOT/ci/release-zip" read "$1" "$2"
 }
 
 @test "the build packs the mod's five parts as the commit holds them, under NAME-VERSION/" {
@@ -113,7 +118,7 @@ members() {
 @test "the release manifest in the archive names the name, version, tag and commit" {
     run build
     [ "$status" -eq 0 ]
-    run unzip -p "$OUT/assets/$ARCHIVE" "$PREFIX/$NAME-release.json"
+    run member "$OUT/assets/$ARCHIVE" "$PREFIX/$NAME-release.json"
     [ "$status" -eq 0 ]
     expected=$(printf '{\n  "schema": 1,\n  "name": "%s",\n  "version": "%s",\n  "tag": "v%s",\n  "commit": "%s"\n}' \
         "$NAME" "$VERSION" "$VERSION" "$COMMIT")
@@ -124,7 +129,7 @@ members() {
     printf 'changed after the commit\n' > "$MOD/server/helper.mjs"
     run build
     [ "$status" -eq 0 ]
-    run unzip -p "$OUT/assets/$ARCHIVE" "$PREFIX/server/helper.mjs"
+    run member "$OUT/assets/$ARCHIVE" "$PREFIX/server/helper.mjs"
     [ "$output" = "// helper" ]
 }
 
@@ -132,7 +137,7 @@ members() {
     printf 'RELEASE_MANIFEST=mod.json\n' >> "$MOD/.github/standard.conf"
     run build
     [ "$status" -eq 0 ]
-    run unzip -p "$OUT/assets/$ARCHIVE" "$PREFIX/mod.json"
+    run member "$OUT/assets/$ARCHIVE" "$PREFIX/mod.json"
     [ "$status" -eq 0 ]
 }
 
@@ -266,4 +271,37 @@ members() {
         "$MOD" "$BATS_TEST_TMPDIR/release"
     [ "$status" -eq 1 ]
     [[ $output == *"ci/release-check failed"* ]]
+}
+
+@test "release-zip lists the members and gives one member's bytes, byte for byte" {
+    build
+    run "$REPO_ROOT/ci/release-zip" list "$OUT/assets/$ARCHIVE"
+    [ "$status" -eq 0 ]
+    [[ $output == *"$PREFIX/hooks/register.tsx"* ]]
+    [[ $output != *$'\r'* ]]
+    "$REPO_ROOT/ci/release-zip" read "$OUT/assets/$ARCHIVE" "$PREFIX/tsconfig.json" > "$BATS_TEST_TMPDIR/read"
+    cmp "$BATS_TEST_TMPDIR/read" "$MOD/tsconfig.json"
+}
+
+@test "release-zip fails on a member the archive does not hold, on a file that is no zip, and on a wrong call" {
+    build
+    run "$REPO_ROOT/ci/release-zip" read "$OUT/assets/$ARCHIVE" "$PREFIX/nothing"
+    [ "$status" -eq 1 ]
+    run "$REPO_ROOT/ci/release-zip" list "$MOD/README.md"
+    [ "$status" -eq 1 ]
+    run "$REPO_ROOT/ci/release-zip" list
+    [ "$status" -eq 64 ]
+    run "$REPO_ROOT/ci/release-zip" peek "$OUT/assets/$ARCHIVE"
+    [ "$status" -eq 64 ]
+}
+
+@test "the check needs no unzip: one that fails on the PATH changes nothing" {
+    build
+    mkdir -p "$BATS_TEST_TMPDIR/bin"
+    printf '#!/bin/sh\necho "unzip: not to be used" >&2\nexit 9\n' > "$BATS_TEST_TMPDIR/bin/unzip"
+    chmod +x "$BATS_TEST_TMPDIR/bin/unzip"
+    run env PATH="$BATS_TEST_TMPDIR/bin:$PATH" bash -c 'cd "$1" && ./ci/release-check --archive "$2" --version "$3"' _ \
+        "$MOD" "$OUT/assets/$ARCHIVE" "$VERSION"
+    [ "$status" -eq 0 ]
+    [[ $output != *"not to be used"* ]]
 }

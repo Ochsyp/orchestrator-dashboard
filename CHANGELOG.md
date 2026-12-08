@@ -14,6 +14,12 @@ All notable changes to this project are listed here. The format follows
 - Repository standard 1.5.0: the copies and blocks of this release. The Dependabot block no longer
   promises a cooldown of at least 7 days; this repository had no cooldown entry to drop.
 
+### Fixed
+
+- The release check and its tests read the archive with Python's `zipfile` instead of `unzip`,
+  which Git for Windows no longer has, so they run on the maintainer's PC and on GitHub alike.
+  The README's install step 3 unpacks the archive with Windows' own `tar.exe`.
+
 ## [1.0.2] - 2026-12-04
 
 ### Migration
