@@ -16,6 +16,9 @@ All notable changes to this project are listed here. The format follows
 - The session limit is six working sessions, and a seventh while the PC has been calm (every
   reading of the last five minutes under 60% CPU, with 3 GB free); it was three and a fourth.
   No new session starts at 85% CPU, as before.
+- The "Released" tile keeps its count but names only the release published last, with its project
+  and how long ago, for example "newest: alpha v1.2.0, 2 d ago", so it stays one line. A drafted
+  release does not count. Each card and project window still names its own release.
 
 ### Fixed
 

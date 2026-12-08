@@ -634,9 +634,23 @@ export const needsOf = (board: Dashboard, nowMs: number): NeedRow[] => {
 }
 
 const tilesOf = (board: Dashboard, nowMs: number): Tile[] => {
-  const released = board.rows
-    .filter(row => row.release !== null)
-    .map(row => `${row.repo} ${row.release}`)
+  const released = board.rows.filter(row => row.release !== null)
+  // Only the release published last is named, so the tile stays one line.
+  // A release without a readable date loses to any dated one.
+  const publishedMs = (row: Row): number | null => {
+    const ms = typeof row.releaseAt === 'string' ? Date.parse(row.releaseAt) : Number.NaN
+
+    return Number.isFinite(ms) ? ms : null
+  }
+  const newest = released.reduce<Row | null>(
+    (best, row) => (best === null || (publishedMs(row) ?? -Infinity) > (publishedMs(best) ?? -Infinity) ? row : best),
+    null,
+  )
+  const newestAt = newest === null ? null : publishedMs(newest)
+  const newestText =
+    newest === null
+      ? 'no release yet'
+      : `newest: ${newest.repo} ${newest.release}${newestAt === null ? '' : `, ${age(newestAt, nowMs)}`}`
   // Nothing is claimed about a project GitHub has told nothing about yet.
   const read = board.rows.filter(row => row.neverRead !== true)
   const unread = board.rows.length - read.length
@@ -674,7 +688,7 @@ const tilesOf = (board: Dashboard, nowMs: number): Tile[] => {
     {
       label: 'Released',
       value: String(released.length),
-      sub: released.join(', ') || 'no release yet',
+      sub: newestText,
       ...(unread > 0 && released.length === 0 ? notRead : {}),
       tone: 'plain',
     },

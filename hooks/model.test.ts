@@ -391,6 +391,27 @@ test('why a Publish click did nothing stands on its project\'s row, and on no ot
   expect('publishError' in (board.rows.find(row => row.repo === 'beta') ?? {})).toBe(false)
 })
 
+test("a row's release date is the date of the release it names, and none without one", () => {
+  const board = build({
+    repos: {
+      // GitHub flags an older release as latest: the row names it, with its date.
+      alpha: repo({
+        releases: [
+          { tagName: 'v2.0.0', publishedAt: '2026-11-05T00:00:00Z', isLatest: false },
+          { tagName: 'v1.9.0', publishedAt: '2026-11-03T00:00:00Z', isLatest: true },
+        ],
+      }),
+      beta: repo(),
+    },
+  })
+
+  expect(board.rows.find(row => row.repo === 'alpha')).toMatchObject({
+    release: 'v1.9.0',
+    releaseAt: '2026-11-03T00:00:00Z',
+  })
+  expect(board.rows.find(row => row.repo === 'beta')).toMatchObject({ release: null, releaseAt: null })
+})
+
 test('rows follow the plan and count merged steps', () => {
   const board = build({
     repos: {
@@ -408,6 +429,8 @@ test('rows follow the plan and count merged steps', () => {
     repo: 'alpha',
     visibility: 'PUBLIC',
     release: 'v1.0.0',
+    // When that release was published, for the Released tile.
+    releaseAt: '2026-11-02T00:00:00Z',
     note: 'The shared standard.',
     steps: [
       // A step with a pull request says what it took.

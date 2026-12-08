@@ -43,7 +43,7 @@ import {
   classify,
   derivedStatus,
   isSilent,
-  latestRelease,
+  latestReleaseOf,
   sinceItems,
   unmatched,
 } from './plan'
@@ -375,6 +375,8 @@ export const buildDashboard = (input: {
     const shownOne = lastDraft(project.repo, data, input.publishedDrafts ?? [])
     const draft = shownOne === null ? null : withDraftStart(project.repo, shownOne, input.draftStarts)
     const publishError = input.publishErrors?.[project.repo]
+    // The release the card names, and when it was published.
+    const latest = latestReleaseOf(data.releases)
     const pulls: Pull[] = open.map(one => {
       const said = entryFor(input.ready, project.repo, one.number)
       const looked = entryFor(input.changelogs, project.repo, one.number)
@@ -528,7 +530,8 @@ export const buildDashboard = (input: {
     return {
       repo: project.repo,
       visibility: data.visibility,
-      release: latestRelease(data.releases),
+      release: latest?.tagName ?? null,
+      releaseAt: latest?.publishedAt ?? null,
       // The drafted release the card shows, with its Publish button (which
       // is refused while the last read failed); a row without one has no
       // such field at all.

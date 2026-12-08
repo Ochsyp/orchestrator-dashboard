@@ -10,6 +10,7 @@ const row = (part: Partial<Row> = {}): Row => ({
   repo: 'shared-config',
   visibility: 'PRIVATE',
   release: null,
+  releaseAt: null,
   note: null,
   steps: [
     { name: 'Phase 1: hooks', state: 'active', pr: 1 },
@@ -494,11 +495,12 @@ test('the tiles show memory, CPU, merged steps and what waits on you', () => {
   })
 })
 
-test('the tiles count released and public repos, as the old report did', () => {
+test('the tiles count released and public repos; Released names only the newest release', () => {
+  const day = 86_400_000
   const value = board({
     rows: [
-      row({ repo: 'alpha', visibility: 'PUBLIC', release: 'v1.0.1' }),
-      row({ repo: 'beta', visibility: 'PUBLIC', release: 'v2.0.0' }),
+      row({ repo: 'alpha', visibility: 'PUBLIC', release: 'v1.0.1', releaseAt: new Date(NOW - 5 * day).toISOString() }),
+      row({ repo: 'beta', visibility: 'PUBLIC', release: 'v2.0.0', releaseAt: new Date(NOW - 2 * day).toISOString() }),
       row({ repo: 'gamma' }),
     ],
   })
@@ -506,7 +508,7 @@ test('the tiles count released and public repos, as the old report did', () => {
   expect(tile(value, 'Released')).toEqual({
     label: 'Released',
     value: '2',
-    sub: 'alpha v1.0.1, beta v2.0.0',
+    sub: 'newest: beta v2.0.0, 2 d ago',
     tone: 'plain',
   })
   expect(tile(value, 'Public repos')).toEqual({
@@ -514,6 +516,43 @@ test('the tiles count released and public repos, as the old report did', () => {
     value: '2 of 3',
     sub: '1 private',
     tone: 'plain',
+  })
+})
+
+test('the newest release is the one published last, whatever the order of the rows', () => {
+  const hour = 3_600_000
+  const released = (rows: Row[]) => tile(board({ rows }), 'Released')
+
+  // Published five hours ago beats a day ago, though it comes second.
+  expect(
+    released([
+      row({ repo: 'kernel', release: 'v1.4.0', releaseAt: new Date(NOW - 24 * hour).toISOString() }),
+      row({ repo: 'media', release: 'v0.9.1', releaseAt: new Date(NOW - 5 * hour).toISOString() }),
+    ]),
+  ).toMatchObject({ value: '2', sub: 'newest: media v0.9.1, 5 h ago' })
+  // A drafted release is not out: it counts for nothing and names nothing.
+  expect(
+    released([
+      row({ repo: 'kernel', release: 'v1.4.0', releaseAt: new Date(NOW - 24 * hour).toISOString() }),
+      row({ repo: 'media', draft: { tagName: 'v2.0.0', checks: 'SUCCESS' } }),
+    ]),
+  ).toMatchObject({ value: '1', sub: 'newest: kernel v1.4.0, 24 h ago' })
+  expect(released([row({ repo: 'media', draft: { tagName: 'v2.0.0', checks: 'SUCCESS' } })])).toMatchObject({
+    value: '0',
+    sub: 'no release yet',
+  })
+  // A release without a date, or with one that does not read, loses to any dated one.
+  expect(
+    released([
+      row({ repo: 'kernel', release: 'v1.4.0' }),
+      row({ repo: 'media', release: 'v0.9.1', releaseAt: 'not a date' }),
+      row({ repo: 'alpha', release: 'v3.0.0', releaseAt: new Date(NOW - 48 * hour).toISOString() }),
+    ]),
+  ).toMatchObject({ value: '3', sub: 'newest: alpha v3.0.0, 2 d ago' })
+  // When none has a date, the first is named, without an age.
+  expect(released([row({ repo: 'kernel', release: 'v1.4.0' }), row({ repo: 'media', release: 'v0.9.1' })])).toMatchObject({
+    value: '2',
+    sub: 'newest: kernel v1.4.0',
   })
 })
 
