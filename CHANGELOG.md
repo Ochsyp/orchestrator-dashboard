@@ -11,6 +11,8 @@ All notable changes to this project are listed here. The format follows
 - README, CONTRIBUTING and SECURITY say each thing once: the tests and their commands stand in
   CONTRIBUTING only, and SECURITY and the release contract no longer retell what another section
   says. No fact was dropped.
+- Repository standard 1.5.0: the copies and blocks of this release. The Dependabot block no longer
+  promises a cooldown of at least 7 days; this repository had no cooldown entry to drop.
 
 ## [1.0.2] - 2026-12-04
 
