@@ -87,10 +87,18 @@ commit of their tag). `OWNER` stands for the repository's owner. In Git Bash:
      --repo OWNER/orchestrator-dashboard
    ```
 
-3. Unpack the archive. Its folder `orchestrator-dashboard-X.Y.Z` holds the five
-   parts of the mod and `orchestrator-dashboard-release.json`, which names the
-   version, the tag and the commit; `.claude-plugin/plugin.json` names the same
-   version.
+3. Unpack the archive with Windows' own `tar.exe`, which every Windows 10 and 11
+   PC has and which reads zip archives. Git Bash's own `tar` does not, and Git
+   for Windows has no `unzip`, so call it by its full path:
+
+   ```sh
+   /c/Windows/System32/tar.exe -xf FOLDER/orchestrator-dashboard-X.Y.Z.zip -C FOLDER
+   ```
+
+   Its folder `orchestrator-dashboard-X.Y.Z` holds the five parts of the mod and
+   `orchestrator-dashboard-release.json`, which names the version, the tag and the
+   commit; `.claude-plugin/plugin.json` names the same version.
+
 4. In the installed `dashboard` folder, replace the folders `hooks`, `server` and
    `types` whole, so that no file a release removed stays behind, and copy
    `.claude-plugin/plugin.json` and `tsconfig.json` over the old ones. Leave
