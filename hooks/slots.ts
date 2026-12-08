@@ -1,11 +1,11 @@
 // How many repo sessions may work at once, judged by this PC's load. CPU is
-// the tight limit: three sessions by default, a fourth while the PC has been
+// the tight limit: six sessions by default, a seventh while the PC has been
 // calm for a while, and no new start while it is busy. Pure rules: the recent
 // PC readings and the number of working sessions in, the slots out.
 
 import type { PcReading, Slots } from '../types'
 
-const BASE_CAP = 3
+const BASE_CAP = 6
 const CALM_CPU = 60
 const BUSY_CPU = 85
 const CALM_MS = 5 * 60_000

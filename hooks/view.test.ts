@@ -55,8 +55,8 @@ const board = (part: Partial<Dashboard> = {}): Dashboard => ({
   githubAt: NOW - 40_000,
   usage: [],
   slots: {
-    cap: 3,
-    working: 2,
+    cap: 6,
+    working: 5,
     free: 1,
     mayStart: true,
     reason: null,
@@ -1020,7 +1020,7 @@ test('the queue text gives the order, the slots, the PC load and the wake-up swi
     '4. delta: 4 steps left, on hold (you)',
     '5. omega: plan complete (idle)',
     'On hold by the user, start or resume nothing for: delta.',
-    'Sessions working: 2 of 3; 1 slot free.',
+    'Sessions working: 5 of 6; 1 slot free.',
     'PC: CPU 60%, 2.1 GB free, read 5 s ago.',
     'Wake-ups: on.',
   ])
@@ -1042,12 +1042,12 @@ test('the sessions tile shows how many work against the cap, and why nothing new
 
   expect(tile(board(), 'Sessions working')).toEqual({
     label: 'Sessions working',
-    value: '2 of 3',
+    value: '5 of 6',
     sub: '1 slot free',
     tone: 'plain',
   })
-  expect(tile(board({ slots: { ...slots, working: 0, free: 3 } }), 'Sessions working')?.sub).toBe(
-    '3 slots free',
+  expect(tile(board({ slots: { ...slots, working: 0, free: 6 } }), 'Sessions working')?.sub).toBe(
+    '6 slots free',
   )
   expect(
     tile(
@@ -1060,10 +1060,10 @@ test('the sessions tile shows how many work against the cap, and why nothing new
       board({ slots: { ...slots, isLoadKnown: false, reason: 'PC load unknown' } }),
       'Sessions working',
     ),
-  ).toMatchObject({ value: '2 of 3', sub: '1 slot free · PC load unknown', tone: 'plain' })
+  ).toMatchObject({ value: '5 of 6', sub: '1 slot free · PC load unknown', tone: 'plain' })
   expect(
-    tile(board({ slots: { ...slots, working: 4, free: 0 } }), 'Sessions working'),
-  ).toMatchObject({ value: '4 of 3', sub: 'over the cap', tone: 'warn' })
+    tile(board({ slots: { ...slots, working: 7, free: 0 } }), 'Sessions working'),
+  ).toMatchObject({ value: '7 of 6', sub: 'over the cap', tone: 'warn' })
 })
 
 test('a card shows its three newest steps and keeps the rest for a click', () => {

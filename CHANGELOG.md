@@ -13,6 +13,9 @@ All notable changes to this project are listed here. The format follows
   says. No fact was dropped.
 - Repository standard 1.5.0: the copies and blocks of this release. The Dependabot block no longer
   promises a cooldown of at least 7 days; this repository had no cooldown entry to drop.
+- The session limit is six working sessions, and a seventh while the PC has been calm (every
+  reading of the last five minutes under 60% CPU, with 3 GB free); it was three and a fourth.
+  No new session starts at 85% CPU, as before.
 
 ### Fixed
 
