@@ -6,19 +6,28 @@ All notable changes to this project are listed here. The format follows
 
 ## [Unreleased]
 
+## [1.0.3] - 2026-12-08
+
+### Migration
+
+- After installing, restart the Claude app: it reads the mod's folder only when it starts. The page
+  itself did not change, so it needs no reload. Nothing in `.claude/orchestrator` changes, and no
+  setting needs to be set again.
+
 ### Changed
 
-- README, CONTRIBUTING and SECURITY say each thing once: the tests and their commands stand in
-  CONTRIBUTING only, and SECURITY and the release contract no longer retell what another section
-  says. No fact was dropped.
-- Repository standard 1.5.0: the copies and blocks of this release. The Dependabot block no longer
-  promises a cooldown of at least 7 days; this repository had no cooldown entry to drop.
-- The session limit is six working sessions, and a seventh while the PC has been calm (every
-  reading of the last five minutes under 60% CPU, with 3 GB free); it was three and a fourth.
-  No new session starts at 85% CPU, as before.
+- Six sessions may work at once, and a seventh while the PC has been calm (every reading of the
+  last five minutes under 60% CPU, with 3 GB free); it was three and a fourth. No new session
+  starts at 85% CPU, as before.
 - The "Released" tile keeps its count but names only the release published last, with its project
   and how long ago, for example "newest: alpha v1.2.0, 2 d ago", so it stays one line. A drafted
   release does not count. Each card and project window still names its own release.
+- The repository follows version 1.5.0 of its shared rules (the repository standard). Its
+  Dependabot settings no longer promise that an update waits at least 7 days; this repository
+  never set such a wait.
+- README, CONTRIBUTING and SECURITY say each thing once: the tests and their commands stand in
+  CONTRIBUTING only, and SECURITY and the release contract no longer retell what another section
+  says. No fact was dropped.
 
 ### Fixed
 
@@ -182,7 +191,8 @@ steps. This version holds all of it; the lines under Added follow the phases in 
   once.
 - A ready alert of a project with a long name was not shown.
 
-[Unreleased]: https://github.com/Ochsyp/orchestrator-dashboard/compare/v1.0.2...HEAD
+[Unreleased]: https://github.com/Ochsyp/orchestrator-dashboard/compare/v1.0.3...HEAD
+[1.0.3]: https://github.com/Ochsyp/orchestrator-dashboard/compare/v1.0.2...v1.0.3
 [1.0.2]: https://github.com/Ochsyp/orchestrator-dashboard/compare/v1.0.1...v1.0.2
 [1.0.1]: https://github.com/Ochsyp/orchestrator-dashboard/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/Ochsyp/orchestrator-dashboard/releases/tag/v1.0.0
