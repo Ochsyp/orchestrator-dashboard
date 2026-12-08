@@ -92,7 +92,7 @@ commit of their tag). `OWNER` stands for the repository's owner. In Git Bash:
    for Windows has no `unzip`, so call it by its full path:
 
    ```sh
-   /c/Windows/System32/tar.exe -xf FOLDER/orchestrator-dashboard-X.Y.Z.zip -C FOLDER
+   "$SYSTEMROOT/System32/tar.exe" -xf FOLDER/orchestrator-dashboard-X.Y.Z.zip -C FOLDER
    ```
 
    Its folder `orchestrator-dashboard-X.Y.Z` holds the five parts of the mod and

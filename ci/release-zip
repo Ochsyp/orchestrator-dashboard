@@ -16,7 +16,9 @@ case ${1:-} in
     read) [[ $# -eq 3 ]] || usage ;;
     *) usage ;;
 esac
-command -v python3 > /dev/null 2>&1 || { echo "ci/release-zip: python3 is not on the PATH" >&2; exit 1; }
+# A python3 that cannot run, such as Windows' App Store alias, is named as such.
+python3 -c 'import zipfile' > /dev/null 2>&1 ||
+    { echo "ci/release-zip: python3 cannot run here; Python 3 is needed to read the archive" >&2; exit 1; }
 
 # Bytes go to stdout's buffer: Python on Windows would write CRLF for text.
 python3 -c '
