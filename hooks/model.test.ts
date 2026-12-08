@@ -936,8 +936,8 @@ test('the slots count the projects reported as working, against the cap the PC a
   })
 
   // beta's report is too old to count; alpha's is fresh.
-  expect(board.slots).toMatchObject({ cap: 4, working: 1, free: 3, mayStart: true })
-  expect(build().slots).toMatchObject({ cap: 3, working: 0, isLoadKnown: false })
+  expect(board.slots).toMatchObject({ cap: 7, working: 1, free: 6, mayStart: true })
+  expect(build().slots).toMatchObject({ cap: 6, working: 0, isLoadKnown: false })
 })
 
 test('a repo GitHub failed for keeps its last good data, marked as failed', () => {

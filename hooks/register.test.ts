@@ -640,7 +640,7 @@ test('a session that was switched on starts its helper and sends it the board', 
   expect(w.card()?.status).toBe('#1 is not ready yet: review, privacy')
   expect(w.card()?.merge?.label).toBe('Merge anyway')
   expect(w.tile('Memory free')?.value).toBe('2.1 GB')
-  expect(w.tile('Sessions working')?.value).toBe('0 of 3')
+  expect(w.tile('Sessions working')?.value).toBe('0 of 6')
   expect(w.tile('Released')?.sub).toBe('no release yet')
   expect(w.tile('Public repos')?.value).toBe('0 of 1')
   expect(w.tile('Plan usage, 5-hour')?.value).toBe('42%')
@@ -984,7 +984,7 @@ test('the report tool takes blocked: the card says Waits, in yellow, with what i
   expect(answered.result).toBe('Recorded: alpha is blocked (waits for standard 1.2.0).')
   expect(w.card()?.badge).toEqual({ label: 'Waits', tone: 'warn' })
   expect(w.card()?.status).toBe('waits for standard 1.2.0')
-  expect(w.tile('Sessions working')?.value).toBe('0 of 3')
+  expect(w.tile('Sessions working')?.value).toBe('0 of 6')
   expect((await tool($, w, 'report', { project: 'alpha', state: 'blocked' })).deny).toBe(
     'A project needs a state (working, you, idle, blocked or error) with a text, a finished step (done), or clear.',
   )
@@ -2446,7 +2446,7 @@ test('the queue tool tells the order, the slots, the PC load and the wake-up swi
   expect(String(answered.result).split('\n')).toEqual([
     'Order of work (the first goes next):',
     '1. alpha: 1 step left (working)',
-    'Sessions working: 1 of 3; no new starts: CPU 87%.',
+    'Sessions working: 1 of 6; no new starts: CPU 87%.',
     'PC: CPU 87%, 2.1 GB free, read now.',
     'Wake-ups: on.',
   ])
