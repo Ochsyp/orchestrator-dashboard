@@ -396,6 +396,9 @@ export type Row = {
   repo: string
   visibility: string
   release: string | null
+  // When the release in `release` was published (ISO time), for the
+  // Released tile; null without a release or without a date.
+  releaseAt: string | null
   note: string | null
   // The drafted release the Publish button acts on; absent when it has none.
   draft?: Draft

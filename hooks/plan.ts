@@ -148,5 +148,8 @@ export const unmatched = (steps: Step[], data: RepoData): string[] => {
     .sort()
 }
 
+export const latestReleaseOf = (releases: Release[]): Release | null =>
+  releases.find(release => release.isLatest) ?? releases[0] ?? null
+
 export const latestRelease = (releases: Release[]): string | null =>
-  (releases.find(release => release.isLatest) ?? releases[0])?.tagName ?? null
+  latestReleaseOf(releases)?.tagName ?? null
