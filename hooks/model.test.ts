@@ -1589,7 +1589,7 @@ test('a project GitHub has told nothing about shows no steps, no counts, no wait
 
 test('hand work that only waits for another list makes the badge "Waits", not "your turn"', () => {
   const step = { kind: 'do' as const, text: 'x', state: 'current' as const }
-  const waiting = { id: 'c2', project: 'alpha', title: 'Volumes', steps: [step], postedAt: NOW, closedAt: null, after: 'c1' }
+  const waiting = { id: 'c2', project: 'alpha', title: 'Folders', steps: [step], postedAt: NOW, closedAt: null, after: 'c1' }
   const workable = { ...waiting, id: 'c1', project: 'beta', after: undefined }
 
   expect(badgeFor({ checklists: [waiting, workable] })).toBe('blocked')

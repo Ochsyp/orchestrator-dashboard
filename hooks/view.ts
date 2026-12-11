@@ -596,7 +596,7 @@ const listAge = (list: Checklist, nowMs: number): string =>
   list.openedAt === undefined ? `posted ${age(list.postedAt, nowMs)}` : `opened ${age(list.openedAt, nowMs)}`
 
 // What a list that waits says, naming a list of another project by its
-// project and title, as "Waits for alpha: Backup ready".
+// project and title, as "Waits for alpha: Disk ready".
 const waitPhrase = (board: Dashboard, list: Checklist): string => {
   const words = waitWords(list, waitOn(board, list), true)
 

@@ -551,7 +551,7 @@ summary{padding:3px 0}
     <div id="win-views" class="wviews">
       <section class="wview" id="view-now" role="tabpanel" aria-labelledby="tab-now" tabindex="0">
         <div class="wgroup" id="now-waits-group">
-          <p class="wlabel">Waits for you</p>
+          <p class="wlabel" id="now-waits-head">Waits for you</p>
           <div class="wrows" id="now-waits"></div>
         </div>
         <div class="wgroup" id="now-empty"></div>
@@ -1306,6 +1306,9 @@ const stepNow = (list, step) => {
   return item
 }
 
+// Lists that only wait for another list are nothing the user can do now.
+const waitsHeading = waits => (waits.every(wait => wait.kind === 'queued') ? 'Waits' : 'Waits for you')
+
 const CHAIN_MARKS = { done: '✓ ', closed: '✗ ', now: '▶ ', waits: '' }
 
 // The steps of a list that waits, to read ahead. Nothing here acts: the
@@ -2009,6 +2012,7 @@ const drawNow = (one, now) => {
     .flatMap(part => part.items)
     .filter(text => text.startsWith('Not run:') || text.startsWith('No report came back'))
   winEl('now-waits-group').hidden = now.waits.length === 0
+  setText(winEl('now-waits-head'), waitsHeading(now.waits))
   drawWaits(one, now.waits, lists.length > 0 ? said : [])
   const detail = one.detail || {}
   const pullSig = JSON.stringify([

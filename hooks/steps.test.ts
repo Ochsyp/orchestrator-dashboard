@@ -535,10 +535,10 @@ const SHORT = (title: string, project = 'alpha') => ({
   steps: [{ text: `${title}: first.` }, { text: `${title}: second.` }],
 })
 const chained = (
-  lists: Record<string, unknown>[] = [SHORT('Backup ready', 'beta'), { ...SHORT('Volumes'), gate: true }, SHORT('Media paths')],
+  lists: Record<string, unknown>[] = [SHORT('Disk ready', 'beta'), { ...SHORT('Folders'), gate: true }, SHORT('Shares')],
   held: Checklist[] = [],
 ): Checklist[] => {
-  const done = postChain({ chain: 'Jelly stack setup', lists }, held, REPOS, NOW, index => `c${held.length + index + 1}`, 'q1')
+  const done = postChain({ chain: 'Server setup', lists }, held, REPOS, NOW, index => `c${held.length + index + 1}`, 'q1')
   if ('error' in done) throw new Error(done.error)
 
   return done.held
@@ -566,7 +566,7 @@ test('a chain opens its lists one after another, across projects, and only the f
     ['c2', 'alpha', 'c1', 2, true],
     ['c3', 'alpha', 'c2', 3, undefined],
   ])
-  expect(held.every(one => one.chain?.id === 'q1' && one.chain.title === 'Jelly stack setup')).toBe(true)
+  expect(held.every(one => one.chain?.id === 'q1' && one.chain.title === 'Server setup')).toBe(true)
   // A click or a run on a list that waits is refused, also from a stale page.
   expect(pageStep(held, { checklist: 'c2', step: 1, action: 'done' }, NOW)).toEqual({
     error: 'That list waits for list 1 and cannot be worked yet.',
@@ -594,7 +594,7 @@ test('a finished list opens the next one, and the end is remembered', () => {
   expect(moved.opened.map(one => [one.list.id, one.after])).toEqual([['c2', 'c1']])
   expect(moved.finished.map(one => one.id)).toEqual(['c1'])
   expect(moved.ends).toEqual([
-    { id: 'c1', project: 'beta', title: 'Backup ready', how: 'finished', at: LATER, chain: { id: 'q1', title: 'Jelly stack setup', place: 1 } },
+    { id: 'c1', project: 'beta', title: 'Disk ready', how: 'finished', at: LATER, chain: { id: 'q1', title: 'Server setup', place: 1 } },
   ])
   // Nothing changed: nothing opens, nothing ends.
   const again = advance(moved.held, moved.ends, LATER)
@@ -609,7 +609,7 @@ test('a failed step keeps the next list waiting, and says why', () => {
   if (c2 === undefined) throw new Error('no c2')
   const wait = waitOf(c2, failed.held, [])
 
-  expect(wait).toEqual({ after: 'c1', why: 'failed', before: { id: 'c1', project: 'beta', title: 'Backup ready', place: 1 } })
+  expect(wait).toEqual({ after: 'c1', why: 'failed', before: { id: 'c1', project: 'beta', title: 'Disk ready', place: 1 } })
   expect(waitWords(c2, wait)).toBe('Waits for list 1 (a step did not work)')
   expect(advance(failed.held, [], NOW).opened).toEqual([])
 })
@@ -695,15 +695,15 @@ test('a chain is checked whole before anything is posted', () => {
 })
 
 test('after puts a list behind an open one, of any project, at the end of its chain', () => {
-  const [lone] = opened(SHORT('Backup ready', 'beta'))
-  const single = postAfter({ ...SHORT('Volumes'), after: 'c1' }, [lone as Checklist], REPOS, NOW, 'c2', 'q1')
+  const [lone] = opened(SHORT('Disk ready', 'beta'))
+  const single = postAfter({ ...SHORT('Folders'), after: 'c1' }, [lone as Checklist], REPOS, NOW, 'c2', 'q1')
   if ('error' in single) throw new Error(single.error)
 
   // The list it waits for becomes the head of a new chain named after it.
   expect(single.isNewChain).toBe(true)
   expect(single.held.map(one => [one.id, one.after, one.chain])).toEqual([
-    ['c1', undefined, { id: 'q1', title: 'Backup ready', place: 1 }],
-    ['c2', 'c1', { id: 'q1', title: 'Backup ready', place: 2 }],
+    ['c1', undefined, { id: 'q1', title: 'Disk ready', place: 1 }],
+    ['c2', 'c1', { id: 'q1', title: 'Disk ready', place: 2 }],
   ])
   // A list after one in a chain joins that chain's end.
   const chain = chained()
@@ -738,7 +738,7 @@ test('stored lists with their order come back; a damaged order mark drops its li
   const old = opened()
   expect(restoreChecklists(JSON.parse(JSON.stringify(old)), null, 1).held).toEqual(old)
 
-  const ends: ListEnd[] = [{ id: 'c1', project: 'beta', title: 'Backup ready', how: 'finished', at: NOW, gate: true }]
+  const ends: ListEnd[] = [{ id: 'c1', project: 'beta', title: 'Disk ready', how: 'finished', at: NOW, gate: true }]
   expect(restoreEnds([...ends, { id: 7 }, 'x', { ...ends[0], how: 'lost' }])).toEqual(ends)
   expect(restoreEnds(undefined)).toEqual([])
 })

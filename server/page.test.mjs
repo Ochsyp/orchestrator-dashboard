@@ -84,10 +84,10 @@ const chainBlockWith = open =>
 const CHAIN_WAIT = {
   key: 'chain:q1',
   kind: 'queued',
-  chainTitle: 'Jelly stack setup',
+  chainTitle: 'Server setup',
   chain: [
-    { place: 1, title: 'Backup ready', project: 'other', state: 'done', words: 'done 5 min ago', checklist: null },
-    { place: 2, title: 'Volumes', project: 'alpha', state: 'waits', words: '2 steps · Waits for list 1', checklist: 'c2' },
+    { place: 1, title: 'Disk ready', project: 'other', state: 'done', words: 'done 5 min ago', checklist: null },
+    { place: 2, title: 'Folders', project: 'alpha', state: 'waits', words: '2 steps · Waits for list 1', checklist: 'c2' },
   ],
 }
 const QUEUED = [
@@ -115,8 +115,8 @@ test('a list that waits shows greyed: its steps open to read, with no button to 
     assert.equal(nodes.some(node => ['textarea', 'input'].includes(node.tag)), false)
   }
   // The list of another project names it; the window's own does not.
-  assert.ok(closed.some(node => node.text === '✓ 1. Backup ready (other)'))
-  assert.ok(closed.some(node => node.text === '2. Volumes'))
+  assert.ok(closed.some(node => node.text === '✓ 1. Disk ready (other)'))
+  assert.ok(closed.some(node => node.text === '2. Folders'))
 })
 
 test('a queued row is drawn from the chain alone, never with the step card and its buttons', () => {
@@ -124,4 +124,16 @@ test('a queued row is drawn from the chain alone, never with the step card and i
   assert.ok(branch, 'drawWaits has a branch for queued rows')
   assert.match(branch[0], /chainBlock\(/)
   assert.doesNotMatch(branch[0], /handNow|stepNow/)
+})
+
+test('the heading of what waits says "for you" only while a row there is the user\'s to act on', () => {
+  const waitsHeading = new Function(`${source('waitsHeading')}\nreturn waitsHeading`)()
+
+  assert.equal(waitsHeading([{ kind: 'queued' }]), 'Waits')
+  assert.equal(waitsHeading([{ kind: 'queued' }, { kind: 'queued' }]), 'Waits')
+  assert.equal(waitsHeading([{ kind: 'queued' }, { kind: 'steps' }]), 'Waits for you')
+  assert.equal(waitsHeading([{ kind: 'question' }]), 'Waits for you')
+  // The window writes it into the heading each time it draws the rows.
+  assert.match(page, /id="now-waits-head">Waits for you</)
+  assert.match(page, /setText\(winEl\('now-waits-head'\), waitsHeading\(now\.waits\)\)/)
 })

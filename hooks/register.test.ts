@@ -4186,8 +4186,8 @@ const LIST = (title: string, project = 'alpha') => ({
   steps: [{ text: `${title}: first.` }, { text: `${title}: second.` }],
 })
 const CHAIN = {
-  chain: 'Jelly stack setup',
-  lists: [LIST('Backup ready', 'beta'), { ...LIST('Volumes'), gate: true }, LIST('Media paths')],
+  chain: 'Server setup',
+  lists: [LIST('Disk ready', 'beta'), { ...LIST('Folders'), gate: true }, LIST('Shares')],
 }
 const queuedOn = (w: World) => ((w.lastView() as unknown as { queued?: { id: string }[] })?.queued ?? [])
 const finishOnPage = async (w: World, id: string) => {
@@ -4203,11 +4203,11 @@ test('a chain posts its lists in order: only the first can be worked and alerts,
   await w.clock.settle()
 
   expect(answered.result).toBe(
-    'Chain q1 is on the dashboard: "Jelly stack setup", lists c1, c2, c3 in this order. c1 can be worked now; each later list opens when the one before it is finished, c3 only after your go (c2 has a gate).',
+    'Chain q1 is on the dashboard: "Server setup", lists c1, c2, c3 in this order. c1 can be worked now; each later list opens when the one before it is finished, c3 only after your go (c2 has a gate).',
   )
   expect(stepsOn(w).map(one => one.id)).toEqual(['c1'])
   expect(queuedOn(w).map(one => one.id)).toEqual(['c2', 'c3'])
-  expect(w.seen.notices.slice(before).map(one => one.text)).toEqual(['beta: Backup ready'])
+  expect(w.seen.notices.slice(before).map(one => one.text)).toEqual(['beta: Disk ready'])
   expect(w.tile('Waiting on you')?.value).toBe('1')
   // A click on a list that waits, from a stale page, changes nothing.
   await w.click({ type: 'step', checklist: 'c2', step: 1, action: 'done' })
@@ -4241,7 +4241,7 @@ test('finishing a list opens the next one: the session is told, and the user, wh
     'Chain q1 waits for your check of c2: call the steps tool with id c3 and go true once you have judged the answers.',
   )
   // The user clicked a moment ago: go opens the list without an alert.
-  expect((await tool($, w, 'steps', { id: 'c3', go: true })).result).toBe('Checklist c3 is open now: "Media paths".')
+  expect((await tool($, w, 'steps', { id: 'c3', go: true })).result).toBe('Checklist c3 is open now: "Shares".')
   await w.clock.settle()
   expect(stepsOn(w).map(one => one.id)).toEqual(['c3'])
   expect(w.seen.notices.length).toBe(before)
@@ -4296,12 +4296,12 @@ test('a list closed before it is finished leaves the chain standing, and the ans
 
 test('after puts one list behind an open one of another project, and the orchestrator finishing it opens the next with an alert', async ($, on) => {
   const w = await started($, on, { ...ACTIVE, plans: [TWO] })
-  await tool($, w, 'steps', LIST('Backup ready', 'beta'))
+  await tool($, w, 'steps', LIST('Disk ready', 'beta'))
 
-  const answered = await tool($, w, 'steps', { ...LIST('Volumes'), after: 'c1' })
+  const answered = await tool($, w, 'steps', { ...LIST('Folders'), after: 'c1' })
   await w.clock.settle()
   expect(answered.result).toBe(
-    'Checklist c2 is on the dashboard: "Volumes", 2 steps. It waits for c1 (chain q1) and opens when c1 is finished.',
+    'Checklist c2 is on the dashboard: "Folders", 2 steps. It waits for c1 (chain q1) and opens when c1 is finished.',
   )
   expect(queuedOn(w).map(one => one.id)).toEqual(['c2'])
   expect((await tool($, w, 'steps', { ...LIST('X'), after: 'c9' })).deny).toBe(
@@ -4314,9 +4314,9 @@ test('after puts one list behind an open one of another project, and the orchest
   const last = await tool($, w, 'steps', { id: 'c1', step: 2, state: 'done' })
   await w.clock.settle()
 
-  expect(last.result).toBe('Recorded: step 2 of "Backup ready" is done. The checklist is finished. Next: c2 of alpha is open now.')
+  expect(last.result).toBe('Recorded: step 2 of "Disk ready" is done. The checklist is finished. Next: c2 of alpha is open now.')
   expect(stepsOn(w).map(one => one.id)).toEqual(['c2'])
-  expect(w.seen.notices.slice(before).map(one => one.text)).toEqual(['alpha: Volumes'])
+  expect(w.seen.notices.slice(before).map(one => one.text)).toEqual(['alpha: Folders'])
 })
 
 test('lists that wait and how lists ended survive a restart of the dashboard', async ($, on) => {
@@ -4329,7 +4329,7 @@ test('lists that wait and how lists ended survive a restart of the dashboard', a
   await w.clock.settle()
 
   expect(queuedOn(w).map(one => one.id)).toEqual(['c3'])
-  expect((await tool($, w, 'steps', { id: 'c3', go: true })).result).toBe('Checklist c3 is open now: "Media paths".')
+  expect((await tool($, w, 'steps', { id: 'c3', go: true })).result).toBe('Checklist c3 is open now: "Shares".')
   // The chain counter goes on where it was.
   expect((await tool($, w, 'steps', { chain: 'Again', lists: [LIST('One'), LIST('Two')] })).result).toMatch(/^Chain q2 /)
 })
