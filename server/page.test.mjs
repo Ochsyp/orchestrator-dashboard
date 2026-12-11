@@ -449,6 +449,13 @@ test('a row that goes away while it is open hands over to the next list of its c
   assert.match(draw[0], /if \(key\.startsWith\('steps:'\) && winOpen\.has\(key\)\) handed = nextAfter\(rowNext\.get\(key\), allLists, one\.repo\)/)
   assert.match(draw[0], /winOpen\.add\(handed\.open\)/)
   assert.match(draw[0], /rowNext\.set\(wait\.key, list\)/)
+  // The line for a next list of another project is read out, and goes when the window closes or shows another project.
+  assert.match(page, /<div class="wgroup" id="now-next" role="status" hidden><\/div>/)
+  for (const name of ['closeWin', 'openWin']) {
+    const fn = page.match(new RegExp(`^const ${name} = [\\s\\S]*?\\n\\}\\n`, 'm'))
+    assert.match(fn[0], /nextNote = null/)
+  }
+  assert.match(page, /const note = nextNote && nextNote\.repo === openRepo \? nextNote : null\n {2}box\.hidden = !note/)
 })
 
 const isSaidStale = new Function(`${source('isSaidStale')}\nreturn isSaidStale`)()
