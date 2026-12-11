@@ -33,6 +33,8 @@ export type BadgeFacts = {
   // waitsFor, such as "the stick check"), until that wait is lifted or the
   // pull request closes.
   isPrWaiting: boolean
+  // Hand work of the project waits for another list to be finished first.
+  areStepsWaiting?: boolean
   // Every step of the plan is merged and no pull request is left open. The
   // plan's final check (a step with `verify`) need not be: it is no work left.
   isFinished: boolean
@@ -76,10 +78,13 @@ export const badgeOf = (facts: BadgeFacts): BadgeKind => {
   if (facts.report?.state === 'working' && facts.report.isWaiting) return 'waiting'
   if (isSessionWorking(facts.report, facts.session)) return 'working'
   // A wait the plan knows, one the orchestrator reported because the plan
-  // cannot know it (a decision, a date), or one a pull request waits for.
+  // cannot know it (a decision, a date), one a pull request waits for, or
+  // hand work that waits for another list.
   // Either way nobody can do anything about it now, which "Idle" would not
   // say. It comes before running checks: they end, the wait does not.
-  if (facts.isBlocked || facts.isPrWaiting || facts.report?.state === 'blocked') return 'blocked'
+  if (facts.isBlocked || facts.isPrWaiting || facts.areStepsWaiting === true || facts.report?.state === 'blocked') {
+    return 'blocked'
+  }
   // The session has ended its turn, but GitHub is still at work on the pull
   // request: "Idle" would say nothing happens. It holds no slot.
   if (facts.areChecksRunning) return 'checks'

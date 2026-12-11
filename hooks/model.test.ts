@@ -1586,3 +1586,18 @@ test('a project GitHub has told nothing about shows no steps, no counts, no wait
   expect(set.find(one => one.repo === 'alpha')?.group).toBe('hold')
   expect(set.find(one => one.repo === 'beta')?.group).toBe('first')
 })
+
+test('hand work that only waits for another list makes the badge "Waits", not "your turn"', () => {
+  const step = { kind: 'do' as const, text: 'x', state: 'current' as const }
+  const waiting = { id: 'c2', project: 'alpha', title: 'Folders', steps: [step], postedAt: NOW, closedAt: null, after: 'c1' }
+  const workable = { ...waiting, id: 'c1', project: 'beta', after: undefined }
+
+  expect(badgeFor({ checklists: [waiting, workable] })).toBe('blocked')
+  expect(build({ checklists: [waiting, workable] }).rows[1]?.badge).toBe('you')
+  // With a list it can work as well, it is the user's turn after all.
+  expect(badgeFor({ checklists: [waiting, { ...workable, project: 'alpha' }] })).toBe('you')
+  // The board keeps every open list and how the last ones ended, for the page.
+  const board = build({ checklists: [waiting, workable], listEnds: [{ id: 'c0', project: 'beta', title: 'Old', how: 'closed', at: NOW }] })
+  expect(board.checklists?.map(one => one.id)).toEqual(['c2', 'c1'])
+  expect(board.listEnds?.map(one => one.id)).toEqual(['c0'])
+})

@@ -7,7 +7,7 @@
 // kept exactly as given, and runs only after a click that names the step and
 // the command's fingerprint as the page showed it.
 
-import type { Checklist, HandStep, HandStepState } from '../types'
+import type { Checklist, HandStep, HandStepState, ListEnd } from '../types'
 import { MAX_STEP_ANSWER, isObject } from './util'
 
 const MAX_TITLE = 120
@@ -17,6 +17,13 @@ const MAX_COMMAND = 500
 const MAX_NOTE = 300
 const MAX_WHERE = 60
 const MAX_OPEN_PER_PROJECT = 3
+// Lists in order: at most 8 in one chain, 20 waiting in all, and the ends of
+// the last 50 lists kept, so a list that waits knows how the one before it ended.
+const MAX_CHAIN = 8
+const MAX_WAITING = 20
+const MAX_ENDS = 50
+const MIN_CHAIN_TITLE = 3
+const MAX_CHAIN_TITLE = 80
 const TAIL_LINES = 20
 const TAIL_CHARS = 300
 // Printable ASCII only: no line break, no control character, nothing that
@@ -156,6 +163,55 @@ const stepOf = (value: unknown): HandStep | string => {
   }
 }
 
+// A list from the tool's input, checked as a whole, before any limit.
+const buildChecklist = (
+  input: Record<string, unknown>,
+  repos: string[],
+  now: number,
+  id: string,
+): Checklist | string => {
+  const project = input.project
+  if (typeof project !== 'string' || !repos.includes(project)) {
+    return `Unknown project "${String(project)}". Known projects: ${repos.join(', ')}.`
+  }
+  if (!filled(input.title)) return 'A checklist needs a title.'
+  if (!Array.isArray(input.steps) || input.steps.length < 1 || input.steps.length > MAX_STEPS) {
+    return `A checklist has 1 to ${MAX_STEPS} steps.`
+  }
+  if (input.gate !== undefined && typeof input.gate !== 'boolean') return '"gate" is true or false.'
+  const steps: HandStep[] = []
+  for (const value of input.steps) {
+    const step = stepOf(value)
+    if (typeof step === 'string') return step
+    steps.push(step)
+  }
+
+  return settle(
+    {
+      id,
+      project,
+      title: flat(input.title, MAX_TITLE),
+      steps,
+      postedAt: now,
+      closedAt: null,
+      ...(input.gate === true ? { gate: true as const } : {}),
+    },
+    now,
+  )
+}
+
+// A list that waits for another one cannot be worked until it opens.
+export const isWorkable = (list: Checklist): boolean => list.after === undefined
+
+// Only lists that can be worked count against a project's three.
+const isProjectFull = (held: Checklist[], project: string): boolean =>
+  held.filter(one => one.project === project && one.closedAt === null && isWorkable(one)).length >=
+  MAX_OPEN_PER_PROJECT
+const FULL = (project: string): string =>
+  `${project} already has ${MAX_OPEN_PER_PROJECT} open checklists. Close one first.`
+const waitingCount = (held: Checklist[]): number => held.filter(one => !isWorkable(one)).length
+const TOO_MANY_WAITING = `At most ${MAX_WAITING} lists may wait at once. Close some first.`
+
 export const openChecklist = (
   input: Record<string, unknown>,
   held: Checklist[],
@@ -163,30 +219,254 @@ export const openChecklist = (
   now: number,
   id: string,
 ): { held: Checklist[]; checklist: Checklist } | { error: string } => {
-  const project = input.project
-  if (typeof project !== 'string' || !repos.includes(project)) {
-    return { error: `Unknown project "${String(project)}". Known projects: ${repos.join(', ')}.` }
-  }
-  if (!filled(input.title)) return { error: 'A checklist needs a title.' }
-  if (!Array.isArray(input.steps) || input.steps.length < 1 || input.steps.length > MAX_STEPS) {
-    return { error: `A checklist has 1 to ${MAX_STEPS} steps.` }
-  }
-  if (held.filter(one => one.project === project && one.closedAt === null).length >= MAX_OPEN_PER_PROJECT) {
-    return { error: `${project} already has ${MAX_OPEN_PER_PROJECT} open checklists. Close one first.` }
-  }
-  const steps: HandStep[] = []
-  for (const value of input.steps) {
-    const step = stepOf(value)
-    if (typeof step === 'string') return { error: step }
-    steps.push(step)
-  }
-  const checklist = settle(
-    { id, project, title: flat(input.title, MAX_TITLE), steps, postedAt: now, closedAt: null },
-    now,
-  )
+  const checklist = buildChecklist(input, repos, now, id)
+  if (typeof checklist === 'string') return { error: checklist }
+  if (isProjectFull(held, checklist.project)) return { error: FULL(checklist.project) }
 
   return { held: [...held, checklist], checklist }
 }
+
+// Several lists under one title, each waiting for the one before it, also
+// across projects. All of them are posted, or none. `idOf` gives the id of
+// the list at each place, from 0.
+export const postChain = (
+  input: Record<string, unknown>,
+  held: Checklist[],
+  repos: string[],
+  now: number,
+  idOf: (index: number) => string,
+  chainId: string,
+): { held: Checklist[]; lists: Checklist[] } | { error: string } => {
+  const title = typeof input.chain === 'string' ? input.chain.trim() : ''
+  if (title.length < MIN_CHAIN_TITLE || title.length > MAX_CHAIN_TITLE || /[\r\n]/.test(title)) {
+    return { error: `A chain has a title of ${MIN_CHAIN_TITLE} to ${MAX_CHAIN_TITLE} characters on one line.` }
+  }
+  if (!Array.isArray(input.lists) || input.lists.length < 2 || input.lists.length > MAX_CHAIN) {
+    return { error: `A chain has 2 to ${MAX_CHAIN} lists, in order.` }
+  }
+  const lists: Checklist[] = []
+  for (const [index, value] of input.lists.entries()) {
+    const where = `List ${index + 1}: `
+    if (!isObject(value)) return { error: `${where}a list is an object with project, title and steps.` }
+    if (value.after !== undefined) {
+      return { error: `${where}a list in a chain waits for the one before it; it takes no "after".` }
+    }
+    const built = buildChecklist(value, repos, now, idOf(index))
+    if (typeof built === 'string') return { error: `${where}${built}` }
+    const before = lists[index - 1]
+    lists.push({
+      ...built,
+      ...(before === undefined ? {} : { after: before.id }),
+      chain: { id: chainId, title, place: index + 1 },
+    })
+  }
+  const first = lists[0]
+  if (first !== undefined && isProjectFull(held, first.project)) return { error: FULL(first.project) }
+  if (waitingCount(held) + lists.length - 1 > MAX_WAITING) return { error: TOO_MANY_WAITING }
+
+  return { held: [...held, ...lists], lists }
+}
+
+// One list behind an open one, of any project. When that one is in a
+// chain, the new list goes to the chain's end; otherwise the two start a
+// chain named after the first (`isNewChain`).
+export const postAfter = (
+  input: Record<string, unknown>,
+  held: Checklist[],
+  repos: string[],
+  now: number,
+  id: string,
+  chainId: string,
+  ends: ListEnd[] = [],
+): { held: Checklist[]; checklist: Checklist; isNewChain: boolean } | { error: string } => {
+  const target = held.find(one => one.id === input.after)
+  if (target === undefined) {
+    return {
+      error: `"after" names an open checklist, such as c1; there is no open checklist "${String(input.after)}".`,
+    }
+  }
+  const built = buildChecklist(input, repos, now, id)
+  if (typeof built === 'string') return { error: built }
+
+  const chain = target.chain ?? { id: chainId, title: target.title, place: 1 }
+  // It waits for the chain's last open list, and takes the place after every
+  // list the chain ever had, also those that have left.
+  const members = held.filter(one => one.chain?.id === chain.id)
+  const last = members.reduce((best, one) => ((one.chain?.place ?? 0) > (best.chain?.place ?? 0) ? one : best), target)
+  const place =
+    Math.max(1, ...[...members, ...ends].filter(one => one.chain?.id === chain.id).map(one => one.chain?.place ?? 1)) + 1
+  if (place > MAX_CHAIN) return { error: `A chain holds at most ${MAX_CHAIN} lists.` }
+  if (waitingCount(held) + 1 > MAX_WAITING) return { error: TOO_MANY_WAITING }
+
+  const checklist: Checklist = { ...built, after: last.id, chain: { ...chain, place } }
+  const marked = target.chain === undefined ? held.map(one => (one.id === target.id ? { ...one, chain } : one)) : held
+
+  return { held: [...marked, checklist], checklist, isNewChain: target.chain === undefined }
+}
+
+// Why a list waits: the list before it is open (or stands on a step that
+// did not work), was finished behind a gate, was closed unfinished, or is
+// not known any more. Null for a list that can be worked.
+export type ListWait = {
+  after: string
+  why: 'open' | 'failed' | 'gate' | 'closed' | 'unknown'
+  before: { id: string; project: string; title: string; place: number | null } | null
+}
+
+export const waitOf = (list: Checklist, held: Checklist[], ends: ListEnd[]): ListWait | null => {
+  const after = list.after
+  if (after === undefined) return null
+
+  const open = held.find(one => one.id === after)
+  const end = ends.find(one => one.id === after)
+  const known = open ?? end
+  // Its place counts only within the same chain: "list 2" means nothing elsewhere.
+  const place = known?.chain !== undefined && known.chain.id === list.chain?.id ? known.chain.place : null
+  const before =
+    known === undefined ? null : { id: known.id, project: known.project, title: known.title, place }
+  if (open !== undefined) {
+    const step = open.steps[activeIndex(open)]
+
+    return { after, why: step?.state === 'failed' ? 'failed' : 'open', before }
+  }
+  if (end === undefined) return { after, why: 'unknown', before }
+  if (end.how === 'closed') return { after, why: 'closed', before }
+
+  // A finished list without a gate opens the next one at once (`advance`).
+  return { after, why: end.gate === true ? 'gate' : 'open', before }
+}
+
+// What a waiting list says about it, for the page and the tool's answers.
+// The list before it is "list 2" within its chain; `byProject` names it by
+// project and title instead when it belongs to another project.
+export const waitWords = (list: Checklist, wait: ListWait | null, byProject = false): string => {
+  if (wait === null) return ''
+
+  const { before } = wait
+  const name =
+    before === null
+      ? wait.after
+      : before.place !== null && !(byProject && before.project !== list.project)
+        ? `list ${before.place}`
+        : `${before.project}: ${before.title}`
+  switch (wait.why) {
+    case 'failed':
+      return `Waits for ${name} (a step did not work)`
+    case 'gate':
+      return `Waits for the orchestrator to check ${name}`
+    case 'closed':
+      return `Waits: ${name} was closed before it was finished`
+    case 'unknown':
+      return `Waits for ${wait.after}, which the dashboard no longer knows`
+    default:
+      return `Waits for ${name}`
+  }
+}
+
+// Notes how a list left. Only the newest ends are kept.
+export const endList = (ends: ListEnd[], list: Checklist, how: ListEnd['how'], now: number): ListEnd[] =>
+  [
+    ...ends.filter(one => one.id !== list.id),
+    {
+      id: list.id,
+      project: list.project,
+      title: list.title,
+      how,
+      at: now,
+      ...(list.gate === true ? { gate: true as const } : {}),
+      ...(list.chain === undefined ? {} : { chain: list.chain }),
+    },
+  ].slice(-MAX_ENDS)
+
+// After every change: finished lists leave and are noted as finished, and a
+// list that waited for one of them opens, unless that one had a gate.
+export const advance = (
+  held: Checklist[],
+  ends: ListEnd[],
+  now: number,
+): { held: Checklist[]; ends: ListEnd[]; opened: { list: Checklist; after: string }[]; finished: Checklist[] } => {
+  const finished = held.filter(one => one.closedAt !== null)
+  const noted = finished.reduce((all, one) => endList(all, one, 'finished', now), ends)
+  const opened: { list: Checklist; after: string }[] = []
+  const left = held
+    .filter(one => one.closedAt === null)
+    .map(one => {
+      const after = one.after
+      if (after === undefined || held.some(other => other.id === after && other.closedAt === null)) return one
+
+      const end = noted.find(other => other.id === after)
+      if (end?.how !== 'finished' || end.gate === true) return one
+
+      const { after: _gone, ...rest } = one
+      const list = { ...rest, openedAt: now }
+      opened.push({ list, after })
+
+      return list
+    })
+
+  return { held: left, ends: noted, opened, finished }
+}
+
+// The orchestrator opens a list that stands: after a gate, after a list
+// that was closed unfinished, or after one the dashboard no longer knows.
+export const goList = (
+  id: unknown,
+  held: Checklist[],
+  ends: ListEnd[],
+  now: number,
+): { held: Checklist[]; checklist: Checklist } | { error: string } => {
+  const list = held.find(one => one.id === id)
+  if (list === undefined) return { error: `No open checklist "${String(id)}".` }
+  const wait = waitOf(list, held, ends)
+  if (wait === null) return { error: `Checklist ${list.id} does not wait.` }
+  if (wait.why === 'open' || wait.why === 'failed') {
+    return {
+      error: `Checklist ${list.id} waits for ${wait.after}, which is still open: it opens by itself when ${wait.after} is finished.`,
+    }
+  }
+  const { after: _gone, ...rest } = list
+  const checklist = { ...rest, openedAt: now }
+
+  return { held: swap(held, checklist), checklist }
+}
+
+// What the orchestrator is told about the list after one that just ended:
+// that it is open now, that it waits for its check, or that it stands.
+export const nextWords = (
+  id: string,
+  held: Checklist[],
+  ends: ListEnd[],
+  opened: { list: Checklist; after: string }[],
+): string => {
+  const open = opened.find(one => one.after === id)
+  if (open !== undefined) return `Next: ${open.list.id} of ${open.list.project} is open now.`
+
+  const waiting = held.find(one => one.after === id)
+  if (waiting === undefined) return ''
+  const why = waitOf(waiting, held, ends)?.why
+  if (why === 'gate') {
+    return `Next: ${waiting.id} of ${waiting.project} waits for your check: call the steps tool with id ${waiting.id} and go true once you have judged the answers.`
+  }
+
+  return why === 'closed'
+    ? `${waiting.id} of ${waiting.project} waited for it and stands now: open it with go true, or close it.`
+    : ''
+}
+
+// What `saveAs` keeps of a list: every step field the tool takes, so the
+// list posted again from it is the same.
+export const savedFormOf = (list: Checklist): { title: string; steps: Record<string, unknown>[] } => ({
+  title: list.title,
+  steps: list.steps.map(step => ({
+    text: step.text,
+    ...(step.kind === 'check' ? { check: true } : {}),
+    ...(step.command === undefined ? {} : { command: step.command }),
+    ...(step.where === undefined ? {} : { where: step.where }),
+    ...(step.cannotUndo === true ? { cannotUndo: true } : {}),
+    ...(step.asks === undefined ? {} : { asks: step.asks }),
+    ...(step.asksLines === undefined ? {} : { asksLines: step.asksLines }),
+  })),
+})
 
 const KINDS: readonly string[] = ['do', 'check', 'command']
 const STATES: readonly string[] = ['waiting', 'current', 'done', 'skipped', 'failed']
@@ -233,6 +513,43 @@ const isStoredStep = (value: unknown): value is HandStep =>
       typeof value.result.at === 'number')) &&
   (value.keepAsks === undefined || value.keepAsks === true)
 
+const isChainMark = (value: unknown): boolean =>
+  isObject(value) &&
+  typeof value.id === 'string' &&
+  /^q\d+$/.test(value.id) &&
+  typeof value.title === 'string' &&
+  // As short as a list title: a chain started with `after` is named after one.
+  value.title.trim() !== '' &&
+  value.title.length <= MAX_TITLE &&
+  !/[\r\n]/.test(value.title) &&
+  typeof value.place === 'number' &&
+  Number.isInteger(value.place) &&
+  value.place >= 1 &&
+  value.place <= MAX_CHAIN
+
+// The order marks of a stored list; a list from before chains has none.
+const isStoredOrder = (one: Record<string, unknown>): boolean =>
+  (one.after === undefined || (typeof one.after === 'string' && /^c\d+$/.test(one.after))) &&
+  (one.gate === undefined || one.gate === true) &&
+  (one.chain === undefined || isChainMark(one.chain)) &&
+  (one.openedAt === undefined || typeof one.openedAt === 'number')
+
+// The stored ends; a damaged one is left out.
+export const restoreEnds = (stored: unknown): ListEnd[] =>
+  (Array.isArray(stored) ? stored : [])
+    .filter(
+      (one): one is ListEnd =>
+        isObject(one) &&
+        typeof one.id === 'string' &&
+        typeof one.project === 'string' &&
+        typeof one.title === 'string' &&
+        (one.how === 'finished' || one.how === 'closed') &&
+        typeof one.at === 'number' &&
+        (one.gate === undefined || one.gate === true) &&
+        (one.chain === undefined || isChainMark(one.chain)),
+    )
+    .slice(-MAX_ENDS)
+
 // What the store holds may come from an older version or be damaged. Only a
 // list that would pass as a new one is taken back, so one bad entry can
 // neither stop the board nor put a command on the page that the rules
@@ -263,7 +580,8 @@ export const restoreChecklists = (
       Array.isArray(one.steps) &&
       one.steps.length >= 1 &&
       one.steps.length <= MAX_STEPS &&
-      one.steps.every(isStoredStep),
+      one.steps.every(isStoredStep) &&
+      isStoredOrder(one),
   )
 
   return { held, counter: Math.max(typeof counter === 'number' ? counter : 0, ...numbers) }
@@ -271,6 +589,16 @@ export const restoreChecklists = (
 
 const swap = (held: Checklist[], next: Checklist): Checklist[] =>
   held.map(one => (one.id === next.id ? next : one))
+
+// The list a waiting list waits for: "list 2" within its chain, else its id.
+const waitName = (list: Checklist, held: Checklist[]): string => {
+  const before = held.find(one => one.id === list.after)
+  const place = before?.chain !== undefined && before.chain.id === list.chain?.id ? before.chain.place : null
+
+  return place === null ? String(list.after) : `list ${place}`
+}
+const waitingText = (list: Checklist, held: Checklist[]): string =>
+  `That list waits for ${waitName(list, held)} and cannot be worked yet.`
 
 // The orchestrator changes one step: its state, a note for the user, or both.
 export const updateStep = (
@@ -292,6 +620,11 @@ export const updateStep = (
   }
   if (input.note !== undefined && typeof input.note !== 'string') {
     return { error: 'A note is a line of text.' }
+  }
+  if (input.state !== undefined && list.after !== undefined) {
+    return {
+      error: `Checklist ${list.id} waits for ${waitName(list, held)}: only a note can be put on its steps until it opens.`,
+    }
   }
   const changed: HandStep = {
     ...step,
@@ -327,6 +660,7 @@ export const pageStep = (
 ): { held: Checklist[]; checklist: Checklist; said: string; answer: string } | { error: string } => {
   const list = held.find(one => one.id === click.checklist)
   if (list === undefined) return { error: 'That checklist is no longer open.' }
+  if (list.after !== undefined) return { error: waitingText(list, held) }
 
   const index = typeof click.step === 'number' ? click.step - 1 : -1
   const word = typeof click.action === 'string' ? WORDS[click.action] : undefined
@@ -396,6 +730,7 @@ export const runCheck = (
 ): { command: string; title: string; key: string } | { error: string } => {
   const list = held.find(one => one.id === click.checklist)
   if (list === undefined) return { error: 'That checklist is no longer open.' }
+  if (list.after !== undefined) return { error: waitingText(list, held) }
 
   const index = typeof click.step === 'number' ? click.step - 1 : -1
   const step = list.steps[index]

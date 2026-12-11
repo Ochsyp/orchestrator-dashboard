@@ -6,6 +6,29 @@ All notable changes to this project are listed here. The format follows
 
 ## [Unreleased]
 
+### Migration
+
+- The page changed: reload it after the app restart.
+
+### Added
+
+- Hand lists in order. The steps tool posts a chain of lists (`chain` and `lists`, 2 to 8, also
+  of different projects) or one list behind an open one (`after`). Only the first open list of
+  a chain can be worked: the lists after it show greyed in their projects' windows, with what
+  they wait for and their steps behind one click, read-only. A finished list opens the next one;
+  `gate` makes the next one wait for the orchestrator's `go`, and so does a list closed before it
+  was finished. The server refuses a click or a Run on a list that waits.
+- "Needs you", the "Waiting on you" tile and the "Your turn" badge count only lists that can be
+  worked. A project whose hand work only waits shows "Waits", and its card says what for. The
+  queue tool names every chain that waits for the orchestrator.
+- The "Your steps" alert goes out when a list can be worked: at the post, and when a later list
+  opens, unless the user's own click opened it in the last two minutes.
+
+### Fixed
+
+- A checklist kept with `saveAs` keeps the step field `where`, so a command for another machine
+  posted again from the saved list gets no Run button.
+
 ## [1.0.3] - 2026-12-08
 
 ### Migration

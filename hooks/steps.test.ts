@@ -1,18 +1,27 @@
 import { expect, test } from 'claude-code/testing'
 
-import type { Checklist } from '../types'
+import type { Checklist, ListEnd } from '../types'
 import {
   activeIndex,
+  advance,
   closeChecklist,
+  endList,
   fingerprintOf,
+  goList,
   guessAnswerLines,
   NEEDS_ANSWER,
   openChecklist,
   pageStep,
+  postAfter,
+  postChain,
   restoreChecklists,
+  restoreEnds,
   runCheck,
   runResult,
+  savedFormOf,
   updateStep,
+  waitOf,
+  waitWords,
 } from './steps'
 
 const REPOS = ['alpha', 'beta']
@@ -517,4 +526,254 @@ test('closing takes a checklist away, and an unknown one is refused', () => {
 
   expect('held' in closed && closed.held.map(one => one.id)).toEqual(['c2'])
   expect('error' in closeChecklist('c9', held)).toBe(true)
+})
+
+// Lists in order: a chain posted at once, or one list after another.
+const SHORT = (title: string, project = 'alpha') => ({
+  project,
+  title,
+  steps: [{ text: `${title}: first.` }, { text: `${title}: second.` }],
+})
+const chained = (
+  lists: Record<string, unknown>[] = [SHORT('Disk ready', 'beta'), { ...SHORT('Folders'), gate: true }, SHORT('Shares')],
+  held: Checklist[] = [],
+): Checklist[] => {
+  const done = postChain({ chain: 'Server setup', lists }, held, REPOS, NOW, index => `c${held.length + index + 1}`, 'q1')
+  if ('error' in done) throw new Error(done.error)
+
+  return done.held
+}
+const finish = (held: Checklist[], id: string): Checklist[] => {
+  let now = held
+  for (const step of now.find(one => one.id === id)?.steps ?? []) {
+    void step
+    const list = now.find(one => one.id === id)
+    if (list === undefined) break
+    const moved = pageStep(now, { checklist: id, step: activeIndex(list) + 1, action: 'done' }, NOW)
+    if ('error' in moved) throw new Error(moved.error)
+    now = moved.held
+  }
+
+  return now
+}
+const LATER = NOW + 60_000
+
+test('a chain opens its lists one after another, across projects, and only the first can be worked', () => {
+  const held = chained()
+
+  expect(held.map(one => [one.id, one.project, one.after, one.chain?.place, one.gate])).toEqual([
+    ['c1', 'beta', undefined, 1, undefined],
+    ['c2', 'alpha', 'c1', 2, true],
+    ['c3', 'alpha', 'c2', 3, undefined],
+  ])
+  expect(held.every(one => one.chain?.id === 'q1' && one.chain.title === 'Server setup')).toBe(true)
+  // A click or a run on a list that waits is refused, also from a stale page.
+  expect(pageStep(held, { checklist: 'c2', step: 1, action: 'done' }, NOW)).toEqual({
+    error: 'That list waits for list 1 and cannot be worked yet.',
+  })
+  expect(pageStep(held, { checklist: 'c2', step: 1, action: 'skip' }, NOW)).toMatchObject({ error: expect.any(String) })
+  const run = chained([SHORT('First'), { project: 'alpha', title: 'Second', steps: [{ text: 'x', command: 'ls' }] }])
+  expect(runCheck(run, { checklist: 'c2', step: 1, fingerprint: fingerprintOf('c2', 1, 'ls') }, new Set())).toEqual({
+    error: 'That list waits for list 1 and cannot be worked yet.',
+  })
+  // The orchestrator may put a note on a step of a waiting list, but not move it.
+  expect('held' in updateStep({ id: 'c2', step: 1, note: 'Have the cable ready.' }, held, NOW)).toBe(true)
+  expect(updateStep({ id: 'c2', step: 1, state: 'done' }, held, NOW)).toEqual({
+    error: 'Checklist c2 waits for list 1: only a note can be put on its steps until it opens.',
+  })
+})
+
+test('a finished list opens the next one, and the end is remembered', () => {
+  const finished = finish(chained(), 'c1')
+  const moved = advance(finished, [], LATER)
+
+  expect(moved.held.map(one => [one.id, one.after, one.openedAt])).toEqual([
+    ['c2', undefined, LATER],
+    ['c3', 'c2', undefined],
+  ])
+  expect(moved.opened.map(one => [one.list.id, one.after])).toEqual([['c2', 'c1']])
+  expect(moved.finished.map(one => one.id)).toEqual(['c1'])
+  expect(moved.ends).toEqual([
+    { id: 'c1', project: 'beta', title: 'Disk ready', how: 'finished', at: LATER, chain: { id: 'q1', title: 'Server setup', place: 1 } },
+  ])
+  // Nothing changed: nothing opens, nothing ends.
+  const again = advance(moved.held, moved.ends, LATER)
+  expect([again.opened, again.finished, again.ends]).toEqual([[], [], moved.ends])
+})
+
+test('a failed step keeps the next list waiting, and says why', () => {
+  const held = chained()
+  const failed = pageStep(held, { checklist: 'c1', step: 1, action: 'failed' }, NOW)
+  if ('error' in failed) throw new Error(failed.error)
+  const c2 = failed.held.find(one => one.id === 'c2')
+  if (c2 === undefined) throw new Error('no c2')
+  const wait = waitOf(c2, failed.held, [])
+
+  expect(wait).toEqual({ after: 'c1', why: 'failed', before: { id: 'c1', project: 'beta', title: 'Disk ready', place: 1 } })
+  expect(waitWords(c2, wait)).toBe('Waits for list 1 (a step did not work)')
+  expect(advance(failed.held, [], NOW).opened).toEqual([])
+})
+
+test('after a gate the chain waits for the orchestrator, and go opens the next list', () => {
+  const first = advance(finish(chained(), 'c1'), [], NOW)
+  const gated = advance(finish(first.held, 'c2'), first.ends, LATER)
+  const c3 = gated.held.find(one => one.id === 'c3')
+  if (c3 === undefined) throw new Error('no c3')
+
+  expect(gated.opened).toEqual([])
+  expect(gated.ends.at(-1)).toMatchObject({ id: 'c2', how: 'finished', gate: true })
+  expect(waitWords(c3, waitOf(c3, gated.held, gated.ends))).toBe('Waits for the orchestrator to check list 2')
+
+  const gone = goList('c3', gated.held, gated.ends, LATER)
+  expect('held' in gone && gone.held.map(one => [one.id, one.after, one.openedAt])).toEqual([['c3', undefined, LATER]])
+  // go opens only a list that stands: not one that does not wait, nor one
+  // whose list before it is still open and opens it by itself.
+  expect(goList('c1', chained(), [], NOW)).toEqual({ error: 'Checklist c1 does not wait.' })
+  expect(goList('c2', chained(), [], NOW)).toEqual({
+    error: 'Checklist c2 waits for c1, which is still open: it opens by itself when c1 is finished.',
+  })
+  expect(goList('c9', chained(), [], NOW)).toEqual({ error: 'No open checklist "c9".' })
+})
+
+test('a list closed before it is finished leaves the chain standing until go', () => {
+  const held = chained()
+  const closed = closeChecklist('c1', held)
+  if ('error' in closed) throw new Error(closed.error)
+  const ends = endList([], held[0] as Checklist, 'closed', NOW)
+  const moved = advance(closed.held, ends, NOW)
+  const c2 = moved.held.find(one => one.id === 'c2')
+  if (c2 === undefined) throw new Error('no c2')
+
+  expect(moved.opened).toEqual([])
+  expect(waitWords(c2, waitOf(c2, moved.held, moved.ends))).toBe('Waits: list 1 was closed before it was finished')
+  expect('held' in goList('c2', moved.held, moved.ends, NOW)).toBe(true)
+})
+
+test('a list whose list before it is unknown stands, says so, and never opens by itself', () => {
+  const [lone] = opened()
+  const waiting = { ...(lone as Checklist), id: 'c5', after: 'c4' }
+  const moved = advance([waiting], [], NOW)
+
+  expect(moved.opened).toEqual([])
+  expect(waitWords(waiting, waitOf(waiting, moved.held, []))).toBe('Waits for c4, which the dashboard no longer knows')
+  expect('held' in goList('c5', moved.held, [], NOW)).toBe(true)
+})
+
+test('a chain is checked whole before anything is posted', () => {
+  const post = (input: Record<string, unknown>, held: Checklist[] = []) =>
+    postChain(input, held, REPOS, NOW, index => `c${index + 1}`, 'q1')
+  const two = [SHORT('One'), SHORT('Two')]
+
+  expect(post({ chain: 'Ab', lists: two })).toEqual({ error: 'A chain has a title of 3 to 80 characters on one line.' })
+  expect(post({ chain: 'a\nb c', lists: two })).toMatchObject({ error: expect.any(String) })
+  expect(post({ chain: 'x'.repeat(81), lists: two })).toMatchObject({ error: expect.any(String) })
+  expect(post({ chain: 'Today', lists: [SHORT('One')] })).toEqual({ error: 'A chain has 2 to 8 lists, in order.' })
+  expect(post({ chain: 'Today', lists: Array.from({ length: 9 }, (_, i) => SHORT(`L${i}`)) })).toMatchObject({
+    error: 'A chain has 2 to 8 lists, in order.',
+  })
+  // One bad list refuses the whole chain, and says which.
+  expect(post({ chain: 'Today', lists: [SHORT('One'), { project: 'alpha', title: 'Two', steps: [] }] })).toEqual({
+    error: 'List 2: A checklist has 1 to 20 steps.',
+  })
+  expect(post({ chain: 'Today', lists: [SHORT('One'), { ...SHORT('Two'), gate: 'yes' }] })).toEqual({
+    error: 'List 2: "gate" is true or false.',
+  })
+  expect(post({ chain: 'Today', lists: [SHORT('One'), { ...SHORT('Two'), after: 'c1' }] })).toEqual({
+    error: 'List 2: a list in a chain waits for the one before it; it takes no "after".',
+  })
+  // The first list is worked at once, so it counts against its project's three.
+  const full = opened(INPUT, opened(INPUT, opened()))
+  expect(post({ chain: 'Today', lists: two }, full)).toEqual({
+    error: 'alpha already has 3 open checklists. Close one first.',
+  })
+  // Lists that wait do not count against the three; they count against 20 in all.
+  expect('held' in post({ chain: 'Today', lists: [SHORT('One', 'beta'), SHORT('Two')] }, full)).toBe(true)
+  const many = Array.from({ length: 20 }, (_, i) => ({ ...(full[0] as Checklist), id: `w${i}`, after: 'c1' }))
+  expect(post({ chain: 'Today', lists: [SHORT('One', 'beta'), SHORT('Two')] }, [...full, ...many])).toEqual({
+    error: 'At most 20 lists may wait at once. Close some first.',
+  })
+})
+
+test('after puts a list behind an open one, of any project, at the end of its chain', () => {
+  const [lone] = opened(SHORT('Disk ready', 'beta'))
+  const single = postAfter({ ...SHORT('Folders'), after: 'c1' }, [lone as Checklist], REPOS, NOW, 'c2', 'q1')
+  if ('error' in single) throw new Error(single.error)
+
+  // The list it waits for becomes the head of a new chain named after it.
+  expect(single.isNewChain).toBe(true)
+  expect(single.held.map(one => [one.id, one.after, one.chain])).toEqual([
+    ['c1', undefined, { id: 'q1', title: 'Disk ready', place: 1 }],
+    ['c2', 'c1', { id: 'q1', title: 'Disk ready', place: 2 }],
+  ])
+  // A list after one in a chain joins that chain's end.
+  const chain = chained()
+  const joined = postAfter({ ...SHORT('Extra'), after: 'c1' }, chain, REPOS, NOW, 'c4', 'q2')
+  if ('error' in joined) throw new Error(joined.error)
+  expect(joined.isNewChain).toBe(false)
+  expect(joined.checklist).toMatchObject({ id: 'c4', after: 'c3', chain: { id: 'q1', place: 4 } })
+
+  expect(postAfter({ ...SHORT('X'), after: 'c9' }, chain, REPOS, NOW, 'c4', 'q2')).toEqual({
+    error: '"after" names an open checklist, such as c1; there is no open checklist "c9".',
+  })
+  // A chain holds at most 8 lists.
+  const eight = chained(Array.from({ length: 8 }, (_, i) => SHORT(`L${i}`)))
+  expect(postAfter({ ...SHORT('Ninth'), after: 'c1' }, eight, REPOS, NOW, 'c9', 'q2')).toEqual({
+    error: 'A chain holds at most 8 lists.',
+  })
+})
+
+test('stored lists with their order come back; a damaged order mark drops its list, and old lists are unchanged', () => {
+  const held = chained()
+  const back = restoreChecklists(JSON.parse(JSON.stringify(held)), null, 3)
+
+  expect(back.held).toEqual(held)
+  const bad = (change: Record<string, unknown>) =>
+    restoreChecklists([{ ...(held[1] as Checklist), ...change }], null, 3).held
+  expect(bad({ after: 7 })).toEqual([])
+  expect(bad({ gate: false })).toEqual([])
+  expect(bad({ chain: { id: 'q1', title: 'a\nb', place: 1 } })).toEqual([])
+  expect(bad({ chain: { id: 'q1', title: 'Fine', place: 0 } })).toEqual([])
+  expect(bad({ openedAt: 'then' })).toEqual([])
+  // A list from before chains has none of the new fields, and is worked as before.
+  const old = opened()
+  expect(restoreChecklists(JSON.parse(JSON.stringify(old)), null, 1).held).toEqual(old)
+
+  const ends: ListEnd[] = [{ id: 'c1', project: 'beta', title: 'Disk ready', how: 'finished', at: NOW, gate: true }]
+  expect(restoreEnds([...ends, { id: 7 }, 'x', { ...ends[0], how: 'lost' }])).toEqual(ends)
+  expect(restoreEnds(undefined)).toEqual([])
+})
+
+test('only the last 50 ends are kept', () => {
+  const [list] = opened()
+  let ends: ListEnd[] = []
+  for (let index = 0; index < 55; index += 1) ends = endList(ends, { ...(list as Checklist), id: `c${index}` }, 'closed', NOW)
+
+  expect(ends).toHaveLength(50)
+  expect(ends[0]?.id).toBe('c5')
+})
+
+test('a saved list keeps every step field the tool accepts, "where" too', () => {
+  const steps = [
+    { text: 'Look at the light.', check: true, asks: 'yes or no', asksLines: 1 },
+    { text: 'Fetch the tag.', command: 'git fetch --tags', where: 'on the server', cannotUndo: true, asks: 'what it printed', asksLines: 4 },
+    { text: 'Plug it in.' },
+  ]
+  const [list] = opened({ project: 'alpha', title: 'Saved', steps })
+  const saved = savedFormOf(list as Checklist)
+
+  expect(saved).toEqual({ title: 'Saved', steps })
+  // Posted again from the saved form, the steps are the same.
+  const [again] = opened({ project: 'alpha', ...saved })
+  expect(again?.steps).toEqual(list?.steps)
+})
+
+test('a chain named after a list with a short title survives a restart', () => {
+  const [lone] = opened({ ...SHORT('OK'), title: 'OK' })
+  const after = postAfter({ ...SHORT('Next'), after: 'c1' }, [lone as Checklist], REPOS, NOW, 'c2', 'q1')
+  if ('error' in after) throw new Error(after.error)
+
+  expect(after.checklist.chain?.title).toBe('OK')
+  expect(restoreChecklists(JSON.parse(JSON.stringify(after.held)), null, 2).held).toEqual(after.held)
+  const ends = endList([], after.held[0] as Checklist, 'finished', NOW)
+  expect(restoreEnds(ends)).toEqual(ends)
 })
