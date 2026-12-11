@@ -446,7 +446,7 @@ test('a row that goes away while it is open hands over to the next list of its c
   const draw = page.match(/^const drawWaits = [\s\S]*?\n\}\n/m)
   assert.ok(draw, 'page.html defines drawWaits')
   // Only a row that was open hands over, and the next list's row is opened.
-  assert.match(draw[0], /if \(key\.startsWith\('steps:'\) && winOpen\.has\(key\)\) handed = nextAfter\(rowNext\.get\(key\), allLists, one\.repo\)/)
+  assert.match(draw[0], /if \(key\.startsWith\('steps:'\) && winOpen\.has\(key\)\) \{\n\s*const gone = rowNext\.get\(key\)\n\s*handed = nextAfter\(gone, allLists, one\.repo\) \|\| chainDoneOf\(gone, Boolean\(gone\) && endClicks\.has\(gone\.id\)\)/)
   assert.match(draw[0], /winOpen\.add\(handed\.open\)/)
   assert.match(draw[0], /rowNext\.set\(wait\.key, list\)/)
   // The line for a next list of another project is read out, and goes when the window closes or shows another project.
@@ -473,4 +473,54 @@ test('the line read out for a step is stale once the step in front moves on or t
     assert.ok(fn, `page.html defines ${name}`)
     assert.match(fn[0], /clearStepSaid\(\)/)
   }
+})
+
+// The heading of the step card, as the page draws it.
+const headOf = new Function(
+  'el',
+  'document',
+  'winOpen',
+  `${['STATE_WORDS', 'ENDED_WORDS', 'navOf', 'stepLineOf', 'cardHead'].map(source).join('\n')}
+const goTo = () => {}
+return cardHead`,
+)(fakeEl, fakeDocument, new Set())
+
+test('a list in a chain is named once in its open row: the chain line names it, the card heading does not', () => {
+  const { roadOf } = roadFns
+  const list = { ...CARD_LIST, before: CARD_BEFORE }
+  const road = roadOf(list, CARD_QUEUED)
+  const texts = node => tree(node).map(one => one.text).filter(Boolean)
+
+  // The chain line marks this list: the heading keeps its place and the step line.
+  const named = texts(headOf(list, road, 4, 4, true))
+  assert.equal(named.includes('Replace the image'), false)
+  assert.ok(named.includes('List 1 of 2'))
+  assert.ok(named.includes('Step 2 of 3 · on the board · about 25 minutes'))
+  // Another step of the same list, looked at: still named once.
+  assert.equal(texts(headOf(list, road, 5, 4, true)).includes('Replace the image'), false)
+  // Another list looked at: its title says which one.
+  assert.ok(texts(headOf(list, road, 6, 4, true)).includes('Media paths'))
+  assert.ok(texts(headOf(list, road, 1, 4, true)).includes('Disk ready'))
+  // No chain line: the heading names the list.
+  assert.ok(texts(headOf(list, road, 4, 4, false)).includes('Replace the image'))
+  // The window passes whether its row shows the chain line.
+  assert.match(page, /\.\.\.stepCard\(list, queued, Boolean\(wait\.chain\)\)/)
+})
+
+const chainDoneOf = new Function(`${source('chainDoneOf')}\nreturn chainDoneOf`)()
+
+test('after the last Done of a chain, the window says the whole chain is done', () => {
+  const last = { id: 'c3', chain: 'Server setup, list 3 of 3', place: 'list 3 of 3', nextList: null }
+
+  assert.deepEqual(chainDoneOf(last, true), { line: 'Server setup: all 3 lists done' })
+  // Not after the user's own Done in this window, not the last list, or no chain: nothing.
+  assert.equal(chainDoneOf(last, false), null)
+  assert.equal(chainDoneOf({ ...last, place: 'list 2 of 3', chain: 'Server setup, list 2 of 3' }, true), null)
+  assert.equal(chainDoneOf({ ...last, nextList: 'c4' }, true), null)
+  assert.equal(chainDoneOf({ id: 'c5', chain: null, place: null, nextList: null }, true), null)
+  assert.equal(chainDoneOf(undefined, true), null)
+  // The click on a list's last step is what counts.
+  assert.match(page, /if \(action !== 'failed' && step\.number === list\.steps\.length\) endClicks\.add\(list\.id\)/)
+  // A line without a project to open has no button.
+  assert.match(page, /if \(note\.to\) \{/)
 })

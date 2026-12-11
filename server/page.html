@@ -1149,9 +1149,12 @@ const isSaidStale = (said, lists) => {
   return !front || front.number !== said.number
 }
 
-// The line that names the next list of the chain in another project, until
-// the window closes or shows another project: { repo, text, to } or null.
+// The line that names the next list of the chain in another project, or
+// says the chain is done, until the window closes or shows another project:
+// { repo, text, to } or null; `to` is the project its button opens, or null.
 let nextNote = null
+// The lists whose last step the user marked done or skipped on this page.
+const endClicks = new Set()
 
 const clearStepSaid = () => {
   stepSaid = null
@@ -1426,6 +1429,7 @@ const stepNow = (list, step) => {
     button.onclick = () => {
       if (action === 'done' && isBlank()) return
       stepAsked.add(key)
+      if (action !== 'failed' && step.number === list.steps.length) endClicks.add(list.id)
       draw()
       const answer = action === 'done' && asks ? { answer: typed.text } : {}
       act({ type: 'step', checklist: list.id, step: step.number, action, ...answer }).then(isTaken => {
@@ -1632,12 +1636,16 @@ const goTo = (list, road, to, current, isKey) => {
 
 // The card's head: the list's title with its place in a chain, the step
 // line, and Previous and Next, which only look.
-const cardHead = (list, road, at, current) => {
+// `isNamed`: the chain line above marks this list, so on its own steps the
+// heading gives only its place; another list's title still says which it is.
+const cardHead = (list, road, at, current, isNamed) => {
   const entry = road[at]
   const head = el('div', 'shead')
   const name = el('div', 'sname')
-  const title = el('div', 'stitle', entry.list.title)
-  if (entry.list.place) title.append(el('span', 'splace', ' · ' + entry.list.place))
+  const isOnce = Boolean(isNamed) && entry.list.id === list.id && Boolean(entry.list.place)
+  const place = entry.list.place || ''
+  const title = isOnce ? el('div', 'stitle', place.charAt(0).toUpperCase() + place.slice(1)) : el('div', 'stitle', entry.list.title)
+  if (entry.list.place && !isOnce) title.append(el('span', 'splace', ' · ' + entry.list.place))
   const line = el('div', 'sline', stepLineOf(entry, at === current))
   line.tabIndex = -1
   line.dataset.fkey = 'sline:' + list.id
@@ -1661,7 +1669,7 @@ const cardHead = (list, road, at, current) => {
 // answer given. Nothing on it can be pressed but Copy, so no step but the
 // current one can be marked. A step of another list, one that waits or the
 // one before, is greyed.
-const lookCard = (list, road, at, current, look) => {
+const lookCard = (list, road, at, current, look, isNamed) => {
   const entry = road[at]
   const step = entry.step
   const card = el('div', 'wstep scard' + (entry.isQueued || entry.isEnded ? ' other' : ''))
@@ -1675,7 +1683,7 @@ const lookCard = (list, road, at, current, look) => {
     node.append(el('span', '', band.text), back)
     card.append(node)
   }
-  card.append(cardHead(list, road, at, current))
+  card.append(cardHead(list, road, at, current, isNamed))
   if (entry.isQueued) card.append(el('p', 'swaits', entry.list.waits))
   if (entry.isEnded) {
     const ended = el('p', 'swaits', entry.list.ended)
@@ -1690,15 +1698,15 @@ const lookCard = (list, road, at, current, look) => {
 
 // One checklist in "Now": its card shows the current step, or the step the
 // user looks at. `queued` holds the lists that wait, to read on into.
-const stepCard = (list, queued) => {
+const stepCard = (list, queued, isNamed) => {
   const road = roadOf(list, queued)
   const current = road.findIndex(entry => entry.list === list && entry.step.isActive)
   if (current < 0) return []
   const look = stepLooks.get(list.id) || null
   const at = lookAt(road, look, current)
   if (at === current) stepLooks.delete(list.id)
-  const card = at === current ? el('div', 'wstep scard') : lookCard(list, road, at, current, look)
-  if (at === current) card.append(cardHead(list, road, current, current), stepNow(list, road[current].step))
+  const card = at === current ? el('div', 'wstep scard') : lookCard(list, road, at, current, look, isNamed)
+  if (at === current) card.append(cardHead(list, road, current, current, isNamed), stepNow(list, road[current].step))
   card.addEventListener('keydown', event => {
     if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return
     if (event.target instanceof Element && event.target.closest('input, textarea, select, [contenteditable]')) return
@@ -2208,6 +2216,15 @@ const nextAfter = (gone, lists, repo) => {
   return { line: 'Next: ' + next.title + ' (' + next.project + ') is open now', repo: next.project }
 }
 
+// The line after the user's own Done on the last step of a chain's last
+// list: "Server setup: all 3 lists done"; null for any other list.
+const chainDoneOf = (gone, isClicked) => {
+  if (!isClicked || !gone || !gone.chain || !gone.place || gone.nextList) return null
+  const size = /^list (\d+) of (\d+)$/.exec(gone.place)
+  if (!size || size[1] !== size[2] || !gone.chain.endsWith(', ' + gone.place)) return null
+  return { line: gone.chain.slice(0, -(', ' + gone.place).length) + ': all ' + size[2] + ' lists done' }
+}
+
 const drawNowNext = () => {
   const box = winEl('now-next')
   const note = nextNote && nextNote.repo === openRepo ? nextNote : null
@@ -2215,10 +2232,12 @@ const drawNowNext = () => {
   fill(box, JSON.stringify(note), () => {
     if (!note) return []
     const line = el('p', 'wq', note.text + ' ')
-    const open = el('button', 'wback', 'Open ' + note.to)
-    open.type = 'button'
-    open.onclick = () => openWin(note.to)
-    line.append(open)
+    if (note.to) {
+      const open = el('button', 'wback', 'Open ' + note.to)
+      open.type = 'button'
+      open.onclick = () => openWin(note.to)
+      line.append(open)
+    }
     return [line]
   })
 }
@@ -2236,14 +2255,17 @@ const drawWaits = (one, waits, said) => {
     if (keys.has(key)) continue
     hadFocus = hadFocus || entry.node.contains(document.activeElement)
     wasOpen = wasOpen || (key.startsWith('question:') && winOpen.has(key))
-    if (key.startsWith('steps:') && winOpen.has(key)) handed = nextAfter(rowNext.get(key), allLists, one.repo)
+    if (key.startsWith('steps:') && winOpen.has(key)) {
+      const gone = rowNext.get(key)
+      handed = nextAfter(gone, allLists, one.repo) || chainDoneOf(gone, Boolean(gone) && endClicks.has(gone.id))
+    }
     winOpen.delete(key)
     rowNext.delete(key)
     entry.node.remove()
     waitRows.delete(key)
   }
   if (handed && handed.open) winOpen.add(handed.open)
-  if (handed && handed.line) nextNote = { repo: one.repo, text: handed.line, to: handed.repo }
+  if (handed && handed.line) nextNote = { repo: one.repo, text: handed.line, to: handed.repo || null }
   // An answered question that was open hands over to the next one that
   // waits, so the keys 1 to 4 go on answering as before.
   const questions = waits.filter(wait => wait.kind === 'question' && !sent.has(wait.decision))
@@ -2303,7 +2325,7 @@ const drawWaits = (one, waits, said) => {
     const sig = JSON.stringify([plain, { ...wait, age: '' }, said, [...runAsked.keys()], [...stepAsked], queued, seen, look])
     fill(entry.body, sig, () => [
       ...(wait.chain ? [chainBlock(one.repo, wait, queued)] : []),
-      ...stepCard(list, queued),
+      ...stepCard(list, queued, Boolean(wait.chain)),
       ...said.map(text => el('div', 'bad', text)),
     ])
     if (isOpen) for (const code of entry.body.querySelectorAll('code[data-fold]')) measureFold(code)
@@ -2311,9 +2333,9 @@ const drawWaits = (one, waits, said) => {
     for (const node of entry.body.querySelectorAll('[data-ended]')) setText(node, list.before ? list.before.ended : '')
   })
   drawNowNext()
-  const moved = handed && (handed.open ? waitRows.has(handed.open) : handed.line)
+  const moved = handed && (handed.open ? waitRows.has(handed.open) : handed.repo)
   if (hadFocus && !next && !moved) winEl('view-now').focus({ preventScroll: true })
-  if (hadFocus && handed && handed.line) {
+  if (hadFocus && handed && handed.repo) {
     const button = winEl('now-next').querySelector('button')
     if (button) button.focus({ preventScroll: true })
   }

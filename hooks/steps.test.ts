@@ -441,6 +441,22 @@ test('a command runs only for the current step, with the fingerprint the page wa
   expect(check({}, new Set(['c1:2']))).toEqual({ error: 'That command is already running.' })
 })
 
+test('a Run click from a page that has not caught up is marked late; one that needs the user is not', () => {
+  const start = opened()
+  const moved = pageStep(start, { checklist: 'c1', step: 1, action: 'done' }, NOW)
+  if ('error' in moved) throw new Error(moved.error)
+  const held = moved.held
+  const check = (part: Record<string, unknown>) =>
+    runCheck(held, { checklist: 'c1', step: 2, fingerprint: print(held, 2), ...part }, new Set())
+
+  // Gone, or no longer the step in front: nothing for the user to do.
+  expect(check({ checklist: 'c9' })).toEqual({ error: 'That checklist is no longer open.', isLate: true })
+  expect(check({ step: 1, fingerprint: print(held, 1) })).toEqual({ error: 'That step is not the current one any more.', isLate: true })
+  // A changed command, or one already running: said.
+  expect('isLate' in check({ fingerprint: 'something else' })).toBe(false)
+  expect('isLate' in runCheck(held, { checklist: 'c1', step: 2, fingerprint: print(held, 2) }, new Set(['c1:2']))).toBe(false)
+})
+
 test('the fingerprint changes with the checklist, the step and the command', () => {
   const base = fingerprintOf('c1', 2, 'git status')
 
@@ -576,6 +592,7 @@ test('a chain opens its lists one after another, across projects, and only the f
   const run = chained([SHORT('First'), { project: 'alpha', title: 'Second', steps: [{ text: 'x', command: 'ls' }] }])
   expect(runCheck(run, { checklist: 'c2', step: 1, fingerprint: fingerprintOf('c2', 1, 'ls') }, new Set())).toEqual({
     error: 'That list waits for list 1 and cannot be worked yet.',
+    isLate: true,
   })
   // The orchestrator may put a note on a step of a waiting list, but not move it.
   expect('held' in updateStep({ id: 'c2', step: 1, note: 'Have the cable ready.' }, held, NOW)).toBe(true)
@@ -975,6 +992,7 @@ test('no click, run, step change or go acts on the kept list: it is not open', (
   }
   expect(runCheck(first.held, { checklist: 'c1', step: 1, fingerprint: fingerprintOf('c1', 1, 'ls') }, new Set())).toEqual({
     error: 'That checklist is no longer open.',
+    isLate: true,
   })
   expect(updateStep({ id: 'c1', step: 1, state: 'waiting' }, first.held, LATER)).toEqual({ error: 'No open checklist "c1".' })
   expect(goList('c1', first.held, first.ends, LATER)).toEqual({ error: 'No open checklist "c1".' })
