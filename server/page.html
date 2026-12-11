@@ -154,7 +154,9 @@ button.chip.warn{background:var(--ybg);color:var(--yink)}
 .qrow{display:block;width:100%;text-align:left;padding:12px 16px;margin:0;border-color:transparent;border-radius:12px;background:var(--card)}
 .hside{display:flex;align-items:center;gap:12px}
 .cmd{display:flex;gap:8px;align-items:flex-start;margin:8px 0 0}
-.cmd code{user-select:all;flex:1;min-width:0;font-family:ui-monospace,Consolas,monospace;font-size:13px;padding:6px 10px;border-radius:8px;background:rgba(127,127,127,.16);white-space:pre-wrap;overflow-wrap:anywhere}
+/* A command wraps at spaces first; a word wider than the block breaks too.
+   Its line height is in pixels, so the script can count its lines. */
+.cmd code{user-select:all;flex:1;min-width:0;font-family:ui-monospace,Consolas,monospace;font-size:13px;line-height:20px;padding:6px 10px;border-radius:8px;background:rgba(127,127,127,.16);white-space:pre-wrap;overflow-wrap:break-word;word-break:normal}
 .out{margin:8px 0 0;padding:8px 10px;border-radius:8px;background:rgba(127,127,127,.12);font-family:ui-monospace,Consolas,monospace;font-size:12px;white-space:pre-wrap;overflow-wrap:anywhere;max-height:260px;overflow:auto}
 .out .oh{display:block;font-family:inherit;color:var(--muted);margin-bottom:4px}
 /* The bands of a restart the user asked for and of "Hold all": a filled
@@ -322,12 +324,48 @@ div.wline .c::before{content:none}
 /* The step of hand work in front of the user, and the others as plain lines. */
 .wstep{display:flex;flex-direction:column;gap:8px;min-width:0}
 .wstep .who{display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:13px;color:var(--ink2)}
-.wstep .big{font-weight:500;overflow-wrap:anywhere;text-wrap:pretty}
-.wstep .nt{font-size:13px;color:var(--ink2)}
+.wstep .nt{margin:0;font-size:13px;color:var(--ink2)}
+/* The step card: one bold line (the list), a quiet step line, the text in
+   body type, and the warning as the one coloured block. Nothing moves: the
+   page refreshes by itself. */
+.scard{gap:12px}
+.shead{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:4px 16px}
+.sname{flex:1 1 240px;min-width:0}
+.stitle{font-weight:600;overflow-wrap:anywhere;text-wrap:balance}
+.splace{font-weight:400;color:var(--ink2)}
+.sline{font-size:13px;color:var(--ink2);border-radius:4px}
+.snav{display:flex;flex:none;gap:4px;margin-right:-8px}
+.snav button,.sband button{padding:4px 8px;border:0;background:none;font-size:13px;color:var(--ink2);border-radius:4px}
+.snav button:hover:not(:disabled),.sband button:hover:not(:disabled){background:none;color:var(--ink);text-decoration:underline;text-underline-offset:3px}
+.snav button:active:not(:disabled),.sband button:active:not(:disabled){transform:none}
+.snav button:disabled{color:var(--muted);opacity:.6}
+.sband{display:flex;flex-wrap:wrap;align-items:center;gap:0 8px;padding:2px 4px 2px 12px;border-radius:4px;background:rgba(127,127,127,.12);font-size:13px;color:var(--ink2)}
+.sband button{color:var(--ink);text-decoration:underline;text-underline-offset:3px}
+.stext{max-width:68ch;overflow-wrap:break-word;text-wrap:pretty}
+.stext p,.stext ul,.stext ol{margin:0}
+.stext > :not(:first-child){margin-top:8px}
+.stext ul,.stext ol{padding-left:22px}
+.stext li + li{margin-top:2px}
+.stext code{font-family:ui-monospace,Consolas,monospace;font-size:.87em;padding:1px 4px;border-radius:4px;background:rgba(127,127,127,.16);overflow-wrap:anywhere}
+.stext a{color:var(--done);text-underline-offset:3px;overflow-wrap:anywhere}
+.stext a::after{content:"\2009↗" / ""}
+.swarn{max-width:68ch;margin:0;padding:6px 12px;border-left:3px solid currentColor;border-radius:0 4px 4px 0;background:var(--ybg);color:var(--yink);text-wrap:pretty}
+.swarn code{font-family:ui-monospace,Consolas,monospace;font-size:.87em}
+.sexp{display:flex;flex-direction:column;gap:2px}
+.sexp .sh,.swaits{margin:0;font-size:13px;color:var(--ink2)}
+.sans{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+.scard.queued .stitle,.scard.queued .stext{color:var(--ink2)}
+.cmd .cwrap{display:flex;flex:1;flex-direction:column;align-items:flex-start;gap:2px;min-width:0}
+.cmd .cwrap code{align-self:stretch}
+/* Folded to 6 lines: the clip ends at the padding, so the space under the
+   sixth line is a border, which shows no seventh. */
+.cmd code.folded{max-height:132px;overflow:hidden;padding-bottom:0;border-bottom:6px solid transparent}
+/* The steps of a list that waits, to read ahead. */
 .wplain{margin:0;padding:0;list-style:none;columns:auto}
-.wplain li{margin:2px 0;font-size:13px;color:var(--ink2);overflow-wrap:anywhere}
-.wplain code.later{display:block;margin:2px 0 4px 18px;font-family:ui-monospace,Consolas,monospace;font-size:13px;color:var(--muted);overflow-wrap:anywhere}
-.wplain .ans{display:block;margin:2px 0 4px 18px;white-space:pre-wrap}
+.wplain li{display:grid;grid-template-columns:auto minmax(0,1fr);gap:0 6px;margin:2px 0;font-size:13px;color:var(--ink2);overflow-wrap:anywhere}
+.wplain li > :not(.n){grid-column:2}
+.wplain code.later{display:block;margin:2px 0 4px;font-family:ui-monospace,Consolas,monospace;font-size:13px;color:var(--muted);overflow-wrap:anywhere}
+.wplain .ans{display:block;margin:2px 0 4px;white-space:pre-wrap}
 /* Lists in order: what is done, the list in front, and greyed the lists that
    wait, whose steps open below them to read only. */
 .wchain{display:flex;flex-direction:column;gap:4px;margin:0;padding:0;list-style:none;columns:auto}
@@ -540,6 +578,7 @@ summary{padding:3px 0}
         <p id="win-caption" class="wq"></p>
       </div>
       <p id="win-link" class="wwarn" role="status" hidden></p>
+      <p id="win-step-said" class="sr" role="status"></p>
     </div>
     <p id="win-old" class="wold" hidden>This window needs the newer dashboard: restart the Claude app once.</p>
     <div id="win-tabs" class="wtabs" role="tablist" aria-label="Views of this project">
@@ -1092,61 +1131,232 @@ const fitBox = box => {
   if (box.scrollHeight > box.clientHeight) box.style.height = (box.scrollHeight + box.offsetHeight - box.clientHeight) + 'px'
 }
 
-// The step of a checklist in front of the user, with everything it has: its
-// command and buttons, what the last run left, and "Did not work". A command
-// is shown exactly as it will be typed; a Run click sends only its
+// Where each step card looks, by checklist: the list and step it shows
+// read-only, and the number of the current step when the look began. Kept
+// between boards, so a refresh never pulls the user away.
+const stepLooks = new Map()
+
+// The pieces of a step's text: `code`, **bold** and links. Only http and
+// https become links, written as [words](https://…) or bare.
+const STEP_PIECES = /(`[^`]+`)|(\*\*[^*]+\*\*)|\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s<>"'`]+)/gi
+
+// A dot, comma or quote at the end of a bare address ends the sentence, and
+// a bracket the address did not open belongs to the text around it.
+const trimUrl = url => {
+  let end = url
+  const count = mark => end.split(mark).length - 1
+  for (;;) {
+    const last = end.slice(-1)
+    if (/[.,;:!?'"]/.test(last)) end = end.slice(0, -1)
+    else if (last === ')' && count('(') < count(')')) end = end.slice(0, -1)
+    else if (last === ']' && count('[') < count(']')) end = end.slice(0, -1)
+    else return end
+  }
+}
+
+// A bare link shows its host and path, without the scheme.
+const linkOf = (href, words) => {
+  let url = null
+  try { url = new URL(href) } catch { url = null }
+  if (!url || (url.protocol !== 'https:' && url.protocol !== 'http:')) {
+    return { kind: 'text', text: words === null ? href : '[' + words + '](' + href + ')' }
+  }
+  return { kind: 'link', href: url.href, text: words === null ? href.replace(/^https?:\/\//i, '').replace(/\/$/, '') : words }
+}
+
+const stepPieces = line => {
+  const pieces = []
+  const text = piece => { if (piece !== '') pieces.push({ kind: 'text', text: piece }) }
+  let last = 0
+  for (const match of line.matchAll(STEP_PIECES)) {
+    text(line.slice(last, match.index))
+    last = match.index + match[0].length
+    if (match[1]) pieces.push({ kind: 'code', text: match[1].slice(1, -1) })
+    else if (match[2]) pieces.push({ kind: 'strong', text: match[2].slice(2, -2) })
+    else if (match[3]) pieces.push(linkOf(match[4], match[3]))
+    else {
+      const href = trimUrl(match[5])
+      pieces.push(linkOf(href, null))
+      last = match.index + href.length
+    }
+  }
+  text(line.slice(last))
+  return pieces
+}
+
+// Every piece is set as text, so nothing in a step can become markup. A link
+// opens in a new tab and leaves this page no way back to it.
+const drawPieces = (pieces, into) => {
+  for (const piece of pieces) {
+    if (piece.kind === 'code') into.append(el('code', '', piece.text))
+    else if (piece.kind === 'strong') into.append(el('strong', '', piece.text))
+    else if (piece.kind === 'link') {
+      const link = el('a', '', piece.text)
+      link.href = piece.href
+      link.target = '_blank'
+      link.rel = 'noopener noreferrer'
+      into.append(link)
+    } else into.append(document.createTextNode(piece.text))
+  }
+  return into
+}
+
+// A step's text as elements: paragraphs (an empty line between), line
+// breaks, short lists ("- " or "1. ") and the pieces above. A step has one
+// level, so a heading, a quote or a fence is drawn as a plain line.
+const stepMarkdown = text => {
+  const out = document.createDocumentFragment()
+  let para = null
+  let list = null
+  let item = null
+  for (const raw of String(text).split('\n')) {
+    const bullet = /^\s*([-*+]|\d+[.)])\s+(.*)$/.exec(raw)
+    if (raw.trim() === '') {
+      para = null
+      list = null
+    } else if (bullet) {
+      para = null
+      const tag = /\d/.test(bullet[1]) ? 'ol' : 'ul'
+      if (!list || list.tag !== tag) {
+        list = { tag, node: el(tag) }
+        out.append(list.node)
+      }
+      item = drawPieces(stepPieces(bullet[2]), el('li'))
+      list.node.append(item)
+    } else if (list && /^\s{2,}\S/.test(raw)) {
+      // An indented line goes on with the item above it.
+      item.append(el('br'))
+      drawPieces(stepPieces(raw.trim()), item)
+    } else {
+      list = null
+      if (para) para.append(el('br'))
+      else {
+        para = el('p')
+        out.append(para)
+      }
+      drawPieces(stepPieces(raw.trim().replace(/^(#{1,6}|>)\s*/, '')), para)
+    }
+  }
+  return out
+}
+
+// A command longer than 6 lines on screen shows its first 6, with a click
+// for the rest. Copy always takes all of it.
+const MAX_CMD_LINES = 6
+
+const cmdFoldOf = (lines, isOpen) => (lines <= MAX_CMD_LINES
+  ? { isFolded: false, label: null }
+  : { isFolded: !isOpen, label: isOpen ? 'Show the first ' + MAX_CMD_LINES + ' lines' : 'Show all ' + lines + ' lines' })
+
+// Counts the lines a command wraps to and folds it. A hidden block has no
+// height, so it is measured again whenever its row is open.
+const measureFold = code => {
+  const toggle = code.nextSibling
+  if (!code.isConnected || !toggle || code.offsetParent === null) return
+  const isOpen = winOpen.has(code.dataset.fold)
+  const style = getComputedStyle(code)
+  const height = code.scrollHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom)
+  const fold = cmdFoldOf(Math.round(height / parseFloat(style.lineHeight)), isOpen)
+  code.classList.toggle('folded', fold.isFolded)
+  toggle.hidden = fold.label === null
+  if (fold.label !== null) setText(toggle, fold.label)
+  toggle.setAttribute('aria-expanded', String(isOpen))
+}
+window.addEventListener('resize', () => {
+  for (const code of document.querySelectorAll('code[data-fold]')) measureFold(code)
+})
+
+// Run on the current step's command. A Run click sends only the command's
 // fingerprint, never the command.
+const runButton = (list, step, isBusy) => {
+  const key = list.id + ':' + step.number
+  const run = el('button', step.result ? '' : 'primary', isBusy ? 'Asked…' : (step.result ? 'Run again' : 'Run'))
+  run.type = 'button'
+  run.dataset.fkey = 'run:' + key
+  run.disabled = isBusy
+  const send = confirmed => {
+    runAsked.set(key, Date.now())
+    draw()
+    act({ type: 'run', checklist: list.id, step: step.number, fingerprint: step.fingerprint, confirmed })
+      .then(isTaken => {
+        if (!isTaken) runAsked.delete(key)
+        draw()
+        drawStatus()
+      })
+  }
+  run.onclick = () => (step.cannotUndo
+    ? confirmBox('This cannot be undone. Run this command?\n\n' + step.command, 'Run it', () => send(true))
+    : send(false))
+  return run
+}
+
+// A command, shown exactly as it will be typed, with Copy, and Run when it
+// runs on this PC and the step is the current one.
+const commandBlock = (list, step, isNow, isBusy) => {
+  const key = list.id + ':' + step.number
+  const line = el('div', 'cmd')
+  const wrap = el('div', 'cwrap')
+  const shown = el('code', '', step.command)
+  shown.dataset.fold = 'cmd:' + key
+  const more = el('button', 'wfold', '')
+  more.type = 'button'
+  more.hidden = true
+  more.dataset.fkey = 'more:' + key
+  more.onclick = () => {
+    if (winOpen.has(shown.dataset.fold)) winOpen.delete(shown.dataset.fold)
+    else winOpen.add(shown.dataset.fold)
+    measureFold(shown)
+  }
+  wrap.append(shown, more)
+  // A command for another machine is copied and run there: no Run button.
+  const copy = el('button', isNow && step.where ? 'primary' : '', 'Copy')
+  copy.type = 'button'
+  copy.dataset.fkey = 'copy:' + key
+  copy.onclick = async () => {
+    if (await copyText(step.command)) {
+      copy.textContent = 'Copied'
+      return
+    }
+    // Neither way is allowed here: mark the command, so Ctrl+C takes it.
+    const range = document.createRange()
+    range.selectNodeContents(shown)
+    const marked = window.getSelection()
+    marked.removeAllRanges()
+    marked.addRange(range)
+    copy.textContent = 'Marked: press Ctrl+C'
+  }
+  line.append(wrap, ...(isNow && !step.where ? [runButton(list, step, isBusy)] : []), copy)
+  return line
+}
+
+// What a step says, in the card's fixed order: its text, the orchestrator's
+// note, the warning, the command, "cannot be undone", what to expect.
+const stepParts = (list, step, isNow, isBusy) => {
+  const text = el('div', 'stext')
+  text.append(stepMarkdown(step.text))
+  const parts = [text]
+  if (step.note) parts.push(el('p', 'nt', step.note))
+  if (step.warn) parts.push(drawPieces(stepPieces(step.warn), el('p', 'swarn')))
+  if (step.command) parts.push(commandBlock(list, step, isNow, isBusy))
+  if (step.command && step.cannotUndo) parts.push(el('div', 'bad', 'This command cannot be undone.'))
+  if (step.expect) {
+    const box = el('div', 'sexp')
+    const body = el('div', 'stext')
+    body.append(stepMarkdown(step.expect))
+    box.append(el('div', 'sh', 'You should see'), body)
+    parts.push(box)
+  }
+  return parts
+}
+
+// The step in front of the user, with everything it has: its command and
+// buttons, what the last run left, the answer box and "Did not work".
 const stepNow = (list, step) => {
-  const item = el('div', 'wstep')
+  const item = document.createDocumentFragment()
   const key = list.id + ':' + step.number
   const isBusy = step.isRunning || (runAsked.has(key) && Date.now() - runAsked.get(key) < RUN_SHOWN_MS)
-  const who = el('div', 'who')
-  who.append(el('span', 'pill warn', step.label), el('span', '', 'Step ' + step.number + ' of ' + list.steps.length))
-  item.append(who, el('p', 'big', step.text))
-  if (step.note) item.append(el('p', 'nt', step.note))
-  if (step.command) {
-    const line = el('div', 'cmd')
-    const run = el('button', step.result ? '' : 'primary', isBusy ? 'Asked…' : (step.result ? 'Run again' : 'Run'))
-    run.type = 'button'
-    run.dataset.fkey = 'run:' + key
-    run.disabled = isBusy
-    const send = confirmed => {
-      runAsked.set(key, Date.now())
-      draw()
-      act({ type: 'run', checklist: list.id, step: step.number, fingerprint: step.fingerprint, confirmed })
-        .then(isTaken => {
-          if (!isTaken) runAsked.delete(key)
-          draw()
-          drawStatus()
-        })
-    }
-    run.onclick = () => (step.cannotUndo
-      ? confirmBox('This cannot be undone. Run this command?\n\n' + step.command, 'Run it', () => send(true))
-      : send(false))
-    // A command for another machine is copied and run there: no Run button.
-    const copy = el('button', step.where ? 'primary' : '', 'Copy')
-    copy.type = 'button'
-    copy.dataset.fkey = 'copy:' + key
-    const shown = el('code', '', step.command)
-    copy.onclick = async () => {
-      if (await copyText(step.command)) {
-        copy.textContent = 'Copied'
-        return
-      }
-      // Neither way is allowed here: mark the command, so Ctrl+C takes it.
-      const range = document.createRange()
-      range.selectNodeContents(shown)
-      const marked = window.getSelection()
-      marked.removeAllRanges()
-      marked.addRange(range)
-      copy.textContent = 'Marked: press Ctrl+C'
-    }
-    line.append(shown, ...(step.where ? [] : [run]), copy)
-    item.append(line)
-    if (step.where) item.append(el('p', 'small', 'Run it ' + step.where + ', not on this PC. Then press Done.'))
-    if (step.cannotUndo) item.append(el('div', 'bad', 'This command cannot be undone.'))
-    if (isBusy) item.append(el('p', 'small', 'The orchestrator types it into the Terminal panel. Watch it there.'))
-  }
+  item.append(...stepParts(list, step, true, isBusy))
+  if (step.command && isBusy) item.append(el('p', 'small', 'The orchestrator types it into the Terminal panel. Watch it there.'))
   if (step.result) {
     const out = el('div', 'out')
     out.append(el('span', 'oh', step.result.title + ' · ' + step.result.age),
@@ -1306,6 +1516,160 @@ const stepNow = (list, step) => {
   return item
 }
 
+// The state of a step looked at, in the card's step line.
+const STATE_WORDS = { done: 'done', skipped: 'skipped', failed: 'did not work', waiting: 'still to come', current: 'the current step' }
+
+// Every step the card can show, in order: the list's own, then those of each
+// list that waits behind it, read-only.
+const roadOf = (list, queued) => {
+  const road = list.steps.map(step => ({ list, step, isQueued: false }))
+  const seen = new Set([list.id])
+  for (let next = list.nextList; next && !seen.has(next);) {
+    const behind = (queued || []).find(one => one.id === next)
+    if (!behind) break
+    seen.add(next)
+    road.push(...behind.steps.map(step => ({ list: behind, step, isQueued: true })))
+    next = behind.nextList
+  }
+  return road
+}
+
+// The place on the road the card shows: the step looked at, or the current
+// one when nothing is looked at or that step is gone.
+const lookAt = (road, look, current) => {
+  if (!look) return current
+  const at = road.findIndex(entry => entry.list.id === look.id && entry.step.number === look.number)
+  return at === -1 ? current : at
+}
+
+// At a list's last step, Next names the list it reads into.
+const navOf = (road, at) => ({
+  hasPrevious: at > 0,
+  hasNext: at < road.length - 1,
+  next: at < road.length - 1 && road[at + 1].list.id !== road[at].list.id ? 'Next list: ' + road[at + 1].list.title : 'Next',
+})
+
+// The band over a step looked at, with the way back. It says so when the
+// current step moved since the look began.
+const bandOf = (road, at, current, look) => {
+  if (at === current) return null
+  const number = road[current].step.number
+  if (look && look.from !== number) return { text: 'Step ' + number + ' is the current step now.', button: 'Go to it' }
+  return { text: at < current ? 'You are looking back.' : 'You are looking ahead.', button: 'Back to step ' + number }
+}
+
+// "Step 1 of 4 · on the example board · about 25 minutes"; a step looked at
+// says its state instead of being the current one.
+const stepLineOf = (entry, isCurrent) => [
+  'Step ' + entry.step.number + ' of ' + entry.list.steps.length,
+  ...(isCurrent ? [] : [entry.isQueued ? 'still to come' : STATE_WORDS[entry.step.state] || entry.step.state]),
+  ...(entry.step.command && entry.step.where ? [entry.step.where] : []),
+  ...(entry.step.takes ? [entry.step.takes] : []),
+].join(' · ')
+
+// ← and → move between steps, Escape goes back to the current one; null for
+// a key the card leaves alone.
+const keyMove = (key, length, at, current) => {
+  if (key === 'ArrowLeft') return at > 0 ? at - 1 : null
+  if (key === 'ArrowRight') return at < length - 1 ? at + 1 : null
+  if (key === 'Escape') return at !== current ? current : null
+  return null
+}
+
+// Shows another step of the card, or the current one again, and says which.
+// From the keyboard, or when the button pressed is gone, the focus goes to
+// the step line.
+const goTo = (list, road, to, current, isKey) => {
+  const entry = road[to]
+  const before = stepLooks.get(list.id)
+  if (to === current) stepLooks.delete(list.id)
+  else stepLooks.set(list.id, { id: entry.list.id, number: entry.step.number, from: before ? before.from : road[current].step.number })
+  drawWin()
+  markKeys()
+  setText(winEl('win-step-said'), stepLineOf(entry, to === current).replace(/ · /g, ', '))
+  const active = document.activeElement
+  if (isKey || !active || active === document.body || active.disabled) {
+    const line = [...document.querySelectorAll('[data-fkey]')].find(node => node.dataset.fkey === 'sline:' + list.id)
+    if (line) line.focus({ preventScroll: true })
+  }
+}
+
+// The card's head: the list's title with its place in a chain, the step
+// line, and Previous and Next, which only look.
+const cardHead = (list, road, at, current) => {
+  const entry = road[at]
+  const head = el('div', 'shead')
+  const name = el('div', 'sname')
+  const title = el('div', 'stitle', entry.list.title)
+  if (entry.list.place) title.append(el('span', 'splace', ' · ' + entry.list.place))
+  const line = el('div', 'sline', stepLineOf(entry, at === current))
+  line.tabIndex = -1
+  line.dataset.fkey = 'sline:' + list.id
+  name.append(title, line)
+  const nav = navOf(road, at)
+  const moves = el('div', 'snav')
+  for (const [label, to, isOn, mark] of [['Previous', at - 1, nav.hasPrevious, 'prev'], [nav.next, at + 1, nav.hasNext, 'next']]) {
+    const button = el('button', '', mark === 'prev' ? '‹ ' + label : label + ' ›')
+    button.type = 'button'
+    button.dataset.fkey = mark + ':' + list.id
+    button.setAttribute('aria-label', label === 'Previous' || label === 'Next' ? label + ' step' : label)
+    button.disabled = !isOn
+    button.onclick = () => goTo(list, road, to, current, false)
+    moves.append(button)
+  }
+  head.append(name, moves)
+  return head
+}
+
+// A step looked at with Previous or Next: what it says, its state and the
+// answer given. Nothing on it can be pressed but Copy, so no step but the
+// current one can be marked. A step of a list that waits is greyed.
+const lookCard = (list, road, at, current, look) => {
+  const entry = road[at]
+  const step = entry.step
+  const card = el('div', 'wstep scard' + (entry.isQueued ? ' queued' : ''))
+  const band = bandOf(road, at, current, look)
+  if (band) {
+    const node = el('div', 'sband')
+    const back = el('button', 'wback', band.button)
+    back.type = 'button'
+    back.dataset.fkey = 'back:' + list.id
+    back.onclick = () => goTo(list, road, current, current, false)
+    node.append(el('span', '', band.text), back)
+    card.append(node)
+  }
+  card.append(cardHead(list, road, at, current))
+  if (entry.isQueued) card.append(el('p', 'swaits', entry.list.waits))
+  card.append(...stepParts(entry.list, step, false, false))
+  if (step.answer && step.state === 'done') card.append(el('p', 'sans', 'Your answer: ' + step.answer))
+  if (step.userNote) card.append(el('div', 'bad', 'You said it did not work: ' + step.userNote))
+  return card
+}
+
+// One checklist in "Now": its card shows the current step, or the step the
+// user looks at. `queued` holds the lists that wait, to read on into.
+const stepCard = (list, queued) => {
+  const road = roadOf(list, queued)
+  const current = road.findIndex(entry => entry.list === list && entry.step.isActive)
+  if (current < 0) return []
+  const look = stepLooks.get(list.id) || null
+  const at = lookAt(road, look, current)
+  if (at === current) stepLooks.delete(list.id)
+  const card = at === current ? el('div', 'wstep scard') : lookCard(list, road, at, current, look)
+  if (at === current) card.append(cardHead(list, road, current, current), stepNow(list, road[current].step))
+  card.addEventListener('keydown', event => {
+    if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return
+    if (event.target instanceof Element && event.target.closest('input, textarea, select, [contenteditable]')) return
+    const to = keyMove(event.key, road.length, at, current)
+    if (to === null) return
+    event.preventDefault()
+    // Escape goes back to the step; only from there does it close the window.
+    event.stopPropagation()
+    goTo(list, road, to, current, true)
+  })
+  return [card]
+}
+
 // Lists that only wait for another list are nothing the user can do now.
 const waitsHeading = waits => (waits.every(wait => wait.kind === 'queued') ? 'Waits' : 'Waits for you')
 
@@ -1316,7 +1680,10 @@ const CHAIN_MARKS = { done: '✓ ', closed: '✗ ', now: '▶ ', waits: '' }
 const queuedSteps = list => {
   const lines = el('ol', 'wplain')
   for (const step of list.steps) {
-    const line = el('li', 'waiting', step.number + '. ' + step.text)
+    const line = el('li', 'waiting')
+    const text = el('div', 'stext')
+    text.append(stepMarkdown(step.text))
+    line.append(el('span', 'n', step.number + '.'), text)
     if (step.command) line.append(el('code', 'later', (step.where ? '[' + step.where + '] ' : '') + step.command))
     if (step.asks) line.append(el('span', 'ans', 'Asks for ' + step.asks))
     line.append(...(step.cannotUndo ? [el('span', 'ans', 'Cannot be undone.')] : []))
@@ -1345,44 +1712,6 @@ const chainBlock = (repo, wait, queued) => {
   }
   box.append(lines)
   return box
-}
-
-// One checklist opened in "Now": only its current step, with the steps
-// before and after it behind a quiet click each. `row` is the list's line
-// from the window's views, which counts them.
-const handNow = (list, row) => {
-  const marks = { done: '✓ ', skipped: '– ', failed: '✗ ' }
-  const plain = number => {
-    const step = list.steps.find(one => one.number === number)
-    if (!step) return null
-    const line = el('li', step.state,
-      (marks[step.state] || '') + step.number + '. ' + step.text + (step.state === 'skipped' ? ' (skipped)' : ''))
-    // A step still to come shows its command already, so the whole road can
-    // be read before the first step is taken.
-    if (step.command && step.state === 'waiting') {
-      line.append(el('code', 'later', (step.where ? '[' + step.where + '] ' : '') + step.command))
-    }
-    // What the user typed when they marked it done; boards from older hooks have none.
-    if (step.answer && step.state === 'done') line.append(el('span', 'ans', 'Your answer: ' + step.answer))
-    return line
-  }
-  const fold = (words, numbers, part) => {
-    if (!words) return []
-    const key = row.key + ':' + part
-    const bits = [disclose(key, words)]
-    if (winOpen.has(key)) {
-      const lines = el('ol', 'wplain')
-      lines.append(...numbers.map(plain).filter(Boolean))
-      bits.push(lines)
-    }
-    return bits
-  }
-  const current = list.steps.find(step => step.isActive)
-  return [
-    ...fold(row.doneWords, row.done, 'done'),
-    ...(current ? [stepNow(list, current)] : []),
-    ...fold(row.laterWords, row.later, 'later'),
-  ]
 }
 
 // The user's switch over every session: a button in the head while they may
@@ -1610,6 +1939,8 @@ const openWin = (repo, questionId, tab) => {
 const closeWin = () => {
   const repo = openRepo
   openRepo = null
+  // Opened again, each step card shows its current step.
+  stepLooks.clear()
   drawWin()
   markKeys()
   if (repo) act({ type: 'seen', repo })
@@ -1875,16 +2206,17 @@ const drawWaits = (one, waits, said) => {
     // The age of a result changes with every board; it is left out here, so
     // the step is not built anew (and marked text lost) just for that.
     const plain = { ...list, steps: list.steps.map(step => ({ ...step, result: step.result && { ...step.result, age: '' } })) }
-    const folds = [winOpen.has(wait.key + ':done'), winOpen.has(wait.key + ':later')]
     // The row's age is written into its head alone, so the clock never
     // builds the step anew: a marked command, "Copied", the caret and a
     // half-typed "Did not work" stay.
-    const sig = JSON.stringify([plain, { ...wait, age: '' }, said, [...runAsked.keys()], [...stepAsked], folds, queued, seen])
+    const look = stepLooks.get(list.id) || null
+    const sig = JSON.stringify([plain, { ...wait, age: '' }, said, [...runAsked.keys()], [...stepAsked], queued, seen, look])
     fill(entry.body, sig, () => [
       ...(wait.chain ? [chainBlock(one.repo, wait, queued)] : []),
-      ...handNow(list, wait),
+      ...stepCard(list, queued),
       ...said.map(text => el('div', 'bad', text)),
     ])
+    if (isOpen) for (const code of entry.body.querySelectorAll('code[data-fold]')) measureFold(code)
   })
   if (hadFocus && !next) winEl('view-now').focus({ preventScroll: true })
 }
@@ -2557,7 +2889,7 @@ const drawNeeds = () => {
       const now = list.steps.find(step => step.isActive)
       return {
         label: 'Your steps', project: list.project, age: list.progress,
-        text: list.title + (now ? ': ' + now.text : ''), holds: null, open: { project: list.project },
+        text: list.title + (now ? ' · step ' + now.number + ' of ' + list.steps.length : ''), holds: null, open: { project: list.project },
       }
     }),
     ...open.map(one => ({

@@ -44,7 +44,9 @@ Every button that changes something:
   the step's stored command into the Terminal panel; a command that cannot be
   undone needs a second yes. **Copy** puts a command meant for another machine
   on the clipboard. A list that must wait for another list shows greyed and
-  without these buttons until that list is finished.
+  without these buttons until that list is finished. Previous and Next on the
+  step card only look: they show the other steps, and the lists waiting behind,
+  read-only.
 - **Request restart** asks every working session to save before an app restart;
   **Cancel the request** takes that back. Neither restarts the app.
 - **New feature request**, **Message to this project** and **Add a project**

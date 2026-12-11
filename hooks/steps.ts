@@ -12,7 +12,14 @@ import { MAX_STEP_ANSWER, isObject } from './util'
 
 const MAX_TITLE = 120
 const MAX_STEPS = 20
-const MAX_TEXT = 500
+// A step's text is a few short paragraphs; a warning, the expected output
+// and the time it takes have places of their own.
+const MAX_TEXT = 1500
+const MAX_TEXT_LINES = 30
+const MAX_WARN = 200
+const MAX_EXPECT = 400
+const MAX_EXPECT_LINES = 8
+const MAX_TAKES = 40
 const MAX_COMMAND = 500
 const MAX_NOTE = 300
 const MAX_WHERE = 60
@@ -49,7 +56,58 @@ const HIDDEN = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f​-‏‪-�
 const filled = (value: unknown): value is string =>
   typeof value === 'string' && value.trim() !== ''
 
-const flat = (text: string, max: number): string => text.replace(/\s+/g, ' ').trim().slice(0, max)
+const oneLine = (text: string): string => text.replace(/\s+/g, ' ').trim()
+const flat = (text: string, max: number): string => oneLine(text).slice(0, max)
+
+// A text of several lines as it is kept: Windows line breaks become \n,
+// hidden characters and the blanks at each line's end go, and a run of empty
+// lines becomes one, which is what parts two paragraphs.
+const tidyLines = (text: string): string =>
+  text
+    .replace(HIDDEN, '')
+    .replace(/\r\n?/g, '\n')
+    .split('\n')
+    .map(line => line.trimEnd())
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
+const lineCount = (text: string): number => text.split('\n').length
+const plural = (count: number, word: string): string => `${count} ${word}${count === 1 ? '' : 's'}`
+const isLinesWithin = (value: unknown, max: number, maxLines: number): value is string =>
+  typeof value === 'string' && !/\r/.test(value) && value.length <= max && lineCount(value) <= maxLines
+const isLineWithin = (value: unknown, max: number): value is string =>
+  typeof value === 'string' && value !== '' && value.length <= max && !/[\r\n]/.test(value)
+
+// The warning, the expected output and the time a step takes, each in its
+// place on the card. A step without them carries none of them.
+const extrasOf = (
+  value: Record<string, unknown>,
+): { warn?: string; expect?: string; takes?: string } | string => {
+  const warn = typeof value.warn === 'string' ? oneLine(value.warn.replace(HIDDEN, '')) : ''
+  if (value.warn !== undefined && (typeof value.warn !== 'string' || warn === '' || warn.length > MAX_WARN)) {
+    return `"warn" is a warning or a deadline, at most ${MAX_WARN} characters on one line; this one has ${warn.length}.`
+  }
+  const expected = typeof value.expect === 'string' ? tidyLines(value.expect) : ''
+  if (
+    value.expect !== undefined &&
+    (expected === '' || expected.length > MAX_EXPECT || lineCount(expected) > MAX_EXPECT_LINES)
+  ) {
+    return `"expect" is what the user should see, at most ${MAX_EXPECT} characters and ${MAX_EXPECT_LINES} lines; this one has ${plural(expected.length, 'character')} and ${plural(expected === '' ? 0 : lineCount(expected), 'line')}.`
+  }
+  if (value.expect !== undefined && value.check === true) {
+    return '"expect" belongs to a step that does something; a check step asks its question in its text.'
+  }
+  const takes = typeof value.takes === 'string' ? oneLine(value.takes.replace(HIDDEN, '')) : ''
+  if (value.takes !== undefined && (typeof value.takes !== 'string' || takes === '' || takes.length > MAX_TAKES)) {
+    return `"takes" is how long the step takes, at most ${MAX_TAKES} characters on one line, such as "about 25 minutes"; this one has ${takes.length}.`
+  }
+
+  return {
+    ...(warn === '' ? {} : { warn }),
+    ...(expected === '' ? {} : { expect: expected }),
+    ...(takes === '' ? {} : { takes }),
+  }
+}
 
 // How many lines the answer box starts with when the step does not say:
 // 4 for printed lines or output, 1 for one short thing ("the exit line",
@@ -120,11 +178,20 @@ const stepOf = (value: unknown): HandStep | string => {
     }
     if (asks === '') return '"asksLines" belongs to a step with "asks".'
   }
+  // Over its limit a text is refused, never cut: a cut step can say the
+  // opposite of what was meant.
+  const text = tidyLines(value.text)
+  if (text.length > MAX_TEXT || lineCount(text) > MAX_TEXT_LINES) {
+    return `A step's text is at most ${MAX_TEXT} characters and ${MAX_TEXT_LINES} lines; this one has ${plural(text.length, 'character')} and ${plural(lineCount(text), 'line')}. Put a warning into "warn" and the expected output into "expect".`
+  }
+  const extras = extrasOf(value)
+  if (typeof extras === 'string') return extras
   const base = {
-    text: flat(value.text, MAX_TEXT),
+    text,
     state: 'waiting' as const,
     ...(asks === '' ? {} : { asks }),
     ...(isAsksLines(value.asksLines) ? { asksLines: value.asksLines } : {}),
+    ...extras,
   }
   // A word where true or false belongs would be read as "no" without a
   // sign, and with it the second confirm would be gone.
@@ -465,6 +532,9 @@ export const savedFormOf = (list: Checklist): { title: string; steps: Record<str
     ...(step.cannotUndo === true ? { cannotUndo: true } : {}),
     ...(step.asks === undefined ? {} : { asks: step.asks }),
     ...(step.asksLines === undefined ? {} : { asksLines: step.asksLines }),
+    ...(step.warn === undefined ? {} : { warn: step.warn }),
+    ...(step.expect === undefined ? {} : { expect: step.expect }),
+    ...(step.takes === undefined ? {} : { takes: step.takes }),
   })),
 })
 
@@ -477,8 +547,11 @@ const isStoredStep = (value: unknown): value is HandStep =>
   KINDS.includes(value.kind) &&
   typeof value.state === 'string' &&
   STATES.includes(value.state) &&
-  typeof value.text === 'string' &&
-  !/[\r\n]/.test(value.text) &&
+  value.text !== '' &&
+  isLinesWithin(value.text, MAX_TEXT, MAX_TEXT_LINES) &&
+  (value.warn === undefined || isLineWithin(value.warn, MAX_WARN)) &&
+  (value.expect === undefined || (value.expect !== '' && isLinesWithin(value.expect, MAX_EXPECT, MAX_EXPECT_LINES))) &&
+  (value.takes === undefined || isLineWithin(value.takes, MAX_TAKES)) &&
   (value.kind === 'command'
     ? typeof value.command === 'string' &&
       value.command.length <= MAX_COMMAND &&
@@ -621,6 +694,10 @@ export const updateStep = (
   if (input.note !== undefined && typeof input.note !== 'string') {
     return { error: 'A note is a line of text.' }
   }
+  const note = typeof input.note === 'string' ? oneLine(input.note) : ''
+  if (note.length > MAX_NOTE) {
+    return { error: `A note is one line of at most ${MAX_NOTE} characters; this one has ${note.length}.` }
+  }
   if (input.state !== undefined && list.after !== undefined) {
     return {
       error: `Checklist ${list.id} waits for ${waitName(list, held)}: only a note can be put on its steps until it opens.`,
@@ -629,7 +706,7 @@ export const updateStep = (
   const changed: HandStep = {
     ...step,
     ...(input.state === undefined ? {} : { state: input.state as HandStepState }),
-    ...(input.note === undefined ? {} : { note: flat(input.note, MAX_NOTE) }),
+    ...(input.note === undefined ? {} : { note }),
   }
   const next = settle({ ...list, steps: list.steps.map((one, at) => (at === index ? changed : one)) }, now)
   const said = next.steps[index]?.state ?? changed.state

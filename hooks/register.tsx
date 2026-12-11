@@ -3192,7 +3192,25 @@ const STEPS_SCHEMA = {
       items: {
         type: 'object',
         properties: {
-          text: { type: 'string', description: 'What to do, in one or two plain sentences.' },
+          text: {
+            type: 'string',
+            description:
+              'What the step does and what to do if it goes wrong: up to 1500 characters and 30 lines, line breaks kept. The page draws light Markdown: paragraphs, "- " or "1. " lists, `code`, **bold**, [words](https://...) and bare https:// links. A warning, the expected output and the time go into warn, expect and takes.',
+          },
+          warn: {
+            type: 'string',
+            description:
+              'A warning or a deadline, such as "Finish before 18:00: the backup starts then.", at most 200 characters on one line. Shown above the command, the only coloured block on the card.',
+          },
+          expect: {
+            type: 'string',
+            description:
+              'Not on a check step: what the user should see when it worked, at most 400 characters and 8 lines, with exact output in backticks. Shown under the command, headed "You should see".',
+          },
+          takes: {
+            type: 'string',
+            description: 'How long the step takes, a few words such as "about 25 minutes", at most 40 characters. Shown in the step line.',
+          },
           command: {
             type: 'string',
             description:
@@ -3259,7 +3277,7 @@ const STEPS_SCHEMA = {
       enum: ['waiting', 'done', 'skipped', 'failed'],
       description: 'With id and step: set the step to this.',
     },
-    note: { type: 'string', description: 'With id and step: a line for the user, shown on the step.' },
+    note: { type: 'string', description: 'With id and step: a line for the user, shown on the step, at most 300 characters.' },
     ran: {
       type: 'array',
       items: { type: 'string' },

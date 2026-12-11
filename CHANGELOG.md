@@ -23,6 +23,21 @@ All notable changes to this project are listed here. The format follows
   queue tool names every chain that waits for the orchestrator.
 - The "Your steps" alert goes out when a list can be worked: at the post, and when a later list
   opens, unless the user's own click opened it in the last two minutes.
+- The step card shows a step's text once, in body type, with its line breaks, short lists,
+  `code`, **bold** and links that open in a new tab (only http and https, also bare addresses).
+  New step fields give a warning (`warn`), what the user should see (`expect`) and how long it
+  takes (`takes`) places of their own. A command wraps at spaces and folds after 6 lines, with
+  Copy for all of it.
+- Previous and Next on the step card show the other steps of the list read-only, and at its last
+  step "Next list" reads on into the list that waits behind it; ←, → and Escape do the same. Only
+  the current step can be marked. They replace the "steps done" and "more steps" folds.
+
+### Changed
+
+- "Needs you" and the project window's row name a list by its title and "step 2 of 4", without
+  the step's text, which stands once, on the card.
+- A step's text may have up to 1500 characters and 30 lines. A text, a note or a new field over
+  its limit is refused with the limit named, where it was cut without a word before.
 
 ### Fixed
 

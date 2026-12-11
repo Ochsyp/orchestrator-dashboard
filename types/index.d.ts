@@ -247,6 +247,11 @@ export type HandStep = {
   // server"): the page then offers it for copying and never runs it.
   where?: string
   state: HandStepState
+  // The card's fixed places: a warning or deadline (one line), what the
+  // user should see (a few lines), and how long the step takes (a few words).
+  warn?: string
+  expect?: string
+  takes?: string
   // A line the project's session added while the user is at it.
   note?: string
   // What the user wrote when they marked the step as not working.
