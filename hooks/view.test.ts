@@ -2930,7 +2930,7 @@ test('a board too large because of kept lists leaves their texts out first, and 
 test('a project whose next step waits says so on its card, in its window and in the queue', () => {
   const steps: Row['steps'] = [
     { name: 'Phase 1', state: 'done', pr: null },
-    { name: 'Phase 2', state: 'planned', pr: null, waits: 'repo-standard: Release 1.6.0' },
+    { name: 'Phase 2', state: 'planned', pr: null, waits: 'delta: Release 2.0' },
     { name: 'Phase 3', state: 'planned', pr: null },
     { name: 'Phase 4', state: 'planned', pr: null },
   ]
@@ -2941,21 +2941,21 @@ test('a project whose next step waits says so on its card, in its window and in 
     total: 4,
     group: 'waiting',
     left: 2,
-    waitsOn: 'repo-standard: Release 1.6.0',
+    waitsOn: 'delta: Release 2.0',
     isNextWaiting: true,
     badge: 'blocked',
     status: { state: 'idle', text: 'next: Phase 2' },
   })
-  const value = board({ rows: [row({ repo: 'repo-standard', status: { state: 'idle', text: 'next: Release 1.6.0' } }), next] })
+  const value = board({ rows: [row({ repo: 'delta', status: { state: 'idle', text: 'next: Release 2.0' } }), next] })
   const card = boardView(value, NOW).cards.find(one => one.repo === 'alpha')
 
   expect(card?.left).toBe('2 steps left')
-  expect(card?.waits).toBe('the next waits for repo-standard: Release 1.6.0')
-  expect(card?.status).toBe('Waits for repo-standard: Release 1.6.0')
-  expect(viewsOf(value, 'alpha')?.head.caption).toBe('Waits for repo-standard: Release 1.6.0, 1 of 4 merged')
-  expect(viewsOf(value, 'alpha')?.plan.facts).toBe('1 of 4 merged, 2 steps left, the next waits for repo-standard: Release 1.6.0')
+  expect(card?.waits).toBe('the next waits for delta: Release 2.0')
+  expect(card?.status).toBe('Waits for delta: Release 2.0')
+  expect(viewsOf(value, 'alpha')?.head.caption).toBe('Waits for delta: Release 2.0, 1 of 4 merged')
+  expect(viewsOf(value, 'alpha')?.plan.facts).toBe('1 of 4 merged, 2 steps left, the next waits for delta: Release 2.0')
   expect(queueText(value, NOW, false).split('\n')).toContain(
-    '2. alpha: 2 steps left, the next waits for repo-standard: Release 1.6.0 (blocked)',
+    '2. alpha: 2 steps left, the next waits for delta: Release 2.0 (blocked)',
   )
   // The orchestrator's own words stay on the card.
   const reported = board({
@@ -2984,19 +2984,19 @@ test('a project whose plan leaves nothing to do now names what it waits for on i
 test('a project whose next step waits counts as held up by the project it waits for', () => {
   const needs = needsOf(
     board({
-      decisions: [question({ project: 'repo-standard' })],
+      decisions: [question({ project: 'delta' })],
       rows: [
-        row({ repo: 'repo-standard' }),
-        row({ repo: 'alpha', group: 'waiting', left: 2, waitsOn: 'repo-standard: Release 1.6.0', isNextWaiting: true }),
-        row({ repo: 'beta', group: 'waiting', left: 0, waitsOn: 'repo-standard: Release 1.6.0' }),
+        row({ repo: 'delta' }),
+        row({ repo: 'alpha', group: 'waiting', left: 2, waitsOn: 'delta: Release 2.0', isNextWaiting: true }),
+        row({ repo: 'beta', group: 'waiting', left: 0, waitsOn: 'delta: Release 2.0' }),
         // Only a later step waits: it can go on now.
-        row({ repo: 'gamma', left: 1, waitsOn: 'repo-standard: Release 1.6.0' }),
+        row({ repo: 'gamma', left: 1, waitsOn: 'delta: Release 2.0' }),
       ],
     }),
     NOW,
   )
 
-  expect(needs[0]?.holds).toBe('2 projects wait behind repo-standard')
+  expect(needs[0]?.holds).toBe('2 projects wait behind delta')
 })
 
 test('a card whose GitHub reads keep failing says so, though its plan or its hand work waits', () => {

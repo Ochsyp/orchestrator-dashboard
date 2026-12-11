@@ -1618,12 +1618,12 @@ test('a project whose next step waits for another project reads Waits, also with
   const plan: Plan = {
     ...PLAN,
     projects: [
-      { repo: 'alpha', steps: [{ name: 'Release 1.6.0', branch: 'chore/release-' }] },
+      { repo: 'alpha', steps: [{ name: 'Release 2.0', branch: 'chore/release-' }] },
       {
         repo: 'gamma',
         steps: [
           { name: 'Phase 1', done: true },
-          { name: 'Phase 2', branch: 'phase/2-', waitsFor: { repo: 'alpha', step: 'Release 1.6.0' } },
+          { name: 'Phase 2', branch: 'phase/2-', waitsFor: { repo: 'alpha', step: 'Release 2.0' } },
           { name: 'Phase 3', branch: 'phase/3-' },
         ],
       },
@@ -1632,13 +1632,13 @@ test('a project whose next step waits for another project reads Waits, also with
   const repos = { alpha: repo(), gamma: repo() }
   const gamma = (part: Parameters<typeof build>[0] = {}) =>
     build({ plan, repos, ...part }).rows.find(row => row.repo === 'gamma')
-  const released = repo({ prs: [pr({ number: 4, state: 'MERGED', headRefName: 'chore/release-1.6.0', mergedAt: '2026-11-12T08:00:00Z' })] })
+  const released = repo({ prs: [pr({ number: 4, state: 'MERGED', headRefName: 'chore/release-2.0', mergedAt: '2026-11-12T08:00:00Z' })] })
 
   expect(gamma()).toMatchObject({
     badge: 'blocked',
     group: 'waiting',
     left: 1,
-    waitsOn: 'alpha: Release 1.6.0',
+    waitsOn: 'alpha: Release 2.0',
     isNextWaiting: true,
   })
   // The project it waits for holds this one up.
@@ -1665,11 +1665,11 @@ test('a project with an open pull request, or one that waits for a project not r
   const plan: Plan = {
     ...PLAN,
     projects: [
-      { repo: 'alpha', steps: [{ name: 'Release 1.6.0', branch: 'chore/release-' }] },
+      { repo: 'alpha', steps: [{ name: 'Release 2.0', branch: 'chore/release-' }] },
       {
         repo: 'gamma',
         steps: [
-          { name: 'Phase 2', branch: 'phase/2-', waitsFor: { repo: 'alpha', step: 'Release 1.6.0' } },
+          { name: 'Phase 2', branch: 'phase/2-', waitsFor: { repo: 'alpha', step: 'Release 2.0' } },
           { name: 'Phase 3', branch: 'phase/3-' },
         ],
       },
@@ -1686,7 +1686,7 @@ test('a project with an open pull request, or one that waits for a project not r
   expect(checking?.badge).not.toBe('blocked')
   // Nothing certain is known: it may wait, and stays Idle.
   const unsure = gamma({ gamma: repo() })
-  expect(unsure).toMatchObject({ badge: 'idle', waitsOn: 'alpha: Release 1.6.0', isWaitUnsure: true })
+  expect(unsure).toMatchObject({ badge: 'idle', waitsOn: 'alpha: Release 2.0', isWaitUnsure: true })
   expect('isNextWaiting' in (unsure ?? {})).toBe(false)
 })
 
@@ -1694,11 +1694,11 @@ test("a version bump by Dependabot does not keep a project's next step from deci
   const plan: Plan = {
     ...PLAN,
     projects: [
-      { repo: 'alpha', steps: [{ name: 'Release 1.6.0', branch: 'chore/release-' }] },
+      { repo: 'alpha', steps: [{ name: 'Release 2.0', branch: 'chore/release-' }] },
       {
         repo: 'gamma',
         steps: [
-          { name: 'Phase 2', branch: 'phase/2-', waitsFor: { repo: 'alpha', step: 'Release 1.6.0' } },
+          { name: 'Phase 2', branch: 'phase/2-', waitsFor: { repo: 'alpha', step: 'Release 2.0' } },
           { name: 'Phase 3', branch: 'phase/3-' },
         ],
       },
