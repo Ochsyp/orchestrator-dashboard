@@ -589,6 +589,7 @@ summary{padding:3px 0}
     </div>
     <div id="win-views" class="wviews">
       <section class="wview" id="view-now" role="tabpanel" aria-labelledby="tab-now" tabindex="0">
+        <div class="wgroup" id="now-next" hidden></div>
         <div class="wgroup" id="now-waits-group">
           <p class="wlabel" id="now-waits-head">Waits for you</p>
           <div class="wrows" id="now-waits"></div>
@@ -1135,6 +1136,27 @@ const fitBox = box => {
 // read-only, and the number of the current step when the look began. Kept
 // between boards, so a refresh never pulls the user away.
 const stepLooks = new Map()
+// The step in front when the screen reader's line was last written, as
+// { id, number }; null when the line is empty.
+let stepSaid = null
+
+// The line read out is stale once the list's step in front moved on or the
+// list is gone: left standing, the same words said again would not be read.
+const isSaidStale = (said, lists) => {
+  if (!said) return false
+  const list = lists.find(one => one.id === said.id)
+  const front = list && list.steps.find(step => step.isActive)
+  return !front || front.number !== said.number
+}
+
+// The line that names the next list of the chain in another project, until
+// the window closes or shows another project: { repo, text, to } or null.
+let nextNote = null
+
+const clearStepSaid = () => {
+  stepSaid = null
+  setText(winEl('win-step-said'), '')
+}
 
 // The pieces of a step's text: `code`, **bold** and links. Only http and
 // https become links, written as [words](https://…) or bare.
@@ -1555,12 +1577,20 @@ const navOf = (road, at) => ({
 })
 
 // The band over a step looked at, with the way back. It says so when the
-// current step moved since the look began.
+// current step moved since the look began. On another list's step it names
+// the list in front, or "step 2" would read as that list's step.
 const bandOf = (road, at, current, look) => {
   if (at === current) return null
-  const number = road[current].step.number
-  if (look && look.from !== number) return { text: 'Step ' + number + ' is the current step now.', button: 'Go to it' }
-  return { text: at < current ? 'You are looking back.' : 'You are looking ahead.', button: 'Back to step ' + number }
+  const front = road[current]
+  const number = front.step.number
+  const isOther = road[at].list.id !== front.list.id
+  if (look && look.from !== number) {
+    return { text: 'Step ' + number + (isOther ? ' of ' + front.list.title : '') + ' is the current step now.', button: 'Go to it' }
+  }
+  return {
+    text: at < current ? 'You are looking back.' : 'You are looking ahead.',
+    button: 'Back to ' + (isOther ? front.list.title + ', step ' : 'step ') + number,
+  }
 }
 
 // "Step 1 of 4 · on the example board · about 25 minutes"; a step looked at
@@ -1591,6 +1621,7 @@ const goTo = (list, road, to, current, isKey) => {
   else stepLooks.set(list.id, { id: entry.list.id, number: entry.step.number, from: before ? before.from : road[current].step.number })
   drawWin()
   markKeys()
+  stepSaid = { id: list.id, number: road[current].step.number }
   setText(winEl('win-step-said'), stepLineOf(entry, to === current).replace(/ · /g, ', '))
   const active = document.activeElement
   if (isKey || !active || active === document.body || active.disabled) {
@@ -1927,6 +1958,8 @@ const openWin = (repo, questionId, tab) => {
   openRepo = repo
   if (questionId) showing = questionId
   winOpen.clear()
+  clearStepSaid()
+  nextNote = null
   const subject = winSubject()
   const views = subject ? subject.views : null
   // What is open from the start: the question asked for, or the one thing
@@ -1952,6 +1985,8 @@ const closeWin = () => {
   openRepo = null
   // Opened again, each step card shows its current step.
   stepLooks.clear()
+  clearStepSaid()
+  nextNote = null
   drawWin()
   markKeys()
   if (repo) act({ type: 'seen', repo })
@@ -2158,19 +2193,57 @@ const waitRow = wait => {
   return { node, head, body, kind, words, note, age }
 }
 
+// The list each step row shows, by the row's key, as last drawn: once the
+// list has ended and left the board, its row still knows what came next.
+const rowNext = new Map()
+
+// The row of a list that ended while it was open hands over to the next list
+// of its chain: that list's row when it is open in the same project, else a
+// line that names it. Null when the next list is not open (it waits for the
+// orchestrator's check) or there is none.
+const nextAfter = (gone, lists, repo) => {
+  const next = gone && gone.nextList ? lists.find(one => one.id === gone.nextList) : undefined
+  if (!next) return null
+  if (next.project === repo) return { open: 'steps:' + next.id }
+  return { line: 'Next: ' + next.title + ' (' + next.project + ') is open now', repo: next.project }
+}
+
+const drawNowNext = () => {
+  const box = winEl('now-next')
+  const note = nextNote && nextNote.repo === openRepo ? nextNote : null
+  box.hidden = !note
+  fill(box, JSON.stringify(note), () => {
+    if (!note) return []
+    const line = el('p', 'wq', note.text + ' ')
+    const open = el('button', 'wback', 'Open ' + note.to)
+    open.type = 'button'
+    open.onclick = () => openWin(note.to)
+    line.append(open)
+    return [line]
+  })
+}
+
 const drawWaits = (one, waits, said) => {
   const box = winEl('now-waits')
   const keys = new Set(waits.map(wait => wait.key))
+  const allLists = (last && last.view && last.view.steps) || []
+  if (isSaidStale(stepSaid, allLists)) clearStepSaid()
   let hadFocus = false
   let wasOpen = false
+  // The list a row was open on ended: the next list of its chain takes over.
+  let handed = null
   for (const [key, entry] of waitRows) {
     if (keys.has(key)) continue
     hadFocus = hadFocus || entry.node.contains(document.activeElement)
     wasOpen = wasOpen || (key.startsWith('question:') && winOpen.has(key))
+    if (key.startsWith('steps:') && winOpen.has(key)) handed = nextAfter(rowNext.get(key), allLists, one.repo)
     winOpen.delete(key)
+    rowNext.delete(key)
     entry.node.remove()
     waitRows.delete(key)
   }
+  if (handed && handed.open) winOpen.add(handed.open)
+  if (handed && handed.line) nextNote = { repo: one.repo, text: handed.line, to: handed.repo }
   // An answered question that was open hands over to the next one that
   // waits, so the keys 1 to 4 go on answering as before.
   const questions = waits.filter(wait => wait.kind === 'question' && !sent.has(wait.decision))
@@ -2197,6 +2270,7 @@ const drawWaits = (one, waits, said) => {
     entry.head.setAttribute('aria-expanded', String(isOpen))
     entry.body.hidden = !isOpen
     if (hadFocus && next && next.key === wait.key) entry.head.focus({ preventScroll: true })
+    if (hadFocus && handed && handed.open === wait.key) entry.head.focus({ preventScroll: true })
     if (wait.kind === 'question') {
       setText(entry.note, sent.has(wait.decision) ? 'Sent. Waiting for the dashboard to take it…' : '')
       const panel = panels.get(wait.decision)
@@ -2214,6 +2288,7 @@ const drawWaits = (one, waits, said) => {
     }
     const list = lists.find(item => item.id === wait.checklist)
     if (!list) return
+    rowNext.set(wait.key, list)
     // The age of a result changes with every board; it is left out here, so
     // the step is not built anew (and marked text lost) just for that.
     const plain = {
@@ -2235,7 +2310,13 @@ const drawWaits = (one, waits, said) => {
     // How long ago the list before ended is written in place, like the row's age.
     for (const node of entry.body.querySelectorAll('[data-ended]')) setText(node, list.before ? list.before.ended : '')
   })
-  if (hadFocus && !next) winEl('view-now').focus({ preventScroll: true })
+  drawNowNext()
+  const moved = handed && (handed.open ? waitRows.has(handed.open) : handed.line)
+  if (hadFocus && !next && !moved) winEl('view-now').focus({ preventScroll: true })
+  if (hadFocus && handed && handed.line) {
+    const button = winEl('now-next').querySelector('button')
+    if (button) button.focus({ preventScroll: true })
+  }
 }
 
 // The look into a pull request, behind "Text and files": its own text and

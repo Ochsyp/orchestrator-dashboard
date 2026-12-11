@@ -48,6 +48,14 @@ All notable changes to this project are listed here. The format follows
 
 - A checklist kept with `saveAs` keeps the step field `where`, so a command for another machine
   posted again from the saved list gets no Run button.
+- After the last Done of a list in a chain whose row was open, the next list's row opens by itself
+  and takes the focus. When the next list is of another project, the window says so in one line,
+  such as "Next: Media paths (beta) is open now", with a button that opens that project's window.
+- On a step of another list (the one before, or one that waits behind), the step card's band
+  names the list in front: "Back to Folders, step 1" and "Step 1 of Folders is the current step
+  now".
+- The line a screen reader reads out for the step card is cleared when the step in front moves on
+  and when the window closes, so the same words said again are read out again.
 
 ## [1.0.3] - 2026-12-08
 
