@@ -288,10 +288,14 @@ export const buildDashboard = (input: {
       .map(project => project.repo)
       .filter(repo => (input.repos[repo] ?? MISSING).neverRead === true),
   )
+  // A version bump by Dependabot is no step of the plan: it decides nothing
+  // about what the project waits for.
   const withPr = new Set(
     input.plan.projects
       .map(project => project.repo)
-      .filter(repo => lastPrs(repo, input.repos[repo] ?? MISSING, input.mergedPrs).length > 0),
+      .filter(repo =>
+        lastPrs(repo, input.repos[repo] ?? MISSING, input.mergedPrs).some(one => !isDependabot(one.author)),
+      ),
   )
   const queue = queueOf(input.plan, classified, input.priorities ?? {}, unreadRepos, withPr)
   // A wait for a step of a project that was never read is not certain

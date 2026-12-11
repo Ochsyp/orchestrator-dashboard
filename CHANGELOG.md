@@ -47,8 +47,10 @@ All notable changes to this project are listed here. The format follows
   later steps are left: steps go in order. Its card says "Waits for" and what, its plan facts say
   "the next waits for", the queue tool says `(blocked)`, and the project it waits for counts as
   holding it up in "Needs you". The next read after that step is merged takes the wait away. A
-  project with an open pull request goes by its pull request instead, and a wait for a project
-  not read yet still only "may" hold.
+  project with an open pull request of its own goes by its pull request instead (a version bump
+  by Dependabot does not count), and a wait for a project not read yet still only "may" hold.
+- A card whose GitHub reads keep failing says "GitHub did not answer" also while its plan or its
+  hand work waits; the wait no longer takes that line's place.
 
 ### Fixed
 

@@ -31,6 +31,7 @@ import type {
 } from '../types'
 import { testAlertWait } from './actions'
 import { isNews } from './files'
+import { MISSES_SAID } from './plan'
 import { isOnlyUnchecked, saysReadyToMerge, WAITS_FOR } from './ready'
 import { requestWords } from './requests'
 import { restartBand } from './restart'
@@ -644,10 +645,14 @@ const waitPhrase = (board: Dashboard, list: Checklist): string => {
   return `${words.charAt(0).toLowerCase()}${words.slice(1)}`
 }
 
+// GitHub did not answer the last reads: the status line says so, and no wait
+// may take its place.
+const isSilentRow = (row: Row): boolean => (row.missed ?? 0) >= MISSES_SAID
+
 // The card's status line while all its hand work waits for another list,
 // and nothing else has been said: it explains the "Waits" badge.
 const handWaitStatus = (row: Row, board: Dashboard): string | null => {
-  if (row.statusAt !== null || row.status.state !== 'idle') return null
+  if (row.statusAt !== null || row.status.state !== 'idle' || isSilentRow(row)) return null
   if (workableLists(board).some(list => list.project === row.repo)) return null
 
   const first = waitingLists(board).find(list => list.project === row.repo)
@@ -656,9 +661,11 @@ const handWaitStatus = (row: Row, board: Dashboard): string | null => {
 }
 
 // The card's status line while its plan leaves nothing to do now, and
-// nothing else has been said: it explains the "Waits" badge.
+// nothing else has been said: it explains the "Waits" badge. A step with a
+// branch but no pull request reads as working, which says no more than idle.
 const planWaitStatus = (row: Row): string | null => {
-  if (row.statusAt !== null || row.status.state !== 'idle' || row.badge !== 'blocked') return null
+  if (row.statusAt !== null || row.badge !== 'blocked' || isSilentRow(row)) return null
+  if (row.status.state !== 'idle' && !(row.status.state === 'working' && row.pr === null)) return null
   if (row.waitsOn === null || row.isWaitUnsure === true || row.group === 'hold') return null
 
   return row.left === 0 || row.isNextWaiting === true ? `Waits for ${row.waitsOn}` : null

@@ -1689,3 +1689,23 @@ test('a project with an open pull request, or one that waits for a project not r
   expect(unsure).toMatchObject({ badge: 'idle', waitsOn: 'alpha: Release 1.6.0', isWaitUnsure: true })
   expect('isNextWaiting' in (unsure ?? {})).toBe(false)
 })
+
+test("a version bump by Dependabot does not keep a project's next step from deciding", () => {
+  const plan: Plan = {
+    ...PLAN,
+    projects: [
+      { repo: 'alpha', steps: [{ name: 'Release 1.6.0', branch: 'chore/release-' }] },
+      {
+        repo: 'gamma',
+        steps: [
+          { name: 'Phase 2', branch: 'phase/2-', waitsFor: { repo: 'alpha', step: 'Release 1.6.0' } },
+          { name: 'Phase 3', branch: 'phase/3-' },
+        ],
+      },
+    ],
+  }
+  const bump = pr({ number: 6, headRefName: 'dependabot/npm/left-pad-2.0.0', author: 'app/dependabot', checks: 'PENDING' })
+  const gamma = build({ plan, repos: { alpha: repo(), gamma: repo({ prs: [bump] }) } }).rows.find(row => row.repo === 'gamma')
+
+  expect(gamma).toMatchObject({ badge: 'blocked', group: 'waiting', isNextWaiting: true })
+})

@@ -2998,3 +2998,47 @@ test('a project whose next step waits counts as held up by the project it waits 
 
   expect(needs[0]?.holds).toBe('2 projects wait behind repo-standard')
 })
+
+test('a card whose GitHub reads keep failing says so, though its plan or its hand work waits', () => {
+  const silent = { missed: 3, status: { state: 'idle' as const, text: 'GitHub did not answer' } }
+  const planWait = board({
+    rows: [row({ repo: 'gamma', group: 'waiting', left: 2, waitsOn: 'alpha: Phase 2', isNextWaiting: true, badge: 'blocked', ...silent })],
+  })
+  expect(boardView(planWait, NOW).cards[0]?.status).toBe('GitHub did not answer')
+
+  const chain = CHAIN_BOARD()
+  const handWait = { ...chain, rows: chain.rows.map(one => (one.repo === 'shared-config' ? { ...one, ...silent } : one)) }
+  expect(boardView(handWait, NOW).cards.find(card => card.repo === 'shared-config')?.status).toBe('GitHub did not answer')
+})
+
+test('a next step that waits names its wait on the card also when it has a branch already', () => {
+  const value = board({
+    rows: [
+      row({
+        repo: 'gamma',
+        group: 'waiting',
+        left: 1,
+        waitsOn: 'alpha: Phase 2',
+        isNextWaiting: true,
+        badge: 'blocked',
+        status: { state: 'working', text: 'Adopt' },
+      }),
+    ],
+  })
+  expect(boardView(value, NOW).cards[0]?.status).toBe('Waits for alpha: Phase 2')
+  // A pull request that is not ready yet says so instead.
+  const notReady = board({
+    rows: [
+      row({
+        repo: 'gamma',
+        group: 'waiting',
+        left: 0,
+        waitsOn: 'alpha: Phase 2',
+        badge: 'blocked',
+        pr: { number: 5 } as Row['pr'],
+        status: { state: 'working', text: '#5 is not ready yet: review' },
+      }),
+    ],
+  })
+  expect(boardView(notReady, NOW).cards[0]?.status).toBe('#5 is not ready yet: review')
+})
