@@ -328,6 +328,16 @@ div.wline .c::before{content:none}
 .wplain li{margin:2px 0;font-size:13px;color:var(--ink2);overflow-wrap:anywhere}
 .wplain code.later{display:block;margin:2px 0 4px 18px;font-family:ui-monospace,Consolas,monospace;font-size:13px;color:var(--muted);overflow-wrap:anywhere}
 .wplain .ans{display:block;margin:2px 0 4px 18px;white-space:pre-wrap}
+/* Lists in order: what is done, the list in front, and greyed the lists that
+   wait, whose steps open below them to read only. */
+.wchain{display:flex;flex-direction:column;gap:4px;margin:0;padding:0;list-style:none;columns:auto}
+.wchain > li{font-size:13px;color:var(--ink2);overflow-wrap:anywhere}
+.wchain > li.now{color:var(--ink)}
+.wchain > li.now .n{font-weight:500}
+.wchain > li.waits{color:var(--muted)}
+.wchain .t{margin-left:8px}
+.wchain .wplain{margin:4px 0 4px 18px}
+.wwait.queued .k{color:var(--muted)}
 /* The answer a step asks for: its words as the label, a box as many lines
    high as the answer is expected to have (--rows), growing with what is
    typed up to 20 lines, then scrolling; beside Done the reason it is still
@@ -1296,6 +1306,44 @@ const stepNow = (list, step) => {
   return item
 }
 
+const CHAIN_MARKS = { done: '✓ ', closed: '✗ ', now: '▶ ', waits: '' }
+
+// The steps of a list that waits, to read ahead. Nothing here acts: the
+// list cannot be worked until the one before it is finished.
+const queuedSteps = list => {
+  const lines = el('ol', 'wplain')
+  for (const step of list.steps) {
+    const line = el('li', 'waiting', step.number + '. ' + step.text)
+    if (step.command) line.append(el('code', 'later', (step.where ? '[' + step.where + '] ' : '') + step.command))
+    if (step.asks) line.append(el('span', 'ans', 'Asks for ' + step.asks))
+    line.append(...(step.cannotUndo ? [el('span', 'ans', 'Cannot be undone.')] : []))
+    lines.append(line)
+  }
+  return lines
+}
+
+// A chain of lists in order, one line each; a list of another project names
+// it. A list that waits shows its steps behind one click, read-only.
+const chainBlock = (repo, wait, queued) => {
+  const box = el('div', 'wstep')
+  if (wait.chainTitle) box.append(el('div', 'who', wait.chainTitle))
+  const lines = el('ol', 'wchain')
+  for (const line of wait.chain || []) {
+    const item = el('li', line.state)
+    const name = line.place + '. ' + line.title + (line.project === repo ? '' : ' (' + line.project + ')')
+    item.append(el('span', 'n', (CHAIN_MARKS[line.state] || '') + name), el('span', 't', line.words))
+    const list = line.state === 'waits' ? queued.find(one => one.id === line.checklist) : null
+    if (list) {
+      const key = wait.key + ':see:' + list.id
+      item.append(el('div', '', ''), disclose(key, 'Its ' + list.steps.length + ' step' + (list.steps.length === 1 ? '' : 's')))
+      if (winOpen.has(key)) item.append(queuedSteps(list))
+    }
+    lines.append(item)
+  }
+  box.append(lines)
+  return box
+}
+
 // One checklist opened in "Now": only its current step, with the steps
 // before and after it behind a quiet click each. `row` is the list's line
 // from the window's views, which counts them.
@@ -1810,7 +1858,15 @@ const drawWaits = (one, waits, said) => {
       if (panel && panel.node.parentNode !== entry.body) entry.body.append(panel.node)
       return
     }
+    entry.node.classList.toggle('queued', wait.kind === 'queued')
     setText(entry.note, '')
+    const queued = (last && last.view && last.view.queued) || []
+    // Which waiting lists of the chain show their steps.
+    const seen = (wait.chain || []).map(line => winOpen.has(wait.key + ':see:' + line.checklist))
+    if (wait.kind === 'queued') {
+      fill(entry.body, JSON.stringify([{ ...wait, age: '' }, queued, seen]), () => [chainBlock(one.repo, wait, queued)])
+      return
+    }
     const list = lists.find(item => item.id === wait.checklist)
     if (!list) return
     // The age of a result changes with every board; it is left out here, so
@@ -1820,8 +1876,12 @@ const drawWaits = (one, waits, said) => {
     // The row's age is written into its head alone, so the clock never
     // builds the step anew: a marked command, "Copied", the caret and a
     // half-typed "Did not work" stay.
-    const sig = JSON.stringify([plain, { ...wait, age: '' }, said, [...runAsked.keys()], [...stepAsked], folds])
-    fill(entry.body, sig, () => [...handNow(list, wait), ...said.map(text => el('div', 'bad', text))])
+    const sig = JSON.stringify([plain, { ...wait, age: '' }, said, [...runAsked.keys()], [...stepAsked], folds, queued, seen])
+    fill(entry.body, sig, () => [
+      ...(wait.chain ? [chainBlock(one.repo, wait, queued)] : []),
+      ...handNow(list, wait),
+      ...said.map(text => el('div', 'bad', text)),
+    ])
   })
   if (hadFocus && !next) winEl('view-now').focus({ preventScroll: true })
 }

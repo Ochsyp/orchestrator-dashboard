@@ -7,6 +7,7 @@ import type {
   Changelog,
   CheckStart,
   Checklist,
+  ListEnd,
   Dashboard,
   Decision,
   DraftStart,
@@ -111,13 +112,21 @@ import {
 import type { FailedDraft } from './starts'
 import {
   activeIndex,
+  advance,
   closeChecklist,
+  endList,
+  goList,
   NEEDS_ANSWER,
+  nextWords,
   openChecklist,
   pageStep,
+  postAfter,
+  postChain,
   restoreChecklists,
+  restoreEnds,
   runCheck,
   runResult,
+  savedFormOf,
   updateStep,
 } from './steps'
 import { isObject, serially } from './util'
@@ -306,6 +315,11 @@ type Live = {
   // Hand work for the user: the open lists and the number of the last one.
   checklists: Checklist[]
   checklistCounter: number
+  // How the last lists ended, the number of the last chain, and when the
+  // user last marked a step (a list their own click opens needs no alert).
+  listEnds: ListEnd[]
+  chainCounter: number
+  lastStepClickAt: number | null
   // Steps whose command the session was asked to type, as "checklist:step":
   // when the user clicked, and when the session said it starts typing (null
   // until then). A step in here takes no second Run click.
@@ -419,6 +433,9 @@ const idle = (): Live => ({
   depth: {},
   checklists: [],
   checklistCounter: 0,
+  listEnds: [],
+  chainCounter: 0,
+  lastStepClickAt: null,
   running: {},
   lateRuns: {},
   savedTexts: {},
@@ -752,6 +769,7 @@ const publish = async (
           seen: mine.seen,
           pcHistory: mine.pcHistory,
           checklists: mine.checklists,
+          listEnds: mine.listEnds,
           running: Object.keys(mine.running),
           restart: mine.restart,
           requests: mine.requests,
@@ -1825,7 +1843,39 @@ const SAVED_NAME_TEXT =
 
 const saveLists = async ($: EngineInterface, mine: Live): Promise<void> => {
   await $.store.set('checklists', mine.checklists).catch(() => {})
+  await $.store.set('listEnds', mine.listEnds).catch(() => {})
 }
+
+// A list the user's own click opened is in front of them already.
+const OWN_CLICK_MS = 2 * 60_000
+
+// After every change to the lists: finished ones leave, the lists behind
+// them open, and the user is alerted about those unless their own click
+// just opened them.
+const settleLists = async ($: EngineInterface, mine: Live, now: number): Promise<ReturnType<typeof advance>> => {
+  const moved = advance(mine.checklists, mine.listEnds, now)
+  mine.checklists = moved.held
+  mine.listEnds = moved.ends
+  await saveLists($, mine)
+  for (const { list } of moved.opened) {
+    await remember($, mine, list.project, 'note', `Steps for you: "${list.title}" (${stepCount(list)})`, now)
+  }
+
+  return moved
+}
+const alertOpened = async (
+  $: EngineInterface,
+  mine: Live,
+  opened: { list: Checklist }[],
+  now: number,
+): Promise<void> => {
+  if (mine.lastStepClickAt !== null && now - mine.lastStepClickAt < OWN_CLICK_MS) return
+
+  for (const { list } of opened) {
+    await alert($, mine, `${list.project}: ${list.title}`, 'Your steps', `steps-${list.id}`, list.project)
+  }
+}
+const stepCount = (list: Checklist): string => `${list.steps.length} step${list.steps.length === 1 ? '' : 's'}`
 
 // The user marked the current step done or skipped. The session is told, so
 // a project that waits for the user's hand work can go on.
@@ -1842,6 +1892,7 @@ const stepClick = async (
 ): Promise<void> => {
   const now = await $.clock.now()
   const done = pageStep(mine.checklists, click, now)
+  if (!('error' in done)) mine.lastStepClickAt = now
   if ('error' in done) {
     // Done without the answer the step asks for. The page holds Done back
     // until one is typed, so this is a page from before answers: it is told.
@@ -1856,7 +1907,7 @@ const stepClick = async (
 
   const list = done.checklist
   const next = activeIndex(list)
-  mine.checklists = done.held.filter(one => one.closedAt === null)
+  mine.checklists = done.held
   // Done or skipped, the step is no longer in front of the user, so nothing
   // runs for it now. One that "did not work" stays in front: a run that was
   // asked for on it must still be able to report, and must not be asked twice.
@@ -1866,7 +1917,8 @@ const stepClick = async (
   }
   dropProblems(mine, 'Not run:')
   dropProblems(mine, 'Not done:')
-  await saveLists($, mine)
+  const moved = await settleLists($, mine, now)
+  const after = next === -1 ? nextWords(list.id, mine.checklists, mine.listEnds, moved.opened) : ''
   // What the user wrote about a step that did not work, as the rules kept it.
   // Only when this click brought a text: an older one on the step is not
   // what the user says now.
@@ -1907,7 +1959,7 @@ const stepClick = async (
             ? []
             : [`Answer to ${JSON.stringify(asks)} (the user's own words): ${JSON.stringify(done.answer)}`]),
           next === -1
-            ? 'The checklist is finished.'
+            ? `The checklist is finished.${after === '' ? '' : ` ${after}`}`
             : `Next for the user: step ${next + 1}, ${JSON.stringify(list.steps[next]?.text ?? '')}`,
           `Pass this on to the session working on ${list.project} if it waits for it.`,
         ]
@@ -2128,21 +2180,7 @@ const saveChecklist = async (
   const dir = projectDir(await rootPath($), plan, list.project)
   if (dir === null) return
 
-  const text = JSON.stringify(
-    {
-      title: list.title,
-      steps: list.steps.map(step => ({
-        text: step.text,
-        ...(step.command === undefined ? {} : { command: step.command }),
-        ...(step.kind === 'check' ? { check: true } : {}),
-        ...(step.cannotUndo === true ? { cannotUndo: true } : {}),
-        ...(step.asks === undefined ? {} : { asks: step.asks }),
-        ...(step.asksLines === undefined ? {} : { asksLines: step.asksLines }),
-      })),
-    },
-    null,
-    2,
-  )
+  const text = JSON.stringify(savedFormOf(list), null, 2)
   try {
     await $.fs.write(`${dir}/checklists/${name}.json`, text)
     // The whole text is kept, not a short mark of it: a mark can be matched
@@ -2151,6 +2189,85 @@ const saveChecklist = async (
     await $.store.set('savedTexts', mine.savedTexts)
   } catch {
     noteProblem(mine, `The checklist "${name}" could not be saved. It is on the page all the same.`)
+  }
+}
+
+// The order a post asks for, kept when the steps come from a saved file.
+const orderOf = (input: Record<string, unknown>): Record<string, unknown> => ({
+  ...(input.after === undefined ? {} : { after: input.after }),
+  ...(input.gate === undefined ? {} : { gate: input.gate }),
+})
+
+// Several lists in one order, posted at once: each saved one is read first,
+// then the chain is checked whole and posted, or refused whole.
+const postChainCall = async (
+  $: EngineInterface,
+  mine: Live,
+  plan: Plan,
+  input: Record<string, unknown>,
+  repos: string[],
+  now: number,
+  afterChange: () => Promise<unknown>,
+): Promise<{ result: string } | { deny: string }> => {
+  const stray = ['project', 'title', 'steps', 'after', 'saveAs', 'fromSaved', 'gate'].filter(key => input[key] !== undefined)
+  if (stray.length > 0) {
+    return {
+      deny: `A chain takes only chain and lists; ${stray.join(', ')} belong${stray.length === 1 ? 's' : ''} inside each list.`,
+    }
+  }
+  const lists: unknown[] = []
+  for (const [index, entry] of (Array.isArray(input.lists) ? input.lists : []).entries()) {
+    if (isObject(entry) && entry.saveAs !== undefined) {
+      return { deny: `List ${index + 1}: a list in a chain is not saved; post it alone with saveAs first.` }
+    }
+    if (!isObject(entry) || entry.fromSaved === undefined) {
+      lists.push(entry)
+      continue
+    }
+    const loaded = await loadChecklist($, mine, plan, entry.project, entry.fromSaved)
+    if ('error' in loaded) return { deny: `List ${index + 1}: ${loaded.error}` }
+    lists.push({ ...loaded.value, ...orderOf(entry), project: entry.project })
+  }
+  const chainId = `q${mine.chainCounter + 1}`
+  const first = mine.checklistCounter + 1
+  const posted = postChain(
+    { chain: input.chain, lists: Array.isArray(input.lists) ? lists : input.lists },
+    mine.checklists,
+    repos,
+    now,
+    index => `c${first + index}`,
+    chainId,
+  )
+  if ('error' in posted) return { deny: posted.error }
+
+  mine.checklists = posted.held
+  mine.checklistCounter += posted.lists.length
+  mine.chainCounter += 1
+  await $.store.set('checklistCounter', mine.checklistCounter)
+  await $.store.set('chainCounter', mine.chainCounter)
+  for (const list of posted.lists) {
+    const words =
+      list.after === undefined
+        ? `Steps for you: "${list.title}" (${stepCount(list)})`
+        : `Steps for later: "${list.title}" (${stepCount(list)}), after ${list.after}`
+    await remember($, mine, list.project, 'note', words, now)
+  }
+  await afterChange()
+  const head = posted.lists[0]
+  if (head !== undefined) {
+    await alert($, mine, `${head.project}: ${head.title}`, 'Your steps', `steps-${head.id}`, head.project)
+  }
+  const ids = posted.lists.map(one => one.id)
+  const gates = posted.lists.flatMap((one, index) => {
+    const follower = posted.lists[index + 1]
+
+    return one.gate === true && follower !== undefined
+      ? [`${follower.id} only after your go (${one.id} has a gate)`]
+      : []
+  })
+
+  return {
+    result: `Chain ${chainId} is on the dashboard: "${head?.chain?.title ?? ''}", lists ${ids.join(', ')} in this order. ${ids[0]} can be worked now; each later list opens when the one before it is finished${gates.length === 0 ? '' : `, ${gates.join(', ')}`}.`,
   }
 }
 
@@ -3102,7 +3219,32 @@ const STEPS_SCHEMA = {
       description: 'To post: also keep the checklist under this name (small letters, digits, dashes).',
     },
     fromSaved: { type: 'string', description: 'With project: post the checklist saved under this name.' },
-    id: { type: 'string', description: 'The checklist to change, report on or close.' },
+    after: {
+      type: 'string',
+      description:
+        'To post one list that waits for an open one, of any project: its id, such as "c18". It opens when that list is finished. When that list is in a chain, the new one joins the chain\'s end.',
+    },
+    gate: {
+      type: 'boolean',
+      description:
+        'To post, or on a list in lists: true when the list after this one must wait for your go once this one is finished, so you can judge its answers first.',
+    },
+    chain: {
+      type: 'string',
+      description: 'With lists: the title of a chain of lists worked in this order, 3 to 80 characters on one line.',
+    },
+    lists: {
+      type: 'array',
+      description:
+        'With chain: 2 to 8 lists in order, also of different projects. Each is { project, title, steps } or { project, fromSaved }, optionally with gate. Only the first can be worked; each later one opens when the one before it is finished. All are posted, or none.',
+      items: { type: 'object' },
+    },
+    go: {
+      type: 'boolean',
+      description:
+        'With id: open this waiting list after the list before it had a gate, was closed before it was finished, or is no longer known.',
+    },
+    id: { type: 'string', description: 'The checklist to change, report on, open with go, or close.' },
     step: { type: 'number', description: 'With id: the number of the step, from 1.' },
     state: {
       type: 'string',
@@ -3364,16 +3506,26 @@ const start = async ($: EngineInterface, isAppStart = false): Promise<void> => {
   mine.decisionCounter = typeof counter === 'number' ? counter : 0
   quietly(fillAnswers($, mine))
   mine.alerted = Array.isArray(alerted) ? (alerted as string[]) : []
-  const [lists, listCounter, texts, restart] = await Promise.all(
-    ['checklists', 'checklistCounter', 'savedTexts', 'restart'].map(key => $.store.get(key)),
+  const [lists, listCounter, texts, restart, ends, chainCounter] = await Promise.all(
+    ['checklists', 'checklistCounter', 'savedTexts', 'restart', 'listEnds', 'chainCounter'].map(key =>
+      $.store.get(key),
+    ),
   )
   if (live !== mine) return
   // Stored lists are checked like new ones, so a damaged entry can neither
   // stop the board nor bring in a command the rules refuse. A run that was
   // asked for before the app stopped is not waited for again.
   const restored = restoreChecklists(lists, null, listCounter)
-  mine.checklists = restored.held
+  // A list whose list before it was finished while the app stopped opens now.
+  const moved = advance(restored.held, restoreEnds(ends), await $.clock.now())
+  mine.checklists = moved.held
+  mine.listEnds = moved.ends
   mine.checklistCounter = restored.counter
+  // The chain counter never falls behind a chain that is still known.
+  mine.chainCounter = Math.max(
+    typeof chainCounter === 'number' ? chainCounter : 0,
+    ...[...moved.held, ...moved.ends].map(one => Number(/^q(\d+)$/.exec(one.chain?.id ?? '')?.[1] ?? 0)),
+  )
   mine.savedTexts = isObject(texts)
     ? (Object.fromEntries(
         Object.entries(texts).filter(([, text]) => typeof text === 'string'),
@@ -3434,7 +3586,7 @@ const start = async ($: EngineInterface, isAppStart = false): Promise<void> => {
   await $.tool.register({
     name: 'steps',
     description:
-      'Give the user hand work on the dashboard, one step at a time: post a checklist (project, title, steps), post a saved one again (project, fromSaved), change a step (id, step, state or note), report what a Run click left (id, step, ran or notRun), or close a checklist (id, close). A step with a command gets a Run button; the command is shown and typed exactly as given.',
+      'Give the user hand work on the dashboard, one step at a time: post a checklist (project, title, steps), post a saved one again (project, fromSaved), post lists that must be done in order (chain and lists, or one list with after), open a waiting list (id, go), change a step (id, step, state or note), report what a Run click left (id, step, ran or notRun), or close a checklist (id, close). A step with a command gets a Run button; the command is shown and typed exactly as given. Lists that wait show greyed and cannot be worked.',
     inputSchema: STEPS_SCHEMA,
     isDeferred: false,
   })
@@ -3776,16 +3928,20 @@ export const register: Register = on => {
 
       const input = e as Record<string, unknown>
       const now = await $.clock.now()
-      const afterChange = async (): Promise<void> => {
-        mine.checklists = mine.checklists.filter(one => one.closedAt === null)
-        await saveLists($, mine)
+      const afterChange = async (): Promise<ReturnType<typeof advance>> => {
+        const moved = await settleLists($, mine, now)
         await publish($, mine)
+        await alertOpened($, mine, moved.opened, now)
+
+        return moved
       }
 
       if (input.close === true) {
         const gone = closeChecklist(input.id, mine.checklists)
         if ('error' in gone) return { deny: gone.error }
 
+        const closing = mine.checklists.find(one => one.id === input.id)
+        if (closing !== undefined) mine.listEnds = endList(mine.listEnds, closing, 'closed', now)
         mine.checklists = gone.held
         mine.running = Object.fromEntries(
           Object.entries(mine.running).filter(([key]) => !key.startsWith(`${String(input.id)}:`)),
@@ -3794,8 +3950,22 @@ export const register: Register = on => {
           Object.entries(mine.lateRuns).filter(([key]) => !key.startsWith(`${String(input.id)}:`)),
         )
         await afterChange()
+        const behind = nextWords(String(input.id), mine.checklists, mine.listEnds, [])
 
-        return { result: `Checklist ${String(input.id)} was closed.` }
+        return { result: `Checklist ${String(input.id)} was closed.${behind === '' ? '' : ` ${behind}`}` }
+      }
+
+      if (input.go === true) {
+        const opened = goList(input.id, mine.checklists, mine.listEnds, now)
+        if ('error' in opened) return { deny: opened.error }
+
+        const list = opened.checklist
+        mine.checklists = opened.held
+        await remember($, mine, list.project, 'note', `Steps for you: "${list.title}" (${stepCount(list)})`, now)
+        await afterChange()
+        await alertOpened($, mine, [{ list }], now)
+
+        return { result: `Checklist ${list.id} is open now: "${list.title}".` }
       }
 
       if (input.starting === true || input.ran !== undefined || input.notRun !== undefined) {
@@ -3909,13 +4079,20 @@ export const register: Register = on => {
           mine.running = without(mine.running, `${String(input.id)}:${String(input.step)}`)
           mine.lateRuns = without(mine.lateRuns, `${String(input.id)}:${String(input.step)}`)
         }
-        await afterChange()
+        const settled = await afterChange()
+        if (!settled.finished.some(one => one.id === input.id)) return { result: changed.answer }
 
-        return { result: changed.answer }
+        const behind = nextWords(String(input.id), mine.checklists, mine.listEnds, settled.opened)
+
+        return { result: `${changed.answer} The checklist is finished.${behind === '' ? '' : ` ${behind}`}` }
       }
 
       const plan = await planFor($, mine)
       if ('error' in plan) return { deny: plan.error }
+      const repos = plan.projects.map(project => project.repo)
+      if (input.chain !== undefined || input.lists !== undefined) {
+        return postChainCall($, mine, plan, input, repos, now, afterChange)
+      }
       if (input.saveAs !== undefined && (typeof input.saveAs !== 'string' || !SAVED_NAME.test(input.saveAs))) {
         return { deny: SAVED_NAME_TEXT }
       }
@@ -3924,23 +4101,34 @@ export const register: Register = on => {
         const loaded = await loadChecklist($, mine, plan, input.project, input.fromSaved)
         if ('error' in loaded) return { deny: loaded.error }
 
-        source = { ...loaded.value, project: input.project }
+        source = { ...loaded.value, ...orderOf(input), project: input.project }
       }
-      const opened = openChecklist(
-        source,
-        mine.checklists,
-        plan.projects.map(project => project.repo),
-        now,
-        `c${mine.checklistCounter + 1}`,
-      )
+      const id = `c${mine.checklistCounter + 1}`
+      const chainId = `q${mine.chainCounter + 1}`
+      const opened =
+        input.after === undefined
+          ? openChecklist(source, mine.checklists, repos, now, id)
+          : postAfter(source, mine.checklists, repos, now, id, chainId, mine.listEnds)
       if ('error' in opened) return { deny: opened.error }
 
       const list = opened.checklist
-      const count = `${list.steps.length} step${list.steps.length === 1 ? '' : 's'}`
+      const count = stepCount(list)
       mine.checklists = opened.held
       mine.checklistCounter += 1
       await $.store.set('checklistCounter', mine.checklistCounter)
+      if ('isNewChain' in opened && opened.isNewChain) {
+        mine.chainCounter += 1
+        await $.store.set('chainCounter', mine.chainCounter)
+      }
       if (typeof input.saveAs === 'string') await saveChecklist($, mine, plan, list, input.saveAs)
+      if (list.after !== undefined) {
+        await remember($, mine, list.project, 'note', `Steps for later: "${list.title}" (${count}), after ${list.after}`, now)
+        await afterChange()
+
+        return {
+          result: `Checklist ${list.id} is on the dashboard: "${list.title}", ${count}. It waits for ${list.after} (chain ${list.chain?.id ?? ''}) and opens when ${list.after} is finished.`,
+        }
+      }
       await remember($, mine, list.project, 'note', `Steps for you: "${list.title}" (${count})`, now)
       await afterChange()
       await alert($, mine, `${list.project}: ${list.title}`, 'Your steps', `steps-${list.id}`, list.project)

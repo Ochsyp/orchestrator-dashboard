@@ -274,6 +274,27 @@ export type Checklist = {
   postedAt: number
   // Set when the last step was finished or skipped.
   closedAt: number | null
+  // The list this one waits for. While it is set, the list cannot be worked:
+  // it opens when that list is finished, or by the orchestrator's `go`.
+  after?: string
+  // When this list is finished, the next one waits for the orchestrator's `go`.
+  gate?: true
+  // The chain of lists this one belongs to, and its place there (from 1).
+  chain?: ChainMark
+  // When a list that waited was opened.
+  openedAt?: number
+}
+export type ChainMark = { id: string; title: string; place: number }
+// How a list left the store, kept for a while so that a list waiting for it
+// knows whether to open, and the chain can show what is behind it.
+export type ListEnd = {
+  id: string
+  project: string
+  title: string
+  how: 'finished' | 'closed'
+  at: number
+  gate?: true
+  chain?: ChainMark
 }
 // A restart of the app the user asked for: which working projects were told
 // to save, and what each one said.
@@ -484,6 +505,8 @@ export type Dashboard = {
   // The open hand-work lists, the steps whose command the orchestrator was
   // asked to run (as "checklist:step"), and an open restart request.
   checklists?: Checklist[]
+  // How the last lists ended, for the chains that wait behind them.
+  listEnds?: ListEnd[]
   running?: string[]
   restart?: RestartRequest | null
   // What the user holds back.

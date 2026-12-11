@@ -4143,6 +4143,185 @@ test('a saved checklist keeps "check", "cannot be undone", "asks" and "asksLines
   ])
 })
 
+test('a saved checklist keeps every step field the steps tool takes, so a command for another machine never gets a Run button', async ($, on) => {
+  const w = await started($, on)
+  const stepFields = Object.keys(
+    ((w.seen.schemas[`mcp__${w.seen.name}__steps`] ?? w.seen.schemas.steps) as {
+      properties: { steps: { items: { properties: Record<string, unknown> } } }
+    }).properties.steps.items.properties,
+  ).sort()
+  const every = {
+    text: 'Fetch the tag.',
+    command: 'git fetch --tags',
+    where: 'on the server',
+    check: true,
+    cannotUndo: true,
+    asks: 'what it printed',
+    asksLines: 3,
+  }
+  // The step above uses every field the tool offers; a new field must be added there.
+  expect(Object.keys(every).sort()).toEqual(stepFields)
+
+  await tool($, w, 'steps', { ...HAND, steps: [{ ...every, check: undefined }, { text: 'Look.', check: true }], saveAs: 'server' })
+  const saved = JSON.parse(w.files[SAVED.replace('stick-check', 'server')] ?? '{}')
+  expect(saved.steps[0]).toEqual({ ...every, check: undefined })
+  expect(saved.steps[1]).toEqual({ text: 'Look.', check: true })
+
+  await tool($, w, 'steps', { project: 'alpha', fromSaved: 'server' })
+  await w.clock.settle()
+  expect(stepsOn(w)[1]?.steps[0]).toMatchObject({ where: 'on the server', label: 'Copy' })
+})
+
+const TWO = JSON.stringify({
+  owner: 'o',
+  clones: 'C:/clones',
+  projects: [
+    { repo: 'alpha', steps: [] },
+    { repo: 'beta', steps: [] },
+  ],
+})
+const LIST = (title: string, project = 'alpha') => ({
+  project,
+  title,
+  steps: [{ text: `${title}: first.` }, { text: `${title}: second.` }],
+})
+const CHAIN = {
+  chain: 'Jelly stack setup',
+  lists: [LIST('Backup ready', 'beta'), { ...LIST('Volumes'), gate: true }, LIST('Media paths')],
+}
+const queuedOn = (w: World) => ((w.lastView() as unknown as { queued?: { id: string }[] })?.queued ?? [])
+const finishOnPage = async (w: World, id: string) => {
+  await w.click({ type: 'step', checklist: id, step: 1, action: 'done' })
+  await w.click({ type: 'step', checklist: id, step: 2, action: 'done' })
+}
+
+test('a chain posts its lists in order: only the first can be worked and alerts, the rest wait greyed', async ($, on) => {
+  const w = await started($, on, { ...ACTIVE, plans: [TWO] })
+  const before = w.seen.notices.length
+
+  const answered = await tool($, w, 'steps', CHAIN)
+  await w.clock.settle()
+
+  expect(answered.result).toBe(
+    'Chain q1 is on the dashboard: "Jelly stack setup", lists c1, c2, c3 in this order. c1 can be worked now; each later list opens when the one before it is finished, c3 only after your go (c2 has a gate).',
+  )
+  expect(stepsOn(w).map(one => one.id)).toEqual(['c1'])
+  expect(queuedOn(w).map(one => one.id)).toEqual(['c2', 'c3'])
+  expect(w.seen.notices.slice(before).map(one => one.text)).toEqual(['beta: Backup ready'])
+  expect(w.tile('Waiting on you')?.value).toBe('1')
+  // A click on a list that waits, from a stale page, changes nothing.
+  await w.click({ type: 'step', checklist: 'c2', step: 1, action: 'done' })
+  expect(queuedOn(w).map(one => one.id)).toEqual(['c2', 'c3'])
+  // A chain that breaks a rule is refused whole.
+  expect((await tool($, w, 'steps', { chain: 'Bad', lists: [LIST('One'), { ...LIST('Two'), steps: [] }] })).deny).toBe(
+    'List 2: A checklist has 1 to 20 steps.',
+  )
+  expect(stepsOn(w).map(one => one.id)).toEqual(['c1'])
+})
+
+test('finishing a list opens the next one: the session is told, and the user, who clicked, gets no alert', async ($, on) => {
+  const w = await started($, on, { ...ACTIVE, plans: [TWO] })
+  await tool($, w, 'steps', CHAIN)
+  const before = w.seen.notices.length
+
+  await finishOnPage(w, 'c1')
+
+  expect(lastPrompt(w)).toContain('The checklist is finished. Next: c2 of alpha is open now.')
+  expect(stepsOn(w).map(one => one.id)).toEqual(['c2'])
+  expect(queuedOn(w).map(one => one.id)).toEqual(['c3'])
+  expect(w.seen.notices.length).toBe(before)
+
+  // c2 has a gate: c3 waits for the orchestrator's check.
+  await finishOnPage(w, 'c2')
+  expect(lastPrompt(w)).toContain(
+    'The checklist is finished. Next: c3 of alpha waits for your check: call the steps tool with id c3 and go true once you have judged the answers.',
+  )
+  expect(stepsOn(w)).toEqual([])
+  expect(String((await tool($, w, 'queue', {})).result)).toContain(
+    'Chain q1 waits for your check of c2: call the steps tool with id c3 and go true once you have judged the answers.',
+  )
+  // The user clicked a moment ago: go opens the list without an alert.
+  expect((await tool($, w, 'steps', { id: 'c3', go: true })).result).toBe('Checklist c3 is open now: "Media paths".')
+  await w.clock.settle()
+  expect(stepsOn(w).map(one => one.id)).toEqual(['c3'])
+  expect(w.seen.notices.length).toBe(before)
+})
+
+test('go long after the last click alerts the user, and go on a list that does not stand is refused', async ($, on) => {
+  const w = await started($, on, { ...ACTIVE, plans: [TWO] })
+  await tool($, w, 'steps', { chain: 'Two lists', lists: [{ ...LIST('First'), gate: true }, LIST('Second')] })
+  expect((await tool($, w, 'steps', { id: 'c2', go: true })).deny).toBe(
+    'Checklist c2 waits for c1, which is still open: it opens by itself when c1 is finished.',
+  )
+  await finishOnPage(w, 'c1')
+  await w.clock.advance(3 * 60_000)
+  const before = w.seen.notices.length
+
+  await tool($, w, 'steps', { id: 'c2', go: true })
+  await w.clock.settle()
+
+  expect(w.seen.notices.slice(before).map(one => [one.title, one.text])).toEqual([['Your steps', 'alpha: Second']])
+  expect((await tool($, w, 'steps', { id: 'c2', go: true })).deny).toBe('Checklist c2 does not wait.')
+})
+
+test('a list closed before it is finished leaves the chain standing, and the answer says what to do', async ($, on) => {
+  const w = await started($, on, { ...ACTIVE, plans: [TWO] })
+  await tool($, w, 'steps', CHAIN)
+
+  expect((await tool($, w, 'steps', { id: 'c1', close: true })).result).toBe(
+    'Checklist c1 was closed. c2 of alpha waited for it and stands now: open it with go true, or close it.',
+  )
+  await w.clock.settle()
+  expect(stepsOn(w)).toEqual([])
+  expect(String((await tool($, w, 'queue', {})).result)).toContain(
+    'Chain q1 stands: c1 was closed before it was finished. Open c2 with go true, or close it.',
+  )
+  // A step of a list that waits can take a note, but no state.
+  expect((await tool($, w, 'steps', { id: 'c2', step: 1, state: 'done' })).deny).toBe(
+    'Checklist c2 waits for c1: only a note can be put on its steps until it opens.',
+  )
+})
+
+test('after puts one list behind an open one of another project, and the orchestrator finishing it opens the next with an alert', async ($, on) => {
+  const w = await started($, on, { ...ACTIVE, plans: [TWO] })
+  await tool($, w, 'steps', LIST('Backup ready', 'beta'))
+
+  const answered = await tool($, w, 'steps', { ...LIST('Volumes'), after: 'c1' })
+  await w.clock.settle()
+  expect(answered.result).toBe(
+    'Checklist c2 is on the dashboard: "Volumes", 2 steps. It waits for c1 (chain q1) and opens when c1 is finished.',
+  )
+  expect(queuedOn(w).map(one => one.id)).toEqual(['c2'])
+  expect((await tool($, w, 'steps', { ...LIST('X'), after: 'c9' })).deny).toBe(
+    '"after" names an open checklist, such as c1; there is no open checklist "c9".',
+  )
+  await w.clock.advance(3 * 60_000)
+  const before = w.seen.notices.length
+
+  await tool($, w, 'steps', { id: 'c1', step: 1, state: 'done' })
+  const last = await tool($, w, 'steps', { id: 'c1', step: 2, state: 'done' })
+  await w.clock.settle()
+
+  expect(last.result).toBe('Recorded: step 2 of "Backup ready" is done. The checklist is finished. Next: c2 of alpha is open now.')
+  expect(stepsOn(w).map(one => one.id)).toEqual(['c2'])
+  expect(w.seen.notices.slice(before).map(one => one.text)).toEqual(['alpha: Volumes'])
+})
+
+test('lists that wait and how lists ended survive a restart of the dashboard', async ($, on) => {
+  const w = await started($, on, { ...ACTIVE, plans: [TWO] })
+  await tool($, w, 'steps', CHAIN)
+  await finishOnPage(w, 'c1')
+  await finishOnPage(w, 'c2')
+  await run($, w, 'off')
+  await run($, w, '')
+  await w.clock.settle()
+
+  expect(queuedOn(w).map(one => one.id)).toEqual(['c3'])
+  expect((await tool($, w, 'steps', { id: 'c3', go: true })).result).toBe('Checklist c3 is open now: "Media paths".')
+  // The chain counter goes on where it was.
+  expect((await tool($, w, 'steps', { chain: 'Again', lists: [LIST('One'), LIST('Two')] })).result).toMatch(/^Chain q2 /)
+})
+
 const WORKING = { overrides: { alpha: { state: 'working', text: 'Phase 1', at: 990_000 } } }
 
 test('Request restart tells the session once and lists the working projects', async ($, on) => {

@@ -7,6 +7,7 @@ import type {
   AlertState,
   AppSession,
   BadgeKind,
+  Checklist,
   Dashboard,
   DecisionKind,
   Draft,
@@ -14,6 +15,7 @@ import type {
   HandStepKind,
   HandStepState,
   HistoryKind,
+  ListEnd,
   MergeMethod,
   OpenPr,
   PartState,
@@ -34,7 +36,7 @@ import { requestWords } from './requests'
 import { restartBand } from './restart'
 import type { RestartBand } from './restart'
 import { SESSIONS_STALE_MS, sessionsOf, straySessions } from './sessions'
-import { activeIndex, fingerprintOf, guessAnswerLines } from './steps'
+import { activeIndex, fingerprintOf, guessAnswerLines, waitOf, waitWords } from './steps'
 
 export type Tone = 'plain' | 'dim' | 'accent' | 'good' | 'warn' | 'bad'
 export type Tile = { label: string; value: string; sub: string; tone: Tone }
@@ -171,6 +173,8 @@ export type RequestLine = {
 }
 // One thing in "Now" that waits for the user: a question, or a list of hand
 // work with the numbers of the steps before and after its current one.
+// A list that waits for another one is a `queued` row: greyed, without a
+// button. Both kinds carry the chain they belong to, in order.
 export type WaitRow =
   | { key: string; kind: 'question'; label: string; text: string; age: string; decision: string }
   | {
@@ -184,7 +188,29 @@ export type WaitRow =
       later: number[]
       doneWords: string | null
       laterWords: string | null
+      chainTitle: string | null
+      chain: ChainLine[] | null
     }
+  | {
+      key: string
+      kind: 'queued'
+      label: string
+      text: string
+      age: string
+      chainTitle: string | null
+      chain: ChainLine[]
+    }
+// One list of a chain, as its line in the window: done or closed (gone from
+// the board), the one in front ("now"), or one that waits. `checklist` is set
+// for a list still open, so a waiting one can show its steps from `queued`.
+export type ChainLine = {
+  place: number
+  title: string
+  project: string
+  state: 'done' | 'closed' | 'now' | 'waits'
+  words: string
+  checklist: string | null
+}
 export type PullBlock = {
   key: string
   // Where its title, button, findings, text and files are: 0 is
@@ -297,8 +323,10 @@ export type View = {
   alerts: { text: string; tone: Tone; testWaitMs?: number }
   cards: Card[]
   sections: Section[]
-  // Hand work for the user: one entry per open checklist.
+  // Hand work for the user: one entry per list that can be worked now.
   steps: StepsCard[]
+  // Lists that wait for another one, read-only, oldest first.
+  queued: QueuedCard[]
   // The band of an open restart request; null without one.
   restart: (RestartBand & { isOver: boolean }) | null
   // Projects the user asked for that do not exist yet, oldest first.
@@ -313,10 +341,28 @@ export type View = {
 }
 // An idea the user can take or put off. An offer, never a question.
 export type IdeaCard = { id: string; title: string; text: string; age: string }
+export type QueuedCard = {
+  id: string
+  project: string
+  title: string
+  // What it waits for, and its place in its chain; null without a chain.
+  waits: string
+  chain: string | null
+  steps: {
+    number: number
+    text: string
+    command: string | null
+    where: string | null
+    asks: string | null
+    cannotUndo: boolean
+  }[]
+}
 export type StepsCard = {
   id: string
   project: string
   title: string
+  // Its place in its chain, such as "Setup, list 2 of 3"; null without one.
+  chain: string | null
   canFail: true
   progress: string
   steps: {
@@ -506,6 +552,89 @@ const NEED_WORDS: Record<NeedRow['kind'], readonly [string, string]> = {
   turn: ['other', 'others'],
 }
 
+// Lists in order. Only a list that waits for no other can be worked.
+const workableLists = (board: Dashboard): Checklist[] =>
+  (board.checklists ?? []).filter(list => list.after === undefined)
+const waitingLists = (board: Dashboard): Checklist[] =>
+  (board.checklists ?? []).filter(list => list.after !== undefined)
+const waitOn = (board: Dashboard, list: Checklist) => waitOf(list, board.checklists ?? [], board.listEnds ?? [])
+
+// The lists of one chain, open and ended, by their place.
+const chainMembers = (board: Dashboard, chainId: string): (Checklist | ListEnd)[] => {
+  const open = (board.checklists ?? []).filter(one => one.chain?.id === chainId)
+  const ended = (board.listEnds ?? []).filter(
+    one => one.chain?.id === chainId && !open.some(other => other.id === one.id),
+  )
+
+  return [...open, ...ended].sort((a, b) => (a.chain?.place ?? 0) - (b.chain?.place ?? 0))
+}
+const chainSize = (board: Dashboard, chainId: string): number =>
+  Math.max(0, ...chainMembers(board, chainId).map(one => one.chain?.place ?? 0))
+const chainPlace = (board: Dashboard, list: Checklist): string | null =>
+  list.chain === undefined
+    ? null
+    : `${list.chain.title}, list ${list.chain.place} of ${chainSize(board, list.chain.id)}`
+
+const chainLineOf = (board: Dashboard, one: Checklist | ListEnd, nowMs: number): ChainLine => {
+  const base = { place: one.chain?.place ?? 1, title: one.title, project: one.project }
+  if ('how' in one) {
+    return { ...base, state: one.how === 'finished' ? 'done' : 'closed', words: `${one.how === 'finished' ? 'done' : 'closed'} ${age(one.at, nowMs)}`, checklist: null }
+  }
+  if (one.after === undefined) {
+    return { ...base, state: 'now', words: `step ${activeIndex(one) + 1} of ${one.steps.length}`, checklist: one.id }
+  }
+
+  return { ...base, state: 'waits', words: `${plural(one.steps.length, 'step')} · ${waitWords(one, waitOn(board, one))}`, checklist: one.id }
+}
+const chainLines = (board: Dashboard, list: Checklist, nowMs: number): ChainLine[] =>
+  list.chain === undefined
+    ? [chainLineOf(board, list, nowMs)]
+    : chainMembers(board, list.chain.id).map(one => chainLineOf(board, one, nowMs))
+
+// A list that opened after waiting counts from then.
+const listAge = (list: Checklist, nowMs: number): string =>
+  list.openedAt === undefined ? `posted ${age(list.postedAt, nowMs)}` : `opened ${age(list.openedAt, nowMs)}`
+
+// What a list that waits says, naming a list of another project by its
+// project and title, as "Waits for alpha: Backup ready".
+const waitPhrase = (board: Dashboard, list: Checklist): string => {
+  const words = waitWords(list, waitOn(board, list), true)
+
+  return `${words.charAt(0).toLowerCase()}${words.slice(1)}`
+}
+
+// The card's status line while all its hand work waits for another list,
+// and nothing else has been said: it explains the "Waits" badge.
+const handWaitStatus = (row: Row, board: Dashboard): string | null => {
+  if (row.statusAt !== null || row.status.state !== 'idle') return null
+  if (workableLists(board).some(list => list.project === row.repo)) return null
+
+  const first = waitingLists(board).find(list => list.project === row.repo)
+
+  return first === undefined ? null : `Hand work ${waitPhrase(board, first)}`
+}
+
+// What only the orchestrator can lift: a gate, a list closed unfinished, or
+// a list before that is not known any more. One line each, for the queue.
+const standingLines = (board: Dashboard): string[] =>
+  waitingLists(board).flatMap(list => {
+    const wait = waitOn(board, list)
+    const who = list.chain === undefined ? `Checklist ${list.id}` : `Chain ${list.chain.id}`
+    if (wait?.why === 'gate') {
+      return [
+        `${who} waits for your check of ${wait.after}: call the steps tool with id ${list.id} and go true once you have judged the answers.`,
+      ]
+    }
+    if (wait?.why === 'closed') {
+      return [`${who} stands: ${wait.after} was closed before it was finished. Open ${list.id} with go true, or close it.`]
+    }
+    if (wait?.why === 'unknown') {
+      return [`Checklist ${list.id} waits for ${wait.after}, which the dashboard no longer knows. Open it with go true, or close it.`]
+    }
+
+    return []
+  })
+
 // Everything that waits for the user, in one list. What unblocks the most
 // comes first: a project that others wait behind outweighs one that stands
 // alone. Among equals, what has waited longest comes first; a merge or a
@@ -536,18 +665,25 @@ export const needsOf = (board: Dashboard, nowMs: number): NeedRow[] => {
     found.push({ row: { ...row, holds: holdsOf(row.project) }, since })
   }
 
-  for (const list of board.checklists ?? []) {
-    const step = list.steps[activeIndex(list)]
+  for (const list of workableLists(board)) {
+    const active = activeIndex(list)
+    const step = list.steps[active]
+    const place = chainPlace(board, list)
     add(
       {
         kind: 'steps',
         label: 'Your steps',
         project: list.project,
-        text: step === undefined ? list.title : `${list.title}: ${step.text}`,
-        age: `posted ${age(list.postedAt, nowMs)}`,
+        text:
+          step === undefined
+            ? list.title
+            : place === null
+              ? `${list.title}: ${step.text}`
+              : `${place}: ${list.title}, step ${active + 1} of ${list.steps.length}: ${step.text}`,
+        age: listAge(list, nowMs),
         open: { project: list.project },
       },
-      list.postedAt,
+      list.openedAt ?? list.postedAt,
     )
   }
   for (const one of board.decisions) {
@@ -1110,7 +1246,7 @@ const captionOf = (row: Row, board: Dashboard, nowMs: number): string => {
 // "Needs you" orders them within one project.
 const waitsOf = (board: Dashboard, repo: string, nowMs: number): WaitRow[] => {
   const found: { row: WaitRow; since: number }[] = []
-  for (const list of board.checklists ?? []) {
+  for (const list of workableLists(board)) {
     if (list.project !== repo) continue
 
     const active = activeIndex(list)
@@ -1126,7 +1262,7 @@ const waitsOf = (board: Dashboard, repo: string, nowMs: number): WaitRow[] => {
         label: 'Your steps',
         text:
           step === undefined ? list.title : `${list.title}, step ${active + 1} of ${list.steps.length}: ${step.text}`,
-        age: `posted ${age(list.postedAt, nowMs)}`,
+        age: listAge(list, nowMs),
         checklist: list.id,
         done: before.map((_, index) => index + 1),
         later,
@@ -1137,6 +1273,34 @@ const waitsOf = (board: Dashboard, repo: string, nowMs: number): WaitRow[] => {
                 .filter(part => part !== '')
                 .join(', '),
         laterWords: later.length === 0 ? null : `${later.length} more step${later.length === 1 ? '' : 's'}`,
+        chainTitle: list.chain?.title ?? null,
+        chain: list.chain === undefined ? null : chainLines(board, list, nowMs),
+      },
+      since: list.openedAt ?? list.postedAt,
+    })
+  }
+  // A chain whose list in front belongs to another project, or that stands,
+  // shows here as one greyed block for the lists of this project in it.
+  const shown = new Set<string>()
+  for (const list of waitingLists(board)) {
+    if (list.project !== repo) continue
+    const group = list.chain?.id ?? list.id
+    if (shown.has(group)) continue
+    shown.add(group)
+    if (list.chain !== undefined) {
+      const chainId = list.chain.id
+      const front = workableLists(board).find(one => one.chain?.id === chainId)
+      if (front?.project === repo) continue
+    }
+    found.push({
+      row: {
+        key: list.chain === undefined ? `queued:${list.id}` : `chain:${list.chain.id}`,
+        kind: 'queued',
+        label: 'Waits',
+        text: `${list.chain === undefined ? '' : `${list.chain.title}: `}${list.title} ${waitPhrase(board, list)}`,
+        age: `posted ${age(list.postedAt, nowMs)}`,
+        chainTitle: list.chain?.title ?? null,
+        chain: chainLines(board, list, nowMs),
       },
       since: list.postedAt,
     })
@@ -1368,7 +1532,7 @@ const cardBase = (row: Row, nowMs: number, index: number, board: Dashboard, lean
     row.neverRead === true
       ? NOT_READ
       : `${row.merged} of ${row.total} merged, ${percent(row.merged, row.total)}%`,
-  status: row.status.text,
+  status: handWaitStatus(row, board) ?? row.status.text,
   statusAge:
     row.statusAt === null
       ? null
@@ -1491,6 +1655,8 @@ export const queueText = (
         ]),
     'Order of work (the first goes next):',
     ...order,
+    // Hand work in order that only the orchestrator can let go on.
+    ...standingLines(board),
     ...(unread.length === 0
       ? []
       : [
@@ -1525,14 +1691,34 @@ const resultTitle = (exitCode: number | null): string =>
       ? 'Finished (exit code 0)'
       : `Failed (exit code ${exitCode})`
 
+// Lists that wait, to read ahead: no state to set and nothing to run, so a
+// page from before chains, which reads only `steps`, offers no button for them.
+const queuedOf = (board: Dashboard): QueuedCard[] =>
+  waitingLists(board).map(list => ({
+    id: list.id,
+    project: list.project,
+    title: list.title,
+    waits: waitWords(list, waitOn(board, list)),
+    chain: chainPlace(board, list),
+    steps: list.steps.map((step, index) => ({
+      number: index + 1,
+      text: step.text,
+      command: step.command ?? null,
+      where: step.where ?? null,
+      asks: step.asks ?? null,
+      cannotUndo: step.cannotUndo === true,
+    })),
+  }))
+
 const handWorkOf = (board: Dashboard, nowMs: number): StepsCard[] =>
-  (board.checklists ?? []).map(list => {
+  workableLists(board).map(list => {
     const active = activeIndex(list)
 
     return {
       id: list.id,
       project: list.project,
       title: list.title,
+      chain: chainPlace(board, list),
       // The page offers "Did not work" only when the dashboard takes it.
       canFail: true,
       progress: `Step ${active + 1} of ${list.steps.length}`,
@@ -1632,6 +1818,7 @@ export const boardView = (board: Dashboard | null, nowMs: number, lean: Lean = 0
       cards: [],
       sections: [],
       steps: [],
+      queued: [],
       restart: null,
       proposals: [],
       ideas: [],
@@ -1668,6 +1855,7 @@ export const boardView = (board: Dashboard | null, nowMs: number, lean: Lean = 0
     alerts: { ...alertsLine(board.alert ?? null, nowMs), ...testWaitOf(board.testAlertAt ?? null, nowMs) },
     cards: board.rows.map((row, index) => cardOf(row, nowMs, index, board, lean)),
     steps: handWorkOf(board, nowMs),
+    queued: queuedOf(board),
     restart: restartOf(board),
     proposals: [...(board.proposals ?? [])]
       .sort((a, b) => a.askedAt - b.askedAt)

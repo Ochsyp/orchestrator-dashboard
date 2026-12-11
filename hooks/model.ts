@@ -7,6 +7,7 @@ import type {
   Changelog,
   CheckStart,
   Checklist,
+  ListEnd,
   Buckets,
   Dashboard,
   Decision,
@@ -227,6 +228,7 @@ export const buildDashboard = (input: {
   // real call (register.tsx) passes them all; the tests leave out what they
   // do not check.
   checklists?: Checklist[]
+  listEnds?: ListEnd[]
   running?: string[]
   restart?: RestartRequest | null
   holds?: Holds
@@ -310,9 +312,11 @@ export const buildDashboard = (input: {
   // in. A list taken back from before a start of the dashboard, or an old
   // one, is not believed when it calls a session running (see badge.ts).
   const asked = new Set(input.decisions.filter(one => one.answer === null).map(one => one.project))
-  const withSteps = new Set(
-    (input.checklists ?? []).filter(list => list.closedAt === null).map(list => list.project),
-  )
+  // Only a list that can be worked is the user's turn; one that waits for
+  // another list is a wait, like a step that waits for another project.
+  const openLists = (input.checklists ?? []).filter(list => list.closedAt === null)
+  const withSteps = new Set(openLists.filter(list => list.after === undefined).map(list => list.project))
+  const withWaitingSteps = new Set(openLists.filter(list => list.after !== undefined).map(list => list.project))
   const listed = input.sessions ?? null
   const isListFresh =
     listed !== null && listed.wasRestored !== true && input.now - listed.at <= SESSIONS_STALE_MS
@@ -510,6 +514,7 @@ export const buildDashboard = (input: {
         place.isWaitUnsure !== true &&
         place.group !== 'hold',
       isPrWaiting: pulls.some(one => one.ready.parts.some(part => part.name === WAITS_FOR)),
+      areStepsWaiting: withWaitingSteps.has(project.repo),
       // A pull request left open still asks for something, plan or not.
       isFinished: place?.group === 'finished' && pulls.length === 0,
       isVerified: place?.isVerified === true,
@@ -625,6 +630,7 @@ export const buildDashboard = (input: {
     checklists: (input.checklists ?? []).filter(
       list => list.closedAt === null && rows.some(row => row.repo === list.project),
     ),
+    listEnds: input.listEnds ?? [],
     running: input.running ?? [],
     restart: input.restart ?? null,
     ...(input.holds === undefined ? {} : { holds: input.holds }),

@@ -61,3 +61,67 @@ test('a Merge click is judged by the block of its own pull request, on the card 
   assert.equal(mergeBlockOf({ cards: [{ repo: 'alpha', merge: null, mergeNote: 'x' }] }, 'alpha#7'), undefined)
   assert.equal(mergeBlockOf(null, 'alpha#7'), undefined)
 })
+
+// The block of a chain of lists, built with a stand-in for the page's DOM:
+// each element records its tag, class, text and children.
+const fakeEl = (tag, className, text) => ({
+  tag,
+  className: className || '',
+  text,
+  children: [],
+  append(...kids) {
+    this.children.push(...kids)
+  },
+})
+const tree = node => [node, ...node.children.flatMap(tree)]
+const chainBlockWith = open =>
+  new Function(
+    'el',
+    'winOpen',
+    `const disclose = (key, label) => el('button', 'wfold', label)\n${source('CHAIN_MARKS')}\n${source('queuedSteps')}\n${source('chainBlock')}\nreturn chainBlock`,
+  )(fakeEl, new Set(open))
+
+const CHAIN_WAIT = {
+  key: 'chain:q1',
+  kind: 'queued',
+  chainTitle: 'Jelly stack setup',
+  chain: [
+    { place: 1, title: 'Backup ready', project: 'other', state: 'done', words: 'done 5 min ago', checklist: null },
+    { place: 2, title: 'Volumes', project: 'alpha', state: 'waits', words: '2 steps · Waits for list 1', checklist: 'c2' },
+  ],
+}
+const QUEUED = [
+  {
+    id: 'c2',
+    steps: [
+      { number: 1, text: 'Plug in the disk.', command: null, where: null, asks: null, cannotUndo: false },
+      { number: 2, text: 'Format it.', command: 'mkfs -t ext4 /dev/sdx', where: 'on the board', asks: 'what it printed', cannotUndo: true },
+    ],
+  },
+]
+
+test('a list that waits shows greyed: its steps open to read, with no button to act and no box to type in', () => {
+  const closed = tree(chainBlockWith([])('alpha', CHAIN_WAIT, QUEUED))
+  const opened = tree(chainBlockWith(['chain:q1:see:c2'])('alpha', CHAIN_WAIT, QUEUED))
+
+  // Folded, the waiting list is one line with a click to see its steps.
+  assert.deepEqual(closed.filter(node => node.tag === 'button').map(node => [node.className, node.text]), [['wfold', 'Its 2 steps']])
+  assert.equal(closed.some(node => node.text === '1. Plug in the disk.'), false)
+  // Opened, its steps are there to read, the command with its place.
+  assert.ok(opened.some(node => node.text === '1. Plug in the disk.'))
+  assert.ok(opened.some(node => node.tag === 'code' && node.text === '[on the board] mkfs -t ext4 /dev/sdx'))
+  for (const nodes of [closed, opened]) {
+    assert.deepEqual(nodes.filter(node => node.tag === 'button').map(node => node.className), ['wfold'])
+    assert.equal(nodes.some(node => ['textarea', 'input'].includes(node.tag)), false)
+  }
+  // The list of another project names it; the window's own does not.
+  assert.ok(closed.some(node => node.text === '✓ 1. Backup ready (other)'))
+  assert.ok(closed.some(node => node.text === '2. Volumes'))
+})
+
+test('a queued row is drawn from the chain alone, never with the step card and its buttons', () => {
+  const branch = page.match(/if \(wait\.kind === 'queued'\) \{[\s\S]*?\n {6}return\n {4}\}/)
+  assert.ok(branch, 'drawWaits has a branch for queued rows')
+  assert.match(branch[0], /chainBlock\(/)
+  assert.doesNotMatch(branch[0], /handNow|stepNow/)
+})

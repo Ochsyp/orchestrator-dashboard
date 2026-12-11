@@ -112,6 +112,7 @@ test('before the first data arrives the view is loading and has nothing else', (
     cards: [],
     sections: [],
     steps: [],
+    queued: [],
     restart: null,
     proposals: [],
     ideas: [],
@@ -2174,6 +2175,8 @@ test('what waits in the window is one row each, oldest first; a list of steps na
       later: [4, 5],
       doneWords: '1 step done, 1 skipped',
       laterWords: '2 more steps',
+      chainTitle: null,
+      chain: null,
     },
     {
       key: 'question:d1',
@@ -2687,4 +2690,135 @@ test('a step whose name ends like an unsure wait is not taken for one', () => {
   const sure = row({ group: 'waiting', left: 0, waitsOn: 'beta: Core (not read yet)' })
 
   expect(boardView(board({ rows: [sure] }), NOW).cards[0]?.waits).toBe('waits for beta: Core (not read yet)')
+})
+
+// Lists in order: a chain across two projects, its first list in other-repo.
+const chainList = (id: string, project: string, title: string, place: number, part: Record<string, unknown> = {}) => ({
+  id,
+  project,
+  title,
+  postedAt: NOW - 10 * 60_000,
+  closedAt: null,
+  chain: { id: 'q1', title: 'Jelly stack setup', place },
+  steps: [
+    { kind: 'do' as const, text: `${title}: first.`, state: 'current' as const },
+    { kind: 'command' as const, text: `${title}: second.`, command: 'ls -l', where: 'on the board', state: 'waiting' as const },
+  ],
+  ...part,
+})
+const CHAIN_BOARD = (part: Partial<Dashboard> = {}) =>
+  board({
+    // GitHub tells nothing for either: the status line is free to say what the hand work waits for.
+    rows: [row({ status: { state: 'idle', text: 'No pull request open' } }), row({ repo: 'other-repo' })],
+    waiting: [],
+    checklists: [
+      chainList('c1', 'other-repo', 'Backup ready', 1),
+      chainList('c2', 'shared-config', 'Volumes', 2, { after: 'c1', gate: true }),
+      chainList('c3', 'shared-config', 'Media paths', 3, { after: 'c2' }),
+    ],
+    ...part,
+  })
+const windowOf = (view: ReturnType<typeof boardView>, repo: string) =>
+  view.cards.find(card => card.repo === repo)?.detail.views
+
+test('only a list that can be worked is in "Needs you", the tile and the steps; lists that wait come apart, read-only', () => {
+  const view = boardView(CHAIN_BOARD(), NOW)
+
+  expect(view.needs.map(one => [one.project, one.text])).toEqual([
+    ['other-repo', 'Jelly stack setup, list 1 of 3: Backup ready, step 1 of 2: Backup ready: first.'],
+  ])
+  expect(view.tiles.find(one => one.label === 'Waiting on you')).toMatchObject({ value: '1', sub: '1 list of steps' })
+  expect(view.steps.map(one => [one.id, one.chain])).toEqual([['c1', 'Jelly stack setup, list 1 of 3']])
+  expect(view.queued.map(one => [one.id, one.project, one.waits, one.chain])).toEqual([
+    ['c2', 'shared-config', 'Waits for list 1', 'Jelly stack setup, list 2 of 3'],
+    ['c3', 'shared-config', 'Waits for list 2', 'Jelly stack setup, list 3 of 3'],
+  ])
+  // Its steps, to read ahead: no state to set, no fingerprint, nothing to run.
+  expect(view.queued[0]?.steps[1]).toEqual({
+    number: 2,
+    text: 'Volumes: second.',
+    command: 'ls -l',
+    where: 'on the board',
+    asks: null,
+    cannotUndo: false,
+  })
+})
+
+test('the window shows the chain in order: the list in front with its buttons, the lists that wait greyed with what they wait for', () => {
+  const view = boardView(CHAIN_BOARD(), NOW)
+  const lines = [
+    { place: 1, title: 'Backup ready', project: 'other-repo', state: 'now', words: 'step 1 of 2', checklist: 'c1' },
+    { place: 2, title: 'Volumes', project: 'shared-config', state: 'waits', words: '2 steps · Waits for list 1', checklist: 'c2' },
+    { place: 3, title: 'Media paths', project: 'shared-config', state: 'waits', words: '2 steps · Waits for list 2', checklist: 'c3' },
+  ]
+
+  const front = windowOf(view, 'other-repo')?.now.waits
+  expect(front?.map(one => [one.key, one.kind])).toEqual([['steps:c1', 'steps']])
+  expect(front?.[0]).toMatchObject({ chainTitle: 'Jelly stack setup', chain: lines })
+
+  // In the other project's window the chain shows as one greyed block.
+  const behind = windowOf(view, 'shared-config')?.now
+  expect(behind?.waits).toEqual([
+    {
+      key: 'chain:q1',
+      kind: 'queued',
+      label: 'Waits',
+      text: 'Jelly stack setup: Volumes waits for other-repo: Backup ready',
+      age: expect.any(String),
+      chainTitle: 'Jelly stack setup',
+      chain: lines,
+    },
+  ])
+  // Nothing there can be done now: it is not counted as waiting for the user.
+  expect(behind?.count).toBe(0)
+  expect(view.cards.find(card => card.repo === 'shared-config')?.status).toBe('Hand work waits for other-repo: Backup ready')
+})
+
+test('a chain names the lists that ended, and what stands, in its own words', () => {
+  const ends = [
+    { id: 'c1', project: 'other-repo', title: 'Backup ready', how: 'finished' as const, at: NOW - 60_000, chain: { id: 'q1', title: 'Jelly stack setup', place: 1 } },
+    { id: 'c2', project: 'shared-config', title: 'Volumes', how: 'finished' as const, at: NOW - 30_000, gate: true as const, chain: { id: 'q1', title: 'Jelly stack setup', place: 2 } },
+  ]
+  const gated = boardView(
+    CHAIN_BOARD({ checklists: [chainList('c3', 'shared-config', 'Media paths', 3, { after: 'c2' })], listEnds: ends }),
+    NOW,
+  )
+
+  expect(windowOf(gated, 'shared-config')?.now.waits[0]).toMatchObject({
+    kind: 'queued',
+    text: 'Jelly stack setup: Media paths waits for the orchestrator to check list 2',
+    chain: [
+      { place: 1, state: 'done', words: expect.stringMatching(/^done /), checklist: null },
+      { place: 2, state: 'done', words: expect.stringMatching(/^done /), checklist: null },
+      { place: 3, state: 'waits', words: '2 steps · Waits for the orchestrator to check list 2', checklist: 'c3' },
+    ],
+  })
+  expect(gated.needs).toEqual([])
+  expect(queueText(CHAIN_BOARD({ checklists: [chainList('c3', 'shared-config', 'Media paths', 3, { after: 'c2' })], listEnds: ends }), NOW, false)).toContain(
+    'Chain q1 waits for your check of c2: call the steps tool with id c3 and go true once you have judged the answers.',
+  )
+
+  const closed = CHAIN_BOARD({
+    checklists: [chainList('c2', 'shared-config', 'Volumes', 2, { after: 'c1' })],
+    listEnds: [{ ...ends[0], how: 'closed' as const } as never],
+  })
+  expect(queueText(closed, NOW, false)).toContain('Chain q1 stands: c1 was closed before it was finished. Open c2 with go true, or close it.')
+  expect(boardView(closed, NOW).cards.find(card => card.repo === 'shared-config')?.status).toBe(
+    'Hand work waits: other-repo: Backup ready was closed before it was finished',
+  )
+
+  const { chain: _none, ...lone } = chainList('c5', 'shared-config', 'Lone', 1, { after: 'c4' })
+  expect(queueText(CHAIN_BOARD({ checklists: [lone] }), NOW, false)).toContain(
+    'Checklist c5 waits for c4, which the dashboard no longer knows. Open it with go true, or close it.',
+  )
+  // A chain that only waits for its next list to be worked needs nothing of the orchestrator.
+  expect(queueText(CHAIN_BOARD(), NOW, false)).not.toContain('Chain q1')
+})
+
+test('lists from before chains show as before: each can be worked, with no chain', () => {
+  const view = boardView(board({ checklists: [handWork()] }), NOW)
+
+  expect(view.steps.map(one => [one.id, one.chain])).toEqual([['c1', null]])
+  expect(view.queued).toEqual([])
+  expect(view.needs[0]?.text).toBe('Check the stick: Open the folder.')
 })
