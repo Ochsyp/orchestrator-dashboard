@@ -1641,7 +1641,7 @@ test('a project whose next step waits for another project reads Waits, also with
     waitsOn: 'alpha: Release 2.0',
     isNextWaiting: true,
   })
-  // The project it waits for holds this one up.
+  // It goes after the project it waits for.
   expect(build({ plan, repos }).rows.map(row => row.repo)).toEqual(['alpha', 'gamma'])
   // Merged: the next read takes the wait away.
   const free = gamma({ repos: { alpha: released, gamma: repo() } })
