@@ -3075,9 +3075,9 @@ test('the steps tool posts a checklist: the page shows it and the user is alerte
   expect(answered.result).toBe('Checklist c1 is on the dashboard: "Check the stick", 2 steps.')
   expect(stepsOn(w)).toHaveLength(1)
   expect(stepsOn(w)[0]).toMatchObject({ id: 'c1', project: 'alpha', title: 'Check the stick', progress: 'Step 1 of 2' })
-  expect(stepsOn(w)[0]?.steps.map(step => [step.label, step.state, step.isActive])).toEqual([
-    ['Do', 'current', true],
-    ['Run', 'waiting', false],
+  expect(stepsOn(w)[0]?.steps.map(step => [step.command !== null, step.state, step.isActive])).toEqual([
+    [false, 'current', true],
+    [true, 'waiting', false],
   ])
   expect(stepsOn(w)[0]?.steps[1]?.command).toBe('Get-ChildItem E:\\')
   expect(w.tile('Waiting on you')?.value).toBe('1')
@@ -4137,9 +4137,10 @@ test('a saved checklist keeps "check", "cannot be undone", "asks" and "asksLines
   await w.clock.settle()
 
   expect(again.result).toBe('Checklist c2 is on the dashboard: "Check the stick", 2 steps.')
-  expect(stepsOn(w)[0]?.steps.map(step => [step.label, step.cannotUndo, step.asks, step.asksLines])).toEqual([
-    ['Check', false, null, null],
-    ['Run', true, 'what it printed', 9],
+  expect((w.held.checklists as { steps: { kind: string }[] }[]).at(-1)?.steps[0]?.kind).toBe('check')
+  expect(stepsOn(w)[0]?.steps.map(step => [step.command !== null, step.cannotUndo, step.asks, step.asksLines])).toEqual([
+    [false, false, null, null],
+    [true, true, 'what it printed', 9],
   ])
 })
 
@@ -4158,6 +4159,9 @@ test('a saved checklist keeps every step field the steps tool takes, so a comman
     cannotUndo: true,
     asks: 'what it printed',
     asksLines: 3,
+    warn: 'Finish before 18:00.',
+    expect: 'A line that ends in `ok`.',
+    takes: 'a minute',
   }
   // The step above uses every field the tool offers; a new field must be added there.
   expect(Object.keys(every).sort()).toEqual(stepFields)
@@ -4169,7 +4173,26 @@ test('a saved checklist keeps every step field the steps tool takes, so a comman
 
   await tool($, w, 'steps', { project: 'alpha', fromSaved: 'server' })
   await w.clock.settle()
-  expect(stepsOn(w)[1]?.steps[0]).toMatchObject({ where: 'on the server', label: 'Copy' })
+  expect(stepsOn(w)[1]?.steps[0]).toMatchObject({ where: 'on the server', warn: 'Finish before 18:00.', takes: 'a minute' })
+})
+
+test('a step over its limit is refused by the tool with the limit named, and nothing is posted', async ($, on) => {
+  const w = await started($, on)
+  const long = await tool($, w, 'steps', { ...HAND, steps: [{ text: 'x'.repeat(1501) }] })
+  const warn = await tool($, w, 'steps', { ...HAND, steps: [{ text: 'Look.', warn: 'x'.repeat(201) }] })
+  await w.clock.settle()
+
+  expect(long.deny).toContain('at most 1500 characters and 30 lines')
+  expect(warn.deny).toContain('at most 200 characters on one line')
+  expect(stepsOn(w)).toEqual([])
+  // The tool tells the orchestrator where each part of a step goes.
+  const fields = ((w.seen.schemas[`mcp__${w.seen.name}__steps`] ?? w.seen.schemas.steps) as {
+    properties: { steps: { items: { properties: Record<string, { description: string }> } } }
+  }).properties.steps.items.properties
+  expect(fields.text?.description).toContain('1500 characters')
+  expect(fields.warn?.description).toContain('200 characters')
+  expect(fields.expect?.description).toContain('400 characters')
+  expect(fields.takes?.description).toContain('40 characters')
 })
 
 const TWO = JSON.stringify({
@@ -4332,6 +4355,45 @@ test('lists that wait and how lists ended survive a restart of the dashboard', a
   expect((await tool($, w, 'steps', { id: 'c3', go: true })).result).toBe('Checklist c3 is open now: "Shares".')
   // The chain counter goes on where it was.
   expect((await tool($, w, 'steps', { chain: 'Again', lists: [LIST('One'), LIST('Two')] })).result).toMatch(/^Chain q2 /)
+})
+
+type Before = { id: string; steps: { number: number; state: string; answer: string | null }[] } | null
+const beforeOn = (w: World) =>
+  ((w.lastView() as unknown as { steps?: { id: string; before?: Before }[] })?.steps ?? []).map(one => [one.id, one.before?.id ?? null])
+
+test('the list before the one in front is kept read-only: a stale click on it changes nothing and raises no alert, and a restart keeps it', async ($, on) => {
+  const w = await started($, on, { ...ACTIVE, plans: [TWO] })
+  await tool($, w, 'steps', { chain: 'Two lists', lists: [{ ...LIST('First'), steps: [{ text: 'Run it.', command: 'ls' }, { text: 'Look.' }] }, LIST('Second')] })
+  const fingerprint = stepsOn(w)[0]?.steps[0]?.fingerprint
+  await finishOnPage(w, 'c1')
+  await w.clock.settle()
+  expect(beforeOn(w)).toEqual([['c2', 'c1']])
+  const prompts = w.seen.prompts.length
+  const notices = w.seen.notices.length
+  const history = historyOf(w).length
+
+  for (const action of ['done', 'skip', 'failed']) {
+    await w.click({ type: 'step', checklist: 'c1', step: 2, action, note: 'late' })
+  }
+  await w.click({ type: 'run', checklist: 'c1', step: 1, fingerprint })
+  await w.clock.settle()
+
+  expect(w.seen.prompts.length).toBe(prompts)
+  expect(w.seen.notices.length).toBe(notices)
+  expect(historyOf(w).length).toBe(history)
+  expect(beforeOn(w)).toEqual([['c2', 'c1']])
+  // The orchestrator cannot change it either: it is not open.
+  expect((await tool($, w, 'steps', { id: 'c1', step: 1, state: 'waiting' })).deny).toBe('No open checklist "c1".')
+
+  await run($, w, 'off')
+  await run($, w, '')
+  await w.clock.settle()
+  expect(beforeOn(w)).toEqual([['c2', 'c1']])
+  // The chain's last list ends: nothing of it is kept any more.
+  await finishOnPage(w, 'c2')
+  await w.clock.settle()
+  expect(stepsOn(w)).toEqual([])
+  expect(JSON.stringify(w.held.listEnds)).not.toContain('"steps"')
 })
 
 const WORKING = { overrides: { alpha: { state: 'working', text: 'Phase 1', at: 990_000 } } }

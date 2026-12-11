@@ -12,7 +12,7 @@ import type {
   DecisionKind,
   Draft,
   FeatureRequest,
-  HandStepKind,
+  HandStep,
   HandStepState,
   HistoryKind,
   ListEnd,
@@ -172,7 +172,7 @@ export type RequestLine = {
   note: string | null
 }
 // One thing in "Now" that waits for the user: a question, or a list of hand
-// work with the numbers of the steps before and after its current one.
+// work, named by its title and the number of its current step.
 // A list that waits for another one is a `queued` row: greyed, without a
 // button. Both kinds carry the chain they belong to, in order.
 export type WaitRow =
@@ -184,10 +184,6 @@ export type WaitRow =
       text: string
       age: string
       checklist: string
-      done: number[]
-      later: number[]
-      doneWords: string | null
-      laterWords: string | null
       chainTitle: string | null
       chain: ChainLine[] | null
     }
@@ -348,6 +344,10 @@ export type QueuedCard = {
   // What it waits for, and its place in its chain; null without a chain.
   waits: string
   chain: string | null
+  // "list 3 of 4" for the card's list line; null without a chain.
+  place: string | null
+  // The list that waits behind this one, so the card can read on into it.
+  nextList: string | null
   steps: {
     number: number
     text: string
@@ -355,24 +355,61 @@ export type QueuedCard = {
     where: string | null
     asks: string | null
     cannotUndo: boolean
+    warn: string | null
+    expect: string | null
+    takes: string | null
   }[]
 }
 export type StepsCard = {
   id: string
   project: string
   title: string
-  // Its place in its chain, such as "Setup, list 2 of 3"; null without one.
+  // Its place in its chain, such as "Setup, list 2 of 3", and the same
+  // without the chain's title for the card's list line; null without one.
   chain: string | null
+  place: string | null
+  // The list that waits behind this one (in `queued`), which the card's
+  // Next reads into at the last step; null when none waits.
+  nextList: string | null
+  // The list before this one in its chain, kept when it ended, which the
+  // card's Previous reads back into from the first step. Read-only: nothing
+  // on it can be marked or run. Null without a chain, when nothing was
+  // kept, and when the board is too large for the page.
+  before: {
+    id: string
+    title: string
+    place: string | null
+    // How it ended, such as "Finished 5 min ago".
+    ended: string
+    steps: {
+      number: number
+      state: HandStepState
+      text: string
+      warn: string | null
+      expect: string | null
+      takes: string | null
+      note: string | null
+      userNote: string | null
+      asks: string | null
+      answer: string | null
+      command: string | null
+      where: string | null
+      cannotUndo: boolean
+    }[]
+  } | null
   canFail: true
   progress: string
   steps: {
     number: number
     state: HandStepState
-    // Do, Check, Run, or Copy for a command that runs somewhere else.
-    label: string
-    // Where such a command runs, in a few words; null for this PC.
+    // Where a command runs, in a few words; null for this PC.
     where: string | null
+    // Light Markdown, with its line breaks.
     text: string
+    // The card's fixed places; null when the step has none.
+    warn: string | null
+    expect: string | null
+    takes: string | null
     note: string | null
     // What the user wrote when they said the step did not work.
     userNote: string | null
@@ -411,7 +448,8 @@ const DETAILS_SHOWN = 20
 // The helper takes a board of up to 1,000,000 bytes; this leaves room.
 const BOARD_MAX_BYTES = 900_000
 // How much a board leaves out to fit the page: 0 nothing, 1 the pull
-// requests' own texts, 2 also the plan texts and the steps' accounts.
+// requests' own texts and the finished lists kept to read back, 2 also the
+// plan texts and the steps' accounts.
 export type Lean = 0 | 1 | 2
 const TEXT_LEFT_OUT = 'The text is left out: the board is too large for the page.'
 
@@ -570,10 +608,13 @@ const chainMembers = (board: Dashboard, chainId: string): (Checklist | ListEnd)[
 }
 const chainSize = (board: Dashboard, chainId: string): number =>
   Math.max(0, ...chainMembers(board, chainId).map(one => one.chain?.place ?? 0))
+const listPlace = (board: Dashboard, list: Pick<Checklist, 'chain'>): string | null =>
+  list.chain === undefined ? null : `list ${list.chain.place} of ${chainSize(board, list.chain.id)}`
 const chainPlace = (board: Dashboard, list: Checklist): string | null =>
-  list.chain === undefined
-    ? null
-    : `${list.chain.title}, list ${list.chain.place} of ${chainSize(board, list.chain.id)}`
+  list.chain === undefined ? null : `${list.chain.title}, ${listPlace(board, list)}`
+// The open list that waits for this one, if any.
+const nextListOf = (board: Dashboard, list: Checklist): string | null =>
+  waitingLists(board).find(one => one.after === list.id)?.id ?? null
 
 const chainLineOf = (board: Dashboard, one: Checklist | ListEnd, nowMs: number): ChainLine => {
   const base = { place: one.chain?.place ?? 1, title: one.title, project: one.project }
@@ -677,9 +718,7 @@ export const needsOf = (board: Dashboard, nowMs: number): NeedRow[] => {
         text:
           step === undefined
             ? list.title
-            : place === null
-              ? `${list.title}: ${step.text}`
-              : `${place}: ${list.title}, step ${active + 1} of ${list.steps.length}: ${step.text}`,
+            : `${place === null ? '' : `${place}: `}${list.title} · step ${active + 1} of ${list.steps.length}`,
         age: listAge(list, nowMs),
         open: { project: list.project },
       },
@@ -1251,28 +1290,15 @@ const waitsOf = (board: Dashboard, repo: string, nowMs: number): WaitRow[] => {
 
     const active = activeIndex(list)
     const step = list.steps[active]
-    const before = active < 0 ? [] : list.steps.slice(0, active)
-    const skipped = before.filter(one => one.state === 'skipped').length
-    const finished = before.length - skipped
-    const later = active < 0 ? [] : list.steps.slice(active + 1).map((_, index) => active + index + 2)
     found.push({
       row: {
         key: `steps:${list.id}`,
         kind: 'steps',
         label: 'Your steps',
-        text:
-          step === undefined ? list.title : `${list.title}, step ${active + 1} of ${list.steps.length}: ${step.text}`,
+        // The step's own text stands once, on the card under this row.
+        text: step === undefined ? list.title : `${list.title} · step ${active + 1} of ${list.steps.length}`,
         age: listAge(list, nowMs),
         checklist: list.id,
-        done: before.map((_, index) => index + 1),
-        later,
-        doneWords:
-          before.length === 0
-            ? null
-            : [finished > 0 ? `${plural(finished, 'step')} done` : '', skipped > 0 ? `${skipped} skipped` : '']
-                .filter(part => part !== '')
-                .join(', '),
-        laterWords: later.length === 0 ? null : `${later.length} more step${later.length === 1 ? '' : 's'}`,
         chainTitle: list.chain?.title ?? null,
         chain: list.chain === undefined ? null : chainLines(board, list, nowMs),
       },
@@ -1680,8 +1706,6 @@ export const queueText = (
   ].join('\n')
 }
 
-const STEP_LABELS: Record<HandStepKind, string> = { do: 'Do', check: 'Check', command: 'Run' }
-
 // What a run left on its step, in words. The Terminal panel reports no exit
 // code, so a line typed there is for the user to judge.
 const resultTitle = (exitCode: number | null): string =>
@@ -1690,6 +1714,12 @@ const resultTitle = (exitCode: number | null): string =>
     : exitCode === 0
       ? 'Finished (exit code 0)'
       : `Failed (exit code ${exitCode})`
+
+const extrasView = (step: HandStep): { warn: string | null; expect: string | null; takes: string | null } => ({
+  warn: step.warn ?? null,
+  expect: step.expect ?? null,
+  takes: step.takes ?? null,
+})
 
 // Lists that wait, to read ahead: no state to set and nothing to run, so a
 // page from before chains, which reads only `steps`, offers no button for them.
@@ -1700,6 +1730,8 @@ const queuedOf = (board: Dashboard): QueuedCard[] =>
     title: list.title,
     waits: waitWords(list, waitOn(board, list)),
     chain: chainPlace(board, list),
+    place: listPlace(board, list),
+    nextList: nextListOf(board, list),
     steps: list.steps.map((step, index) => ({
       number: index + 1,
       text: step.text,
@@ -1707,10 +1739,46 @@ const queuedOf = (board: Dashboard): QueuedCard[] =>
       where: step.where ?? null,
       asks: step.asks ?? null,
       cannotUndo: step.cannotUndo === true,
+      ...extrasView(step),
     })),
   }))
 
-const handWorkOf = (board: Dashboard, nowMs: number): StepsCard[] =>
+// The kept end of the list's chain, from before it.
+const beforeOf = (board: Dashboard, list: Checklist, nowMs: number, lean: Lean): StepsCard['before'] => {
+  const chain = list.chain
+  const end =
+    chain === undefined || lean >= 1
+      ? undefined
+      : (board.listEnds ?? []).find(
+          one => one.steps !== undefined && one.chain?.id === chain.id && one.chain.place < chain.place,
+        )
+  if (end?.steps === undefined) return null
+
+  return {
+    id: end.id,
+    title: end.title,
+    place: listPlace(board, end),
+    ended:
+      end.how === 'finished'
+        ? `Finished ${age(end.at, nowMs)}`
+        : `Closed ${age(end.at, nowMs)}, before it was finished`,
+    steps: end.steps.map((step, index) => ({
+      number: index + 1,
+      state: step.state,
+      text: step.text,
+      ...extrasView(step),
+      note: step.note ?? null,
+      userNote: step.state === 'failed' ? (step.userNote ?? null) : null,
+      asks: step.asks ?? null,
+      answer: step.state === 'done' ? (step.answer ?? null) : null,
+      command: step.command ?? null,
+      where: step.where ?? null,
+      cannotUndo: step.cannotUndo === true,
+    })),
+  }
+}
+
+const handWorkOf = (board: Dashboard, nowMs: number, lean: Lean): StepsCard[] =>
   workableLists(board).map(list => {
     const active = activeIndex(list)
 
@@ -1719,16 +1787,18 @@ const handWorkOf = (board: Dashboard, nowMs: number): StepsCard[] =>
       project: list.project,
       title: list.title,
       chain: chainPlace(board, list),
+      place: listPlace(board, list),
+      nextList: nextListOf(board, list),
+      before: beforeOf(board, list, nowMs, lean),
       // The page offers "Did not work" only when the dashboard takes it.
       canFail: true,
       progress: `Step ${active + 1} of ${list.steps.length}`,
       steps: list.steps.map((step, index) => ({
         number: index + 1,
         state: step.state,
-        // A command for another machine is copied, not run.
-        label: step.where === undefined ? STEP_LABELS[step.kind] : 'Copy',
         where: step.where ?? null,
         text: step.text,
+        ...extrasView(step),
         note: step.note ?? null,
         // Shown while the step stands as not working; afterwards it is only
         // a record in the store.
@@ -1854,7 +1924,7 @@ export const boardView = (board: Dashboard | null, nowMs: number, lean: Lean = 0
     },
     alerts: { ...alertsLine(board.alert ?? null, nowMs), ...testWaitOf(board.testAlertAt ?? null, nowMs) },
     cards: board.rows.map((row, index) => cardOf(row, nowMs, index, board, lean)),
-    steps: handWorkOf(board, nowMs),
+    steps: handWorkOf(board, nowMs, lean),
     queued: queuedOf(board),
     restart: restartOf(board),
     proposals: [...(board.proposals ?? [])]

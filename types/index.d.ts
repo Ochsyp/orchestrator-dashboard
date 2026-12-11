@@ -247,6 +247,11 @@ export type HandStep = {
   // server"): the page then offers it for copying and never runs it.
   where?: string
   state: HandStepState
+  // The card's fixed places: a warning or deadline (one line), what the
+  // user should see (a few lines), and how long the step takes (a few words).
+  warn?: string
+  expect?: string
+  takes?: string
   // A line the project's session added while the user is at it.
   note?: string
   // What the user wrote when they marked the step as not working.
@@ -295,6 +300,9 @@ export type ListEnd = {
   at: number
   gate?: true
   chain?: ChainMark
+  // Only the newest end of a chain that still has an open list: its steps
+  // and the answers given, read back from the list in front. Read-only.
+  steps?: HandStep[]
 }
 // A restart of the app the user asked for: which working projects were told
 // to save, and what each one said.

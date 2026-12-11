@@ -69,17 +69,31 @@ const fakeEl = (tag, className, text) => ({
   className: className || '',
   text,
   children: [],
+  dataset: {},
   append(...kids) {
-    this.children.push(...kids)
+    // A fragment hands over its children, as in the DOM.
+    this.children.push(...kids.flatMap(kid => (kid.tag === '#fragment' ? kid.children : [kid])))
   },
+  setAttribute(name, value) {
+    this[name] = value
+  },
+  addEventListener() {},
 })
 const tree = node => [node, ...node.children.flatMap(tree)]
+// Just enough of a document for the drawing functions: a fragment and text nodes.
+const fakeDocument = {
+  createDocumentFragment: () => fakeEl('#fragment'),
+  createTextNode: text => ({ tag: '#text', text, children: [] }),
+}
+// The step card's drawing rules, as the page defines them.
+const DRAWING = ['STEP_PIECES', 'trimUrl', 'linkOf', 'stepPieces', 'drawPieces', 'stepMarkdown'].map(source).join('\n')
 const chainBlockWith = open =>
   new Function(
     'el',
     'winOpen',
-    `const disclose = (key, label) => el('button', 'wfold', label)\n${source('CHAIN_MARKS')}\n${source('queuedSteps')}\n${source('chainBlock')}\nreturn chainBlock`,
-  )(fakeEl, new Set(open))
+    'document',
+    `const disclose = (key, label) => el('button', 'wfold', label)\n${DRAWING}\n${source('CHAIN_MARKS')}\n${source('queuedSteps')}\n${source('chainBlock')}\nreturn chainBlock`,
+  )(fakeEl, new Set(open), fakeDocument)
 
 const CHAIN_WAIT = {
   key: 'chain:q1',
@@ -106,9 +120,11 @@ test('a list that waits shows greyed: its steps open to read, with no button to 
 
   // Folded, the waiting list is one line with a click to see its steps.
   assert.deepEqual(closed.filter(node => node.tag === 'button').map(node => [node.className, node.text]), [['wfold', 'Its 2 steps']])
-  assert.equal(closed.some(node => node.text === '1. Plug in the disk.'), false)
-  // Opened, its steps are there to read, the command with its place.
-  assert.ok(opened.some(node => node.text === '1. Plug in the disk.'))
+  assert.equal(closed.some(node => node.text === 'Plug in the disk.'), false)
+  // Opened, its steps are there to read, drawn like the step card's text,
+  // the command with its place.
+  assert.ok(opened.some(node => node.text === 'Plug in the disk.'))
+  assert.ok(opened.some(node => node.text === '1.'))
   assert.ok(opened.some(node => node.tag === 'code' && node.text === '[on the board] mkfs -t ext4 /dev/sdx'))
   for (const nodes of [closed, opened]) {
     assert.deepEqual(nodes.filter(node => node.tag === 'button').map(node => node.className), ['wfold'])
@@ -123,7 +139,7 @@ test('a queued row is drawn from the chain alone, never with the step card and i
   const branch = page.match(/if \(wait\.kind === 'queued'\) \{[\s\S]*?\n {6}return\n {4}\}/)
   assert.ok(branch, 'drawWaits has a branch for queued rows')
   assert.match(branch[0], /chainBlock\(/)
-  assert.doesNotMatch(branch[0], /handNow|stepNow/)
+  assert.doesNotMatch(branch[0], /stepCard|stepNow/)
 })
 
 test('the heading of what waits says "for you" only while a row there is the user\'s to act on', () => {
@@ -136,4 +152,262 @@ test('the heading of what waits says "for you" only while a row there is the use
   // The window writes it into the heading each time it draws the rows.
   assert.match(page, /id="now-waits-head">Waits for you</)
   assert.match(page, /setText\(winEl\('now-waits-head'\), waitsHeading\(now\.waits\)\)/)
+})
+
+// The step card. Its rules are pure functions of the page, run here with a
+// stand-in for the DOM.
+const drawing = new Function('el', 'document', `${DRAWING}\nreturn { stepPieces, stepMarkdown }`)(fakeEl, fakeDocument)
+const kinds = pieces => pieces.map(piece => [piece.kind, piece.text, ...(piece.href ? [piece.href] : [])])
+
+test('in a step only http and https become links; a bare one shows its host and path, and a dot at its end stays outside', () => {
+  const { stepPieces } = drawing
+
+  assert.deepEqual(kinds(stepPieces('What each line means: https://example.com/docs/imaging.')), [
+    ['text', 'What each line means: '],
+    ['link', 'example.com/docs/imaging', 'https://example.com/docs/imaging'],
+    ['text', '.'],
+  ])
+  assert.deepEqual(kinds(stepPieces('[the docs](http://example.com/a) and HTTPS://EXAMPLE.COM/')), [
+    ['link', 'the docs', 'http://example.com/a'],
+    ['text', ' and '],
+    ['link', 'EXAMPLE.COM', 'https://example.com/'],
+  ])
+  // A bracket closes the link only when the address did not open one.
+  assert.deepEqual(kinds(stepPieces('(see https://example.com/x) or https://example.com/a_(b),')), [
+    ['text', '(see '],
+    ['link', 'example.com/x', 'https://example.com/x'],
+    ['text', ') or '],
+    ['link', 'example.com/a_(b)', 'https://example.com/a_(b)'],
+    ['text', ','],
+  ])
+  // Every other scheme stays text, written or bare.
+  for (const text of ['javascript:alert(1)', '[x](javascript:alert(1))', 'data:text/html,<b>x</b>', 'file:///C:/x', '[x](file:///C:/x)']) {
+    const pieces = stepPieces(text)
+    assert.equal(pieces.some(piece => piece.kind === 'link'), false, text)
+    assert.equal(pieces.map(piece => piece.text).join(''), text)
+  }
+  // Inside backticks nothing is a link; bold is bold.
+  assert.deepEqual(kinds(stepPieces('`curl https://example.com` then **wait**')), [
+    ['code', 'curl https://example.com'],
+    ['text', ' then '],
+    ['strong', 'wait'],
+  ])
+})
+
+test('a step text makes no element but p, ul, ol, li, code, strong, a and br, and a link opens in a new tab without the opener', () => {
+  const text = [
+    '# A heading is a plain line',
+    '> so is a quote',
+    '<script>alert(1)</script> *not italic*',
+    '',
+    '- The file: `a.img`',
+    '- The card: **B**',
+    '',
+    '1. first',
+    '2. second, https://example.com/x',
+    '',
+    '```',
+    'a fence is plain text',
+    '```',
+  ].join('\n')
+  const nodes = tree(drawing.stepMarkdown(text)).slice(1)
+  const tags = new Set(nodes.map(node => node.tag).filter(tag => tag !== '#text'))
+
+  assert.deepEqual([...tags].sort(), ['a', 'br', 'code', 'li', 'ol', 'p', 'strong', 'ul'])
+  const link = nodes.find(node => node.tag === 'a')
+  assert.deepEqual([link.href, link.target, link.rel], ['https://example.com/x', '_blank', 'noopener noreferrer'])
+  // The markup in the text is text: it never becomes an element.
+  assert.ok(nodes.some(node => node.tag === '#text' && node.text.includes('<script>alert(1)</script> *not italic*')))
+  assert.ok(nodes.some(node => node.tag === '#text' && node.text === 'A heading is a plain line'))
+  // Lines of one paragraph are parted by a line break; an empty line starts a new paragraph.
+  const paragraphs = nodes.filter(node => node.tag === 'p')
+  assert.equal(paragraphs.length, 2)
+  assert.equal(paragraphs[0].children.filter(node => node.tag === 'br').length, 2)
+})
+
+// A chain of two lists: the one being worked (c1, at its step 2) and one that waits (c2).
+const CARD_LIST = {
+  id: 'c1',
+  project: 'alpha',
+  title: 'Replace the image',
+  place: 'list 1 of 2',
+  nextList: 'c2',
+  canFail: true,
+  steps: [
+    { number: 1, state: 'done', text: 'Plug it in.', answer: 'it is in', where: null, command: null, warn: null, expect: null, takes: null },
+    {
+      number: 2, state: 'current', isActive: true, text: 'Write it.', where: 'on the board', command: 'dd if=a of=b',
+      warn: 'Finish before 18:00.', expect: 'A line `ok`.', takes: 'about 25 minutes', asks: 'the last line', cannotUndo: true,
+    },
+    { number: 3, state: 'waiting', text: 'Unplug it.', where: null, command: null, warn: null, expect: null, takes: null },
+  ],
+}
+const CARD_QUEUED = [
+  {
+    id: 'c2',
+    title: 'Media paths',
+    place: 'list 2 of 2',
+    waits: 'Waits for list 1',
+    nextList: null,
+    steps: [{ number: 1, text: 'Make the folder.', command: 'mkdir /srv/media', where: 'on the board', warn: null, expect: null, takes: null, asks: null, cannotUndo: false }],
+  },
+]
+const roadFns = new Function(
+  `${['STATE_WORDS', 'ENDED_WORDS', 'roadOf', 'lookAt', 'navOf', 'bandOf', 'stepLineOf', 'keyMove', 'MAX_CMD_LINES', 'cmdFoldOf'].map(source).join('\n')}
+return { roadOf, lookAt, navOf, bandOf, stepLineOf, keyMove, cmdFoldOf }`,
+)()
+
+test('Previous and Next walk the list, then read on into the list that waits behind it', () => {
+  const { roadOf, lookAt, navOf, stepLineOf } = roadFns
+  const road = roadOf(CARD_LIST, CARD_QUEUED)
+
+  assert.deepEqual(road.map(entry => [entry.list.id, entry.step.number, entry.isQueued]), [
+    ['c1', 1, false],
+    ['c1', 2, false],
+    ['c1', 3, false],
+    ['c2', 1, true],
+  ])
+  assert.deepEqual(navOf(road, 1), { hasPrevious: true, hasNext: true, next: 'Next' })
+  // At the list's last step, Next names the list it reads into.
+  assert.deepEqual(navOf(road, 2), { hasPrevious: true, hasNext: true, next: 'Next list: Media paths' })
+  assert.deepEqual(navOf(road, 3), { hasPrevious: true, hasNext: false, next: 'Next' })
+  assert.equal(navOf(road, 0).hasPrevious, false)
+  // The step line: the current step with where and how long; another with its state.
+  assert.equal(stepLineOf(road[1], true), 'Step 2 of 3 · on the board · about 25 minutes')
+  assert.equal(stepLineOf(road[0], false), 'Step 1 of 3 · done')
+  assert.equal(stepLineOf(road[2], false), 'Step 3 of 3 · still to come')
+  assert.equal(stepLineOf(road[3], false), 'Step 1 of 1 · still to come · on the board')
+  // A look at a step that is gone falls back to the current step.
+  assert.equal(lookAt(road, { id: 'c2', number: 1, from: 2 }, 1), 3)
+  assert.equal(lookAt(road, { id: 'c9', number: 1, from: 2 }, 1), 1)
+  assert.equal(lookAt(road, null, 1), 1)
+  // A board from older hooks has no list behind: the card walks its own steps.
+  assert.equal(roadOf({ ...CARD_LIST, nextList: undefined }, CARD_QUEUED).length, 3)
+})
+
+test('the band says where the user looks, and says it when the current step moved meanwhile', () => {
+  const { roadOf, bandOf } = roadFns
+  const road = roadOf(CARD_LIST, CARD_QUEUED)
+
+  assert.equal(bandOf(road, 1, 1, null), null)
+  assert.deepEqual(bandOf(road, 3, 1, { from: 2 }), { text: 'You are looking ahead.', button: 'Back to step 2' })
+  assert.deepEqual(bandOf(road, 0, 1, { from: 2 }), { text: 'You are looking back.', button: 'Back to step 2' })
+  assert.deepEqual(bandOf(road, 0, 1, { from: 1 }), { text: 'Step 2 is the current step now.', button: 'Go to it' })
+})
+
+test('the arrows move between steps and Escape goes back to the current step', () => {
+  const { keyMove } = roadFns
+
+  assert.equal(keyMove('ArrowRight', 4, 1, 1), 2)
+  assert.equal(keyMove('ArrowLeft', 4, 1, 1), 0)
+  assert.equal(keyMove('ArrowLeft', 4, 0, 1), null)
+  assert.equal(keyMove('ArrowRight', 4, 3, 1), null)
+  assert.equal(keyMove('Escape', 4, 3, 1), 1)
+  // Escape while on the current step is left to the window, which closes.
+  assert.equal(keyMove('Escape', 4, 1, 1), null)
+  assert.equal(keyMove('Enter', 4, 1, 1), null)
+})
+
+test('a command over 6 lines is folded to 6, with a click to show all of it', () => {
+  const { cmdFoldOf } = roadFns
+
+  assert.deepEqual(cmdFoldOf(6, false), { isFolded: false, label: null })
+  assert.deepEqual(cmdFoldOf(9, false), { isFolded: true, label: 'Show all 9 lines' })
+  assert.deepEqual(cmdFoldOf(9, true), { isFolded: false, label: 'Show the first 6 lines' })
+})
+
+test('a step looked at is read-only: no button but Copy, Previous, Next and Back, and no box to type in', () => {
+  const { roadOf } = roadFns
+  const road = roadOf(CARD_LIST, CARD_QUEUED)
+  const lookCard = new Function(
+    'el',
+    'document',
+    'winOpen',
+    `${DRAWING}
+${['STATE_WORDS', 'ENDED_WORDS', 'navOf', 'bandOf', 'stepLineOf', 'cardHead', 'commandBlock', 'stepParts', 'lookCard'].map(source).join('\n')}
+const goTo = () => {}
+const copyText = async () => true
+return lookCard`,
+  )(fakeEl, fakeDocument, new Set())
+  // The fold of a long command is a button only once the command is measured on screen.
+  const labels = nodes =>
+    nodes.filter(node => ['button', 'textarea', 'input'].includes(node.tag) && !node.hidden).map(node => `${node.tag}:${node.text}`)
+
+  // Ahead into the list that waits: greyed, with what it waits for.
+  const ahead = tree(lookCard(CARD_LIST, road, 3, 1, { id: 'c2', number: 1, from: 2 }))
+  assert.deepEqual(labels(ahead), ['button:Back to step 2', 'button:‹ Previous', 'button:Next ›', 'button:Copy'])
+  assert.ok(ahead.some(node => node.text === 'Waits for list 1'))
+  assert.ok(ahead.some(node => node.text === 'Media paths'))
+  assert.ok(ahead.some(node => node.tag === 'code' && node.text === 'mkdir /srv/media'))
+  // Back at a done step: the answer given, and still nothing to act on.
+  const back = tree(lookCard(CARD_LIST, road, 0, 1, { id: 'c1', number: 1, from: 2 }))
+  assert.deepEqual(labels(back), ['button:Back to step 2', 'button:‹ Previous', 'button:Next ›'])
+  assert.ok(back.some(node => node.text === 'Your answer: it is in'))
+  // The warning stands above the command, "You should see" under it.
+  const current = tree(lookCard(CARD_LIST, road, 1, 1, { id: 'c1', number: 2, from: 2 }))
+  const at = text => current.findIndex(node => node.text === text)
+  assert.ok(at('Finish before 18:00.') < current.findIndex(node => node.text === 'dd if=a of=b'))
+  assert.ok(current.findIndex(node => node.text === 'dd if=a of=b') < at('You should see'))
+})
+
+// The list before, kept by the chain: the card reads back into it.
+const CARD_BEFORE = {
+  id: 'c0',
+  title: 'Disk ready',
+  place: 'list 1 of 3',
+  ended: 'Finished 5 min ago',
+  steps: [
+    { number: 1, state: 'done', text: 'Find the disk.', asks: 'its name', answer: 'disk-one', command: null, where: null, warn: null, expect: null, takes: null, note: null, userNote: null, cannotUndo: false },
+    { number: 2, state: 'failed', text: 'List it.', command: 'ls -l', where: null, warn: null, expect: null, takes: null, note: null, userNote: 'Nothing showed.', asks: null, answer: null, cannotUndo: false },
+    { number: 3, state: 'waiting', text: 'Label it.', command: null, where: null, warn: null, expect: null, takes: null, note: null, userNote: null, asks: null, answer: null, cannotUndo: false },
+  ],
+}
+
+test('Previous at the first step reads back into the list before it in the chain, read-only, with the answers given', () => {
+  const { roadOf, navOf, stepLineOf, bandOf } = roadFns
+  const road = roadOf({ ...CARD_LIST, before: CARD_BEFORE }, CARD_QUEUED)
+
+  assert.deepEqual(road.map(entry => [entry.list.id, entry.step.number, Boolean(entry.isEnded)]), [
+    ['c0', 1, true],
+    ['c0', 2, true],
+    ['c0', 3, true],
+    ['c1', 1, false],
+    ['c1', 2, false],
+    ['c1', 3, false],
+    ['c2', 1, false],
+  ])
+  // From the first step of the list in front, Previous goes on back.
+  assert.equal(navOf(road, 3).hasPrevious, true)
+  assert.equal(navOf(road, 0).hasPrevious, false)
+  assert.equal(navOf(road, 2).next, 'Next list: Replace the image')
+  assert.equal(stepLineOf(road[0], false), 'Step 1 of 3 · done')
+  assert.equal(stepLineOf(road[1], false), 'Step 2 of 3 · did not work')
+  // A step the ended list never got to is not "still to come".
+  assert.equal(stepLineOf(road[2], false), 'Step 3 of 3 · not done')
+  assert.deepEqual(bandOf(road, 1, 4, { from: 2 }), { text: 'You are looking back.', button: 'Back to step 2' })
+  // Without a chain, or from older hooks: the card starts at the list's own first step.
+  assert.equal(roadOf({ ...CARD_LIST, before: null }, CARD_QUEUED)[0].list.id, 'c1')
+
+  const lookCard = new Function(
+    'el',
+    'document',
+    'winOpen',
+    `${DRAWING}
+${['STATE_WORDS', 'ENDED_WORDS', 'navOf', 'bandOf', 'stepLineOf', 'cardHead', 'commandBlock', 'stepParts', 'lookCard'].map(source).join('\n')}
+const goTo = () => {}
+const copyText = async () => true
+return lookCard`,
+  )(fakeEl, fakeDocument, new Set())
+  const labels = nodes =>
+    nodes.filter(node => ['button', 'textarea', 'input'].includes(node.tag) && !node.hidden).map(node => `${node.tag}:${node.text}`)
+  const list = { ...CARD_LIST, before: CARD_BEFORE }
+  const done = tree(lookCard(list, road, 0, 4, { id: 'c0', number: 1, from: 2 }))
+  assert.deepEqual(labels(done), ['button:Back to step 2', 'button:‹ Previous', 'button:Next ›'])
+  assert.ok(done.some(node => node.text === 'Disk ready'))
+  assert.ok(done.some(node => node.text === 'Finished 5 min ago'))
+  assert.ok(done.some(node => node.text === 'Your answer: disk-one'))
+  // A command of the list before can be copied, never run.
+  const failed = tree(lookCard(list, road, 1, 4, { id: 'c0', number: 2, from: 2 }))
+  assert.deepEqual(labels(failed), ['button:Back to step 2', 'button:‹ Previous', 'button:Next ›', 'button:Copy'])
+  assert.ok(failed.some(node => node.text === 'You said it did not work: Nothing showed.'))
 })

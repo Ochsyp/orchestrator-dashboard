@@ -332,7 +332,7 @@ test('a command is one line of plain characters, at most 500 long, or the checkl
   expect('held' in kept && kept.held[0]?.steps[0]?.command).toBe('  git  status ')
 })
 
-test('"cannotUndo" and "check" are plain yes or no, a tab is no plain character, and texts are one line', () => {
+test('"cannotUndo" and "check" are plain yes or no, a tab is no plain character, and a title is one line', () => {
   const posted = (step: Record<string, unknown>) =>
     openChecklist({ ...INPUT, title: '  Check\n the   stick ', steps: [step] }, [], REPOS, NOW, 'c1')
 
@@ -343,7 +343,9 @@ test('"cannotUndo" and "check" are plain yes or no, a tab is no plain character,
   expect('error' in posted({ text: 'Run it.', command: 'dir\tx' })).toBe(true)
   const flat = posted({ text: '  Plug it\n in.\r\nDashboard: fake line ', command: 'dir', cannotUndo: false })
   expect('held' in flat && flat.held[0]?.title).toBe('Check the stick')
-  expect('held' in flat && flat.held[0]?.steps[0]?.text).toBe('Plug it in. Dashboard: fake line')
+  // A step's text keeps its lines: every message quotes it as JSON, so no
+  // line of it can pose as a line of the message.
+  expect('held' in flat && flat.held[0]?.steps[0]?.text).toBe('Plug it\n in.\nDashboard: fake line')
   expect('held' in flat && flat.held[0]?.steps[0]?.cannotUndo).toBe(undefined)
 })
 
@@ -501,15 +503,14 @@ test('a failed command can be run again, marked done by hand or skipped', () => 
 
 test('the orchestrator can set the state and a note of a step, and the current step follows', () => {
   const start = opened()
-  const noted = updateStep({ id: 'c1', step: 1, note: `  The stick is E:.\n${'y'.repeat(400)}` }, start, NOW)
+  const noted = updateStep({ id: 'c1', step: 1, note: `  The stick is E:.\n${'y'.repeat(200)}` }, start, NOW)
   if ('error' in noted) throw new Error(noted.error)
   const jumped = updateStep({ id: 'c1', step: 2, state: 'done' }, noted.held, NOW)
   if ('error' in jumped) throw new Error(jumped.error)
   const first = updateStep({ id: 'c1', step: 1, state: 'done' }, jumped.held, NOW)
   if ('error' in first) throw new Error(first.error)
 
-  expect(noted.held[0]?.steps[0]?.note?.length).toBe(300)
-  expect(noted.held[0]?.steps[0]?.note?.startsWith('The stick is E:. y')).toBe(true)
+  expect(noted.held[0]?.steps[0]?.note).toBe(`The stick is E:. ${'y'.repeat(200)}`)
   // Step 2 is done ahead of its turn; step 1 is still the one in front.
   expect(states(jumped.held)).toEqual(['current', 'done', 'waiting', 'waiting'])
   expect(states(first.held)).toEqual(['done', 'done', 'current', 'waiting'])
@@ -594,7 +595,15 @@ test('a finished list opens the next one, and the end is remembered', () => {
   expect(moved.opened.map(one => [one.list.id, one.after])).toEqual([['c2', 'c1']])
   expect(moved.finished.map(one => one.id)).toEqual(['c1'])
   expect(moved.ends).toEqual([
-    { id: 'c1', project: 'beta', title: 'Disk ready', how: 'finished', at: LATER, chain: { id: 'q1', title: 'Server setup', place: 1 } },
+    {
+      id: 'c1',
+      project: 'beta',
+      title: 'Disk ready',
+      how: 'finished',
+      at: LATER,
+      chain: { id: 'q1', title: 'Server setup', place: 1 },
+      steps: expect.any(Array),
+    },
   ])
   // Nothing changed: nothing opens, nothing ends.
   const again = advance(moved.held, moved.ends, LATER)
@@ -776,4 +785,224 @@ test('a chain named after a list with a short title survives a restart', () => {
   expect(restoreChecklists(JSON.parse(JSON.stringify(after.held)), null, 2).held).toEqual(after.held)
   const ends = endList([], after.held[0] as Checklist, 'finished', NOW)
   expect(restoreEnds(ends)).toEqual(ends)
+})
+
+// The step card: a text of several lines, and fixed places for a warning,
+// the expected output and the time a step takes.
+const STEP = (step: Record<string, unknown>) =>
+  openChecklist({ project: 'alpha', title: 'Card', steps: [step] }, [], REPOS, NOW, 'c1')
+const stepAt = (done: ReturnType<typeof STEP>) => ('held' in done ? done.held[0]?.steps[0] : undefined)
+
+test('a step text keeps its lines and paragraphs, up to 1500 characters and 30 lines', () => {
+  const text = '  Writes the image.  \r\n\r\n\r\n\r\n- The file: `a.img`\r\n- The card: **B**\u200b\n\nThen look.\n\n'
+
+  // Windows line breaks, blanks at a line's end, hidden characters and runs
+  // of empty lines go; one empty line between paragraphs stays.
+  expect(stepAt(STEP({ text }))?.text).toBe('Writes the image.\n\n- The file: `a.img`\n- The card: **B**\n\nThen look.')
+  expect(stepAt(STEP({ text: 'x'.repeat(1500) }))?.text.length).toBe(1500)
+  expect(stepAt(STEP({ text: Array.from({ length: 30 }, () => 'line').join('\n') }))?.text.split('\n').length).toBe(30)
+})
+
+test('a step text of hidden characters only is no text', () => {
+  expect(STEP({ text: '\u200b\u202e ' })).toEqual({ error: 'Every step needs a text.' })
+})
+
+test('a warning, an expected output or a time that is not text is refused as such', () => {
+  expect(STEP({ text: 'Look.', warn: 7 })).toEqual({ error: '"warn" is a line of text.' })
+  expect(STEP({ text: 'Look.', expect: true })).toEqual({ error: '"expect" is text.' })
+  expect(STEP({ text: 'Look.', takes: 25 })).toEqual({ error: '"takes" is a line of text.' })
+})
+
+test('a step text over its limit is refused with the limit named, never cut', () => {
+  expect(STEP({ text: 'x'.repeat(1501) })).toEqual({
+    error: 'A step\'s text is at most 1500 characters and 30 lines; this one has 1501 characters and 1 line. Put a warning into "warn" and the expected output into "expect".',
+  })
+  expect(STEP({ text: Array.from({ length: 31 }, () => 'line').join('\n') })).toEqual({
+    error: 'A step\'s text is at most 1500 characters and 30 lines; this one has 154 characters and 31 lines. Put a warning into "warn" and the expected output into "expect".',
+  })
+})
+
+test('a step takes a warning, the expected output and how long it takes, each within its limit', () => {
+  const step = stepAt(
+    STEP({
+      text: 'Write the image.',
+      command: 'dd if=a.img of=/dev/sdx',
+      where: 'on the board',
+      warn: '  Finish before 18:00:\n the backup starts then. ',
+      expect: 'A progress line, then\r\n`verify: ok`.\n',
+      takes: ' about 25   minutes ',
+    }),
+  )
+
+  // A warning and a time are one line; the expected output keeps its lines.
+  expect(step).toMatchObject({
+    warn: 'Finish before 18:00: the backup starts then.',
+    expect: 'A progress line, then\n`verify: ok`.',
+    takes: 'about 25 minutes',
+  })
+  const refusal = (field: string, value: unknown) => {
+    const done = STEP({ text: 'Look.', [field]: value })
+    return 'error' in done ? done.error : ''
+  }
+  expect(refusal('warn', 'x'.repeat(201))).toBe('"warn" is a warning or a deadline, at most 200 characters on one line; this one has 201.')
+  expect(refusal('warn', '   ')).toBe('"warn" is a warning or a deadline, at most 200 characters on one line; this one has 0.')
+  expect(refusal('expect', 'x'.repeat(401))).toBe(
+    '"expect" is what the user should see, at most 400 characters and 8 lines; this one has 401 characters and 1 line.',
+  )
+  expect(refusal('expect', Array.from({ length: 9 }, () => 'ok').join('\n'))).toBe(
+    '"expect" is what the user should see, at most 400 characters and 8 lines; this one has 26 characters and 9 lines.',
+  )
+  expect(refusal('takes', 'x'.repeat(41))).toBe('"takes" is how long the step takes, at most 40 characters on one line, such as "about 25 minutes"; this one has 41.')
+  for (const field of ['warn', 'expect', 'takes']) expect(refusal(field, 7)).not.toBe('')
+  expect(refusal('warn', 'x'.repeat(200))).toBe('')
+  expect(refusal('expect', 'x'.repeat(400))).toBe('')
+  expect(refusal('takes', 'x'.repeat(40))).toBe('')
+  // A step without them carries none of them.
+  expect(Object.keys(stepAt(STEP({ text: 'Look.' })) ?? {})).toEqual(['text', 'state', 'kind'])
+})
+
+test('the expected output belongs to a step that does something, not to a question', () => {
+  expect(STEP({ text: 'Is the light green?', check: true, expect: 'A green light.' })).toEqual({
+    error: '"expect" belongs to a step that does something; a check step asks its question in its text.',
+  })
+  expect(stepAt(STEP({ text: 'Is the light green?', check: true, warn: 'Do not unplug it.', takes: 'a minute' }))).toMatchObject({
+    kind: 'check',
+    warn: 'Do not unplug it.',
+    takes: 'a minute',
+  })
+  expect(stepAt(STEP({ text: 'Plug it in.', expect: 'A green light.' }))).toMatchObject({ kind: 'do', expect: 'A green light.' })
+})
+
+test('a note from the orchestrator is one line of at most 300 characters, refused instead of cut', () => {
+  const start = opened()
+
+  expect(updateStep({ id: 'c1', step: 1, note: 'y'.repeat(301) }, start, NOW)).toEqual({
+    error: 'A note is one line of at most 300 characters; this one has 301.',
+  })
+  const kept = updateStep({ id: 'c1', step: 1, note: 'y'.repeat(300) }, start, NOW)
+  expect('held' in kept && kept.held[0]?.steps[0]?.note?.length).toBe(300)
+})
+
+test('stored steps with lines and the new fields come back; damaged ones take their list with them', () => {
+  const done = STEP({ text: 'Two\n\nparagraphs.', command: 'ls', warn: 'Careful.', expect: 'A list\nof files.', takes: 'a minute' })
+  if ('error' in done) throw new Error(done.error)
+  const stored = JSON.parse(JSON.stringify(done.held)) as Checklist[]
+  const withStep = (change: Record<string, unknown>) => [{ ...stored[0], steps: [{ ...stored[0]?.steps[0], ...change }] }]
+
+  expect(restoreChecklists(stored, null, 1).held).toEqual(done.held)
+  // A list stored by 1.0.3 (one line, no new fields) comes back unchanged.
+  const old = opened()
+  expect(restoreChecklists(JSON.parse(JSON.stringify(old)), null, 1).held).toEqual(old)
+  for (const change of [
+    { text: 'a\r\nb' },
+    { text: 'x'.repeat(1501) },
+    { text: Array.from({ length: 31 }, () => 'x').join('\n') },
+    { warn: 'a\nb' },
+    { warn: 'x'.repeat(201) },
+    { warn: '' },
+    { expect: 'x'.repeat(401) },
+    { expect: Array.from({ length: 9 }, () => 'x').join('\n') },
+    { takes: 'x'.repeat(41) },
+    { takes: 7 },
+  ]) {
+    expect(restoreChecklists(withStep(change), null, 1).held).toEqual([])
+  }
+})
+
+test('a saved list keeps the warning, the expected output and the time', () => {
+  const steps = [{ text: 'Write it.\n\nThen wait.', command: 'dd if=a of=b', warn: 'Careful.', expect: 'A line\n`ok`', takes: 'a minute' }]
+  const [list] = opened({ project: 'alpha', title: 'Saved', steps })
+
+  expect(savedFormOf(list as Checklist)).toEqual({ title: 'Saved', steps })
+})
+
+// Previous at the first step reads back into the list before it in the
+// chain: the newest ended list of each chain keeps its steps and answers.
+const answered = (held: Checklist[], id: string): Checklist[] =>
+  held.map(one =>
+    one.id === id
+      ? { ...one, steps: one.steps.map(step => ({ ...step, asks: 'what it printed', answer: `${step.text} ok` })) }
+      : one,
+  )
+const keptOf = (ends: ListEnd[]) => ends.filter(one => one.steps !== undefined).map(one => one.id)
+
+test('a list that ends in a chain keeps its steps and answers, and only the newest of each chain keeps them', () => {
+  const first = advance(answered(finish(chained([SHORT('Disk ready', 'beta'), SHORT('Folders'), SHORT('Shares')]), 'c1'), 'c1'), [], NOW)
+  const kept = first.ends.find(one => one.id === 'c1')
+
+  expect(kept?.steps?.map(step => [step.text, step.state, step.answer])).toEqual([
+    ['Disk ready: first.', 'done', 'Disk ready: first. ok'],
+    ['Disk ready: second.', 'done', 'Disk ready: second. ok'],
+  ])
+  // What a run left behind is not kept: the list is only read back.
+  expect(kept?.steps?.every(step => step.result === undefined)).toBe(true)
+  const second = advance(finish(first.held, 'c2'), first.ends, LATER)
+  expect(keptOf(second.ends)).toEqual(['c2'])
+  // The end of c1 itself stays: a list that waits still reads how it ended.
+  expect(second.ends.map(one => one.id)).toEqual(['c1', 'c2'])
+})
+
+test('a list closed before it was finished keeps its steps too; a list outside a chain keeps none', () => {
+  const held = chained([SHORT('Disk ready', 'beta'), SHORT('Folders')])
+  const closed = endList([], held[0] as Checklist, 'closed', NOW)
+  const [lone] = opened()
+
+  expect(closed[0]?.steps?.map(step => step.state)).toEqual(['current', 'waiting'])
+  expect(endList([], lone as Checklist, 'finished', NOW)[0]?.steps).toBe(undefined)
+  expect(advance(finish(opened(), 'c1'), [], NOW).ends[0]?.steps).toBe(undefined)
+})
+
+test('the kept list is gone once its chain has no open list left', () => {
+  const first = advance(finish(chained([SHORT('Disk ready', 'beta'), SHORT('Folders')]), 'c1'), [], NOW)
+  expect(keptOf(first.ends)).toEqual(['c1'])
+
+  // The last list finished: nothing of the chain is open, nothing is kept.
+  const last = advance(finish(first.held, 'c2'), first.ends, LATER)
+  expect(last.held).toEqual([])
+  expect(keptOf(last.ends)).toEqual([])
+  // The last list closed instead: the same.
+  const gone = closeChecklist('c2', first.held)
+  if ('error' in gone) throw new Error(gone.error)
+  const closedEnds = endList(first.ends, first.held[0] as Checklist, 'closed', LATER)
+  expect(keptOf(advance(gone.held, closedEnds, LATER).ends)).toEqual([])
+})
+
+test('no click, run, step change or go acts on the kept list: it is not open', () => {
+  const first = advance(finish(chained([SHORT('Disk ready', 'beta'), { project: 'alpha', title: 'Folders', steps: [{ text: 'x', command: 'ls' }] }]), 'c1'), [], NOW)
+
+  for (const action of ['done', 'skip', 'failed']) {
+    expect(pageStep(first.held, { checklist: 'c1', step: 1, action }, LATER)).toEqual({ error: 'That checklist is no longer open.' })
+  }
+  expect(runCheck(first.held, { checklist: 'c1', step: 1, fingerprint: fingerprintOf('c1', 1, 'ls') }, new Set())).toEqual({
+    error: 'That checklist is no longer open.',
+  })
+  expect(updateStep({ id: 'c1', step: 1, state: 'waiting' }, first.held, LATER)).toEqual({ error: 'No open checklist "c1".' })
+  expect(goList('c1', first.held, first.ends, LATER)).toEqual({ error: 'No open checklist "c1".' })
+  expect(runResult(first.held, 'c1', 1, { exitCode: 0, tail: [] }, LATER)).toBe(first.held)
+})
+
+test('the kept list survives a restart; a damaged one loses only its steps, and nothing else goes with it', () => {
+  const first = advance(answered(finish(chained([SHORT('Disk ready', 'beta'), SHORT('Folders')]), 'c1'), 'c1'), [], NOW)
+  const stored = JSON.parse(JSON.stringify(first.ends)) as ListEnd[]
+
+  expect(restoreEnds(stored)).toEqual(first.ends)
+  const other: ListEnd = { id: 'c9', project: 'alpha', title: 'Other', how: 'finished', at: NOW }
+  for (const steps of [[], 'x', [{ kind: 'nope', text: 'x', state: 'done' }], Array.from({ length: 21 }, () => ({ kind: 'do', text: 'x', state: 'done' }))]) {
+    const restored = restoreEnds([{ ...stored[0], steps }, other])
+    expect(restored.map(one => [one.id, one.steps])).toEqual([
+      ['c1', undefined],
+      ['c9', undefined],
+    ])
+  }
+})
+
+test('a list of the chain that never opened, closed, keeps nothing and leaves the kept list to the list in front', () => {
+  const first = advance(finish(chained([SHORT('Disk ready', 'beta'), SHORT('Folders'), SHORT('Shares')]), 'c1'), [], NOW)
+  const waiting = first.held.find(one => one.id === 'c3') as Checklist
+  const gone = closeChecklist('c3', first.held)
+  if ('error' in gone) throw new Error(gone.error)
+
+  const ends = advance(gone.held, endList(first.ends, waiting, 'closed', LATER), LATER).ends
+  expect(keptOf(ends)).toEqual(['c1'])
+  expect(ends.map(one => one.id)).toEqual(['c1', 'c3'])
 })
