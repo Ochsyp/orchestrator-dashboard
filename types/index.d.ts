@@ -300,6 +300,9 @@ export type ListEnd = {
   at: number
   gate?: true
   chain?: ChainMark
+  // Only the newest end of a chain that still has an open list: its steps
+  // and the answers given, read back from the list in front. Read-only.
+  steps?: HandStep[]
 }
 // A restart of the app the user asked for: which working projects were told
 // to save, and what each one said.

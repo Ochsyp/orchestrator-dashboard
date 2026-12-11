@@ -2839,3 +2839,90 @@ test('the step card gets the warning, the expected output and the time of each s
   expect(view.needs[0]?.text).toBe('Check the stick · step 1 of 2')
   expect(windowOf(view, 'shared-config')?.now.waits[0]?.text).toBe('Check the stick · step 1 of 2')
 })
+
+// The newest ended list of a chain, kept to be read back from the list in front.
+const keptEnd = (part: Record<string, unknown> = {}) => ({
+  id: 'c1',
+  project: 'other-repo',
+  title: 'Disk ready',
+  how: 'finished' as const,
+  at: NOW - 5 * 60_000,
+  chain: { id: 'q1', title: 'Server setup', place: 1 },
+  steps: [
+    { kind: 'check' as const, text: 'Is the disk there?', state: 'done' as const, asks: 'its name', answer: 'disk-one' },
+    { kind: 'command' as const, text: 'List it.', command: 'ls -l', where: 'on the board', state: 'skipped' as const, warn: 'Read only.' },
+    { kind: 'do' as const, text: 'Label it.', state: 'failed' as const, userNote: 'No label left.', note: 'Any label will do.' },
+  ],
+  ...part,
+})
+const KEPT_BOARD = (part: Partial<Dashboard> = {}) =>
+  CHAIN_BOARD({
+    checklists: [chainList('c2', 'shared-config', 'Folders', 2), chainList('c3', 'shared-config', 'Shares', 3, { after: 'c2' })],
+    listEnds: [keptEnd() as never],
+    ...part,
+  })
+
+test('the list in front of a chain carries the list before it, read-only, with the answers given', () => {
+  const view = boardView(KEPT_BOARD(), NOW)
+
+  expect(view.steps.map(one => one.id)).toEqual(['c2'])
+  expect(view.steps[0]?.before).toEqual({
+    id: 'c1',
+    title: 'Disk ready',
+    place: 'list 1 of 3',
+    ended: 'Finished 5 min ago',
+    steps: [
+      { number: 1, state: 'done', text: 'Is the disk there?', warn: null, expect: null, takes: null, note: null, userNote: null, asks: 'its name', answer: 'disk-one', command: null, where: null, cannotUndo: false },
+      { number: 2, state: 'skipped', text: 'List it.', warn: 'Read only.', expect: null, takes: null, note: null, userNote: null, asks: null, answer: null, command: 'ls -l', where: 'on the board', cannotUndo: false },
+      { number: 3, state: 'failed', text: 'Label it.', warn: null, expect: null, takes: null, note: 'Any label will do.', userNote: 'No label left.', asks: null, answer: null, command: null, where: null, cannotUndo: false },
+    ],
+  })
+  // Nothing on it can be pressed: no fingerprint, no current step.
+  expect(JSON.stringify(view.steps[0]?.before)).not.toContain('fingerprint')
+  const closed = boardView(KEPT_BOARD({ listEnds: [keptEnd({ how: 'closed' }) as never] }), NOW)
+  expect(closed.steps[0]?.before?.ended).toBe('Closed 5 min ago, before it was finished')
+})
+
+test('a list outside a chain, or one whose chain kept nothing, has no list before it', () => {
+  expect(boardView(board({ checklists: [handWork()] }), NOW).steps[0]?.before).toBe(null)
+  expect(boardView(CHAIN_BOARD(), NOW).steps[0]?.before).toBe(null)
+  const { steps: _none, ...bare } = keptEnd()
+  expect(boardView(KEPT_BOARD({ listEnds: [bare as never] }), NOW).steps[0]?.before).toBe(null)
+  // Kept for another chain: not this one's.
+  const other = keptEnd({ chain: { id: 'q9', title: 'Other', place: 1 } })
+  expect(boardView(KEPT_BOARD({ listEnds: [other as never] }), NOW).steps[0]?.before).toBe(null)
+})
+
+test('a board too large because of kept lists leaves their texts out first, and still fits', () => {
+  // 8 chains, each with a kept list of 20 steps of 1500 characters, long
+  // expected output and long answers: about 1.3 MB.
+  const big = (chain: number) => ({
+    id: `k${chain}`,
+    project: 'other-repo',
+    title: `Kept ${chain}`,
+    how: 'finished' as const,
+    at: NOW - 60_000,
+    chain: { id: `q${chain}`, title: `Chain ${chain}`, place: 1 },
+    steps: Array.from({ length: 20 }, () => ({
+      kind: 'check' as const,
+      text: 'x'.repeat(1500),
+      expect: 'y'.repeat(400),
+      asks: 'what it printed',
+      answer: 'z'.repeat(4000),
+      state: 'done' as const,
+    })),
+  })
+  const value = CHAIN_BOARD({
+    checklists: Array.from({ length: 8 }, (_, chain) =>
+      chainList(`n${chain}`, 'shared-config', `Next ${chain}`, 2, { chain: { id: `q${chain}`, title: `Chain ${chain}`, place: 2 } }),
+    ),
+    listEnds: Array.from({ length: 8 }, (_, chain) => big(chain)) as never,
+  })
+
+  expect(JSON.stringify(boardView(value, NOW)).length).toBeGreaterThan(900_000)
+  const fitted = fitBoard(value, NOW, false)
+  expect(fitted.level).toBe(1)
+  expect(JSON.parse(fitted.body).steps.map((one: { before: unknown }) => one.before)).toEqual(Array(8).fill(null))
+  // The lists in front keep their own texts.
+  expect(JSON.parse(fitted.body).steps[0].steps[0].text).toBe('Next 0: first.')
+})

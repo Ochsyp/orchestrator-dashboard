@@ -31,6 +31,11 @@ All notable changes to this project are listed here. The format follows
 - Previous and Next on the step card show the other steps of the list read-only, and at its last
   step "Next list" reads on into the list that waits behind it; ←, → and Escape do the same. Only
   the current step can be marked. They replace the "steps done" and "more steps" folds.
+- At the first step of a list in a chain, Previous reads back into the list before it, with the
+  answers given, read-only. For this the dashboard now stores the steps and answers of the newest
+  finished or closed list of each chain, one per chain, until the chain has no open list left; a
+  damaged one is dropped on restart without the rest. When the board is too large for the page,
+  these kept lists are left out first, together with the texts of the pull requests.
 
 ### Changed
 

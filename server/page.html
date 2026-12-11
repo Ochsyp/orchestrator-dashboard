@@ -354,7 +354,7 @@ div.wline .c::before{content:none}
 .sexp{display:flex;flex-direction:column;gap:2px}
 .sexp .sh,.swaits{margin:0;font-size:13px;color:var(--ink2)}
 .sans{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
-.scard.queued .stitle,.scard.queued .stext{color:var(--ink2)}
+.scard.other .stitle,.scard.other .stext{color:var(--ink2)}
 .cmd .cwrap{display:flex;flex:1;flex-direction:column;align-items:flex-start;gap:2px;min-width:0}
 .cmd .cwrap code{align-self:stretch}
 /* Folded to 6 lines: the clip ends at the padding, so the space under the
@@ -1516,13 +1516,18 @@ const stepNow = (list, step) => {
   return item
 }
 
-// The state of a step looked at, in the card's step line.
+// The state of a step looked at, in the card's step line. A list that ended
+// never comes back to a step it did not reach.
 const STATE_WORDS = { done: 'done', skipped: 'skipped', failed: 'did not work', waiting: 'still to come', current: 'the current step' }
 
-// Every step the card can show, in order: the list's own, then those of each
-// list that waits behind it, read-only.
+const ENDED_WORDS = { ...STATE_WORDS, waiting: 'not done', current: 'not done' }
+
+// Every step the card can show, in order: those of the list before it in its
+// chain, kept when it ended, then the list's own, then those of each list
+// that waits behind it. All but the list's own are read-only.
 const roadOf = (list, queued) => {
-  const road = list.steps.map(step => ({ list, step, isQueued: false }))
+  const before = list.before ? list.before.steps.map(step => ({ list: list.before, step, isQueued: false, isEnded: true })) : []
+  const road = [...before, ...list.steps.map(step => ({ list, step, isQueued: false }))]
   const seen = new Set([list.id])
   for (let next = list.nextList; next && !seen.has(next);) {
     const behind = (queued || []).find(one => one.id === next)
@@ -1562,7 +1567,7 @@ const bandOf = (road, at, current, look) => {
 // says its state instead of being the current one.
 const stepLineOf = (entry, isCurrent) => [
   'Step ' + entry.step.number + ' of ' + entry.list.steps.length,
-  ...(isCurrent ? [] : [entry.isQueued ? 'still to come' : STATE_WORDS[entry.step.state] || entry.step.state]),
+  ...(isCurrent ? [] : [entry.isQueued ? 'still to come' : (entry.isEnded ? ENDED_WORDS : STATE_WORDS)[entry.step.state] || entry.step.state]),
   ...(entry.step.command && entry.step.where ? [entry.step.where] : []),
   ...(entry.step.takes ? [entry.step.takes] : []),
 ].join(' · ')
@@ -1623,11 +1628,12 @@ const cardHead = (list, road, at, current) => {
 
 // A step looked at with Previous or Next: what it says, its state and the
 // answer given. Nothing on it can be pressed but Copy, so no step but the
-// current one can be marked. A step of a list that waits is greyed.
+// current one can be marked. A step of another list, one that waits or the
+// one before, is greyed.
 const lookCard = (list, road, at, current, look) => {
   const entry = road[at]
   const step = entry.step
-  const card = el('div', 'wstep scard' + (entry.isQueued ? ' queued' : ''))
+  const card = el('div', 'wstep scard' + (entry.isQueued || entry.isEnded ? ' other' : ''))
   const band = bandOf(road, at, current, look)
   if (band) {
     const node = el('div', 'sband')
@@ -1640,6 +1646,7 @@ const lookCard = (list, road, at, current, look) => {
   }
   card.append(cardHead(list, road, at, current))
   if (entry.isQueued) card.append(el('p', 'swaits', entry.list.waits))
+  if (entry.isEnded) card.append(el('p', 'swaits', entry.list.ended))
   card.append(...stepParts(entry.list, step, false, false))
   if (step.answer && step.state === 'done') card.append(el('p', 'sans', 'Your answer: ' + step.answer))
   if (step.userNote) card.append(el('div', 'bad', 'You said it did not work: ' + step.userNote))

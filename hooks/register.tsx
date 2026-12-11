@@ -176,8 +176,8 @@ const TOO_LARGE_TEXT =
   'The board was too large for the page, so the older history lines are folded away again.'
 // What the page says while a board leaves texts out to fit, by level.
 const LEAN_TEXTS: readonly string[] = [
-  'The board is too large for the page, so the texts of the pull requests are left out.',
-  'The board is too large for the page, so the plan texts, the accounts of the steps and the texts of the pull requests are left out.',
+  'The board is too large for the page, so the texts of the pull requests and the finished lists of the chains are left out.',
+  'The board is too large for the page, so the plan texts, the accounts of the steps, the texts of the pull requests and the finished lists of the chains are left out.',
 ]
 const SUMMARY_MAX = 6000
 const QUIET_TEXT = 'Wake-ups are off: the dashboard will not wake this session by itself.'

@@ -253,7 +253,7 @@ const CARD_QUEUED = [
   },
 ]
 const roadFns = new Function(
-  `${['STATE_WORDS', 'roadOf', 'lookAt', 'navOf', 'bandOf', 'stepLineOf', 'keyMove', 'MAX_CMD_LINES', 'cmdFoldOf'].map(source).join('\n')}
+  `${['STATE_WORDS', 'ENDED_WORDS', 'roadOf', 'lookAt', 'navOf', 'bandOf', 'stepLineOf', 'keyMove', 'MAX_CMD_LINES', 'cmdFoldOf'].map(source).join('\n')}
 return { roadOf, lookAt, navOf, bandOf, stepLineOf, keyMove, cmdFoldOf }`,
 )()
 
@@ -324,7 +324,7 @@ test('a step looked at is read-only: no button but Copy, Previous, Next and Back
     'document',
     'winOpen',
     `${DRAWING}
-${['STATE_WORDS', 'navOf', 'bandOf', 'stepLineOf', 'cardHead', 'commandBlock', 'stepParts', 'lookCard'].map(source).join('\n')}
+${['STATE_WORDS', 'ENDED_WORDS', 'navOf', 'bandOf', 'stepLineOf', 'cardHead', 'commandBlock', 'stepParts', 'lookCard'].map(source).join('\n')}
 const goTo = () => {}
 const copyText = async () => true
 return lookCard`,
@@ -348,4 +348,66 @@ return lookCard`,
   const at = text => current.findIndex(node => node.text === text)
   assert.ok(at('Finish before 18:00.') < current.findIndex(node => node.text === 'dd if=a of=b'))
   assert.ok(current.findIndex(node => node.text === 'dd if=a of=b') < at('You should see'))
+})
+
+// The list before, kept by the chain: the card reads back into it.
+const CARD_BEFORE = {
+  id: 'c0',
+  title: 'Disk ready',
+  place: 'list 1 of 3',
+  ended: 'Finished 5 min ago',
+  steps: [
+    { number: 1, state: 'done', text: 'Find the disk.', asks: 'its name', answer: 'disk-one', command: null, where: null, warn: null, expect: null, takes: null, note: null, userNote: null, cannotUndo: false },
+    { number: 2, state: 'failed', text: 'List it.', command: 'ls -l', where: null, warn: null, expect: null, takes: null, note: null, userNote: 'Nothing showed.', asks: null, answer: null, cannotUndo: false },
+    { number: 3, state: 'waiting', text: 'Label it.', command: null, where: null, warn: null, expect: null, takes: null, note: null, userNote: null, asks: null, answer: null, cannotUndo: false },
+  ],
+}
+
+test('Previous at the first step reads back into the list before it in the chain, read-only, with the answers given', () => {
+  const { roadOf, navOf, stepLineOf, bandOf } = roadFns
+  const road = roadOf({ ...CARD_LIST, before: CARD_BEFORE }, CARD_QUEUED)
+
+  assert.deepEqual(road.map(entry => [entry.list.id, entry.step.number, Boolean(entry.isEnded)]), [
+    ['c0', 1, true],
+    ['c0', 2, true],
+    ['c0', 3, true],
+    ['c1', 1, false],
+    ['c1', 2, false],
+    ['c1', 3, false],
+    ['c2', 1, false],
+  ])
+  // From the first step of the list in front, Previous goes on back.
+  assert.equal(navOf(road, 3).hasPrevious, true)
+  assert.equal(navOf(road, 0).hasPrevious, false)
+  assert.equal(navOf(road, 2).next, 'Next list: Replace the image')
+  assert.equal(stepLineOf(road[0], false), 'Step 1 of 3 · done')
+  assert.equal(stepLineOf(road[1], false), 'Step 2 of 3 · did not work')
+  // A step the ended list never got to is not "still to come".
+  assert.equal(stepLineOf(road[2], false), 'Step 3 of 3 · not done')
+  assert.deepEqual(bandOf(road, 1, 4, { from: 2 }), { text: 'You are looking back.', button: 'Back to step 2' })
+  // Without a chain, or from older hooks: the card starts at the list's own first step.
+  assert.equal(roadOf({ ...CARD_LIST, before: null }, CARD_QUEUED)[0].list.id, 'c1')
+
+  const lookCard = new Function(
+    'el',
+    'document',
+    'winOpen',
+    `${DRAWING}
+${['STATE_WORDS', 'ENDED_WORDS', 'navOf', 'bandOf', 'stepLineOf', 'cardHead', 'commandBlock', 'stepParts', 'lookCard'].map(source).join('\n')}
+const goTo = () => {}
+const copyText = async () => true
+return lookCard`,
+  )(fakeEl, fakeDocument, new Set())
+  const labels = nodes =>
+    nodes.filter(node => ['button', 'textarea', 'input'].includes(node.tag) && !node.hidden).map(node => `${node.tag}:${node.text}`)
+  const list = { ...CARD_LIST, before: CARD_BEFORE }
+  const done = tree(lookCard(list, road, 0, 4, { id: 'c0', number: 1, from: 2 }))
+  assert.deepEqual(labels(done), ['button:Back to step 2', 'button:‹ Previous', 'button:Next ›'])
+  assert.ok(done.some(node => node.text === 'Disk ready'))
+  assert.ok(done.some(node => node.text === 'Finished 5 min ago'))
+  assert.ok(done.some(node => node.text === 'Your answer: disk-one'))
+  // A command of the list before can be copied, never run.
+  const failed = tree(lookCard(list, road, 1, 4, { id: 'c0', number: 2, from: 2 }))
+  assert.deepEqual(labels(failed), ['button:Back to step 2', 'button:‹ Previous', 'button:Next ›', 'button:Copy'])
+  assert.ok(failed.some(node => node.text === 'You said it did not work: Nothing showed.'))
 })

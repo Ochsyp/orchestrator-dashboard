@@ -45,8 +45,8 @@ Every button that changes something:
   undone needs a second yes. **Copy** puts a command meant for another machine
   on the clipboard. A list that must wait for another list shows greyed and
   without these buttons until that list is finished. The step card's Previous
-  and Next change nothing: they show the other steps, and the lists waiting
-  behind, read-only.
+  and Next change nothing: they show the other steps, the list before in a
+  chain and the lists waiting behind, read-only.
 - **Request restart** asks every working session to save before an app restart;
   **Cancel the request** takes that back. Neither restarts the app.
 - **New feature request**, **Message to this project** and **Add a project**

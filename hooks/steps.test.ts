@@ -595,7 +595,15 @@ test('a finished list opens the next one, and the end is remembered', () => {
   expect(moved.opened.map(one => [one.list.id, one.after])).toEqual([['c2', 'c1']])
   expect(moved.finished.map(one => one.id)).toEqual(['c1'])
   expect(moved.ends).toEqual([
-    { id: 'c1', project: 'beta', title: 'Disk ready', how: 'finished', at: LATER, chain: { id: 'q1', title: 'Server setup', place: 1 } },
+    {
+      id: 'c1',
+      project: 'beta',
+      title: 'Disk ready',
+      how: 'finished',
+      at: LATER,
+      chain: { id: 'q1', title: 'Server setup', place: 1 },
+      steps: expect.any(Array),
+    },
   ])
   // Nothing changed: nothing opens, nothing ends.
   const again = advance(moved.held, moved.ends, LATER)
@@ -906,4 +914,84 @@ test('a saved list keeps the warning, the expected output and the time', () => {
   const [list] = opened({ project: 'alpha', title: 'Saved', steps })
 
   expect(savedFormOf(list as Checklist)).toEqual({ title: 'Saved', steps })
+})
+
+// Previous at the first step reads back into the list before it in the
+// chain: the newest ended list of each chain keeps its steps and answers.
+const answered = (held: Checklist[], id: string): Checklist[] =>
+  held.map(one =>
+    one.id === id
+      ? { ...one, steps: one.steps.map(step => ({ ...step, asks: 'what it printed', answer: `${step.text} ok` })) }
+      : one,
+  )
+const keptOf = (ends: ListEnd[]) => ends.filter(one => one.steps !== undefined).map(one => one.id)
+
+test('a list that ends in a chain keeps its steps and answers, and only the newest of each chain keeps them', () => {
+  const first = advance(answered(finish(chained([SHORT('Disk ready', 'beta'), SHORT('Folders'), SHORT('Shares')]), 'c1'), 'c1'), [], NOW)
+  const kept = first.ends.find(one => one.id === 'c1')
+
+  expect(kept?.steps?.map(step => [step.text, step.state, step.answer])).toEqual([
+    ['Disk ready: first.', 'done', 'Disk ready: first. ok'],
+    ['Disk ready: second.', 'done', 'Disk ready: second. ok'],
+  ])
+  // What a run left behind is not kept: the list is only read back.
+  expect(kept?.steps?.every(step => step.result === undefined)).toBe(true)
+  const second = advance(finish(first.held, 'c2'), first.ends, LATER)
+  expect(keptOf(second.ends)).toEqual(['c2'])
+  // The end of c1 itself stays: a list that waits still reads how it ended.
+  expect(second.ends.map(one => one.id)).toEqual(['c1', 'c2'])
+})
+
+test('a list closed before it was finished keeps its steps too; a list outside a chain keeps none', () => {
+  const held = chained([SHORT('Disk ready', 'beta'), SHORT('Folders')])
+  const closed = endList([], held[0] as Checklist, 'closed', NOW)
+  const [lone] = opened()
+
+  expect(closed[0]?.steps?.map(step => step.state)).toEqual(['current', 'waiting'])
+  expect(endList([], lone as Checklist, 'finished', NOW)[0]?.steps).toBe(undefined)
+  expect(advance(finish(opened(), 'c1'), [], NOW).ends[0]?.steps).toBe(undefined)
+})
+
+test('the kept list is gone once its chain has no open list left', () => {
+  const first = advance(finish(chained([SHORT('Disk ready', 'beta'), SHORT('Folders')]), 'c1'), [], NOW)
+  expect(keptOf(first.ends)).toEqual(['c1'])
+
+  // The last list finished: nothing of the chain is open, nothing is kept.
+  const last = advance(finish(first.held, 'c2'), first.ends, LATER)
+  expect(last.held).toEqual([])
+  expect(keptOf(last.ends)).toEqual([])
+  // The last list closed instead: the same.
+  const gone = closeChecklist('c2', first.held)
+  if ('error' in gone) throw new Error(gone.error)
+  const closedEnds = endList(first.ends, first.held[0] as Checklist, 'closed', LATER)
+  expect(keptOf(advance(gone.held, closedEnds, LATER).ends)).toEqual([])
+})
+
+test('no click, run, step change or go acts on the kept list: it is not open', () => {
+  const first = advance(finish(chained([SHORT('Disk ready', 'beta'), { project: 'alpha', title: 'Folders', steps: [{ text: 'x', command: 'ls' }] }]), 'c1'), [], NOW)
+
+  for (const action of ['done', 'skip', 'failed']) {
+    expect(pageStep(first.held, { checklist: 'c1', step: 1, action }, LATER)).toEqual({ error: 'That checklist is no longer open.' })
+  }
+  expect(runCheck(first.held, { checklist: 'c1', step: 1, fingerprint: fingerprintOf('c1', 1, 'ls') }, new Set())).toEqual({
+    error: 'That checklist is no longer open.',
+  })
+  expect(updateStep({ id: 'c1', step: 1, state: 'waiting' }, first.held, LATER)).toEqual({ error: 'No open checklist "c1".' })
+  expect(goList('c1', first.held, first.ends, LATER)).toEqual({ error: 'No open checklist "c1".' })
+  expect(runResult(first.held, 'c1', 1, { exitCode: 0, tail: [] }, LATER)).toBe(first.held)
+})
+
+test('the kept list survives a restart; a damaged one loses only its steps, and nothing else goes with it', () => {
+  const first = advance(answered(finish(chained([SHORT('Disk ready', 'beta'), SHORT('Folders')]), 'c1'), 'c1'), [], NOW)
+  const stored = JSON.parse(JSON.stringify(first.ends)) as ListEnd[]
+
+  expect(restoreEnds(stored)).toEqual(first.ends)
+  const other: ListEnd = { id: 'c9', project: 'alpha', title: 'Other', how: 'finished', at: NOW }
+  for (const steps of [[], 'x', [{ kind: 'nope', text: 'x', state: 'done' }], Array.from({ length: 21 }, () => ({ kind: 'do', text: 'x', state: 'done' }))]) {
+    const restored = restoreEnds([{ ...stored[0], steps }, other])
+    expect(restored.map(one => [one.id, one.steps])).toEqual([
+      ['c1', undefined],
+      ['c9', undefined],
+    ])
+  }
 })

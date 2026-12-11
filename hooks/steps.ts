@@ -436,10 +436,27 @@ export const waitWords = (list: Checklist, wait: ListWait | null, byProject = fa
   }
 }
 
-// Notes how a list left. Only the newest ends are kept.
+// A step kept to be read back: what it said and what was answered, without
+// what a run left behind.
+const keptStep = (step: HandStep): HandStep => {
+  const { result: _result, keepAsks: _keep, ...rest } = step
+
+  return rest
+}
+const withoutSteps = (end: ListEnd): ListEnd => {
+  const { steps: _steps, ...rest } = end
+
+  return rest
+}
+
+// Notes how a list left. Only the newest ends are kept. The newest end of a
+// chain also keeps its steps, so the list after it can read back into it;
+// the one before gives them up.
 export const endList = (ends: ListEnd[], list: Checklist, how: ListEnd['how'], now: number): ListEnd[] =>
   [
-    ...ends.filter(one => one.id !== list.id),
+    ...ends
+      .filter(one => one.id !== list.id)
+      .map(one => (list.chain !== undefined && one.chain?.id === list.chain.id ? withoutSteps(one) : one)),
     {
       id: list.id,
       project: list.project,
@@ -447,9 +464,16 @@ export const endList = (ends: ListEnd[], list: Checklist, how: ListEnd['how'], n
       how,
       at: now,
       ...(list.gate === true ? { gate: true as const } : {}),
-      ...(list.chain === undefined ? {} : { chain: list.chain }),
+      ...(list.chain === undefined ? {} : { chain: list.chain, steps: list.steps.map(keptStep) }),
     },
   ].slice(-MAX_ENDS)
+
+// A chain with no open list left keeps no steps: there is no list in front
+// to read back from.
+const pruneKept = (ends: ListEnd[], held: Checklist[]): ListEnd[] =>
+  ends.map(one =>
+    one.steps !== undefined && !held.some(list => list.chain?.id === one.chain?.id) ? withoutSteps(one) : one,
+  )
 
 // After every change: finished lists leave and are noted as finished, and a
 // list that waited for one of them opens, unless that one had a gate.
@@ -477,7 +501,7 @@ export const advance = (
       return list
     })
 
-  return { held: left, ends: noted, opened, finished }
+  return { held: left, ends: pruneKept(noted, left), opened, finished }
 }
 
 // The orchestrator opens a list that stands: after a gate, after a list
@@ -626,6 +650,18 @@ export const restoreEnds = (stored: unknown): ListEnd[] =>
         typeof one.at === 'number' &&
         (one.gate === undefined || one.gate === true) &&
         (one.chain === undefined || isChainMark(one.chain)),
+    )
+    // Damaged kept steps are dropped alone: the end itself still says how
+    // the list left.
+    .map(one =>
+      one.steps === undefined ||
+      (one.chain !== undefined &&
+        Array.isArray(one.steps) &&
+        one.steps.length >= 1 &&
+        one.steps.length <= MAX_STEPS &&
+        one.steps.every(isStoredStep))
+        ? one
+        : withoutSteps(one),
     )
     .slice(-MAX_ENDS)
 

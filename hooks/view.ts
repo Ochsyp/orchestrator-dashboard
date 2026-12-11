@@ -371,6 +371,32 @@ export type StepsCard = {
   // The list that waits behind this one (in `queued`), which the card's
   // Next reads into at the last step; null when none waits.
   nextList: string | null
+  // The list before this one in its chain, kept when it ended, which the
+  // card's Previous reads back into from the first step. Read-only: nothing
+  // on it can be marked or run. Null without a chain, when nothing was
+  // kept, and when the board is too large for the page.
+  before: {
+    id: string
+    title: string
+    place: string | null
+    // How it ended, such as "Finished 5 min ago".
+    ended: string
+    steps: {
+      number: number
+      state: HandStepState
+      text: string
+      warn: string | null
+      expect: string | null
+      takes: string | null
+      note: string | null
+      userNote: string | null
+      asks: string | null
+      answer: string | null
+      command: string | null
+      where: string | null
+      cannotUndo: boolean
+    }[]
+  } | null
   canFail: true
   progress: string
   steps: {
@@ -422,7 +448,8 @@ const DETAILS_SHOWN = 20
 // The helper takes a board of up to 1,000,000 bytes; this leaves room.
 const BOARD_MAX_BYTES = 900_000
 // How much a board leaves out to fit the page: 0 nothing, 1 the pull
-// requests' own texts, 2 also the plan texts and the steps' accounts.
+// requests' own texts and the finished lists kept to read back, 2 also the
+// plan texts and the steps' accounts.
 export type Lean = 0 | 1 | 2
 const TEXT_LEFT_OUT = 'The text is left out: the board is too large for the page.'
 
@@ -581,7 +608,7 @@ const chainMembers = (board: Dashboard, chainId: string): (Checklist | ListEnd)[
 }
 const chainSize = (board: Dashboard, chainId: string): number =>
   Math.max(0, ...chainMembers(board, chainId).map(one => one.chain?.place ?? 0))
-const listPlace = (board: Dashboard, list: Checklist): string | null =>
+const listPlace = (board: Dashboard, list: Pick<Checklist, 'chain'>): string | null =>
   list.chain === undefined ? null : `list ${list.chain.place} of ${chainSize(board, list.chain.id)}`
 const chainPlace = (board: Dashboard, list: Checklist): string | null =>
   list.chain === undefined ? null : `${list.chain.title}, ${listPlace(board, list)}`
@@ -1716,7 +1743,42 @@ const queuedOf = (board: Dashboard): QueuedCard[] =>
     })),
   }))
 
-const handWorkOf = (board: Dashboard, nowMs: number): StepsCard[] =>
+// The kept end of the list's chain, from before it.
+const beforeOf = (board: Dashboard, list: Checklist, nowMs: number, lean: Lean): StepsCard['before'] => {
+  const chain = list.chain
+  const end =
+    chain === undefined || lean >= 1
+      ? undefined
+      : (board.listEnds ?? []).find(
+          one => one.steps !== undefined && one.chain?.id === chain.id && one.chain.place < chain.place,
+        )
+  if (end?.steps === undefined) return null
+
+  return {
+    id: end.id,
+    title: end.title,
+    place: listPlace(board, end),
+    ended:
+      end.how === 'finished'
+        ? `Finished ${age(end.at, nowMs)}`
+        : `Closed ${age(end.at, nowMs)}, before it was finished`,
+    steps: end.steps.map((step, index) => ({
+      number: index + 1,
+      state: step.state,
+      text: step.text,
+      ...extrasView(step),
+      note: step.note ?? null,
+      userNote: step.state === 'failed' ? (step.userNote ?? null) : null,
+      asks: step.asks ?? null,
+      answer: step.state === 'done' ? (step.answer ?? null) : null,
+      command: step.command ?? null,
+      where: step.where ?? null,
+      cannotUndo: step.cannotUndo === true,
+    })),
+  }
+}
+
+const handWorkOf = (board: Dashboard, nowMs: number, lean: Lean): StepsCard[] =>
   workableLists(board).map(list => {
     const active = activeIndex(list)
 
@@ -1727,6 +1789,7 @@ const handWorkOf = (board: Dashboard, nowMs: number): StepsCard[] =>
       chain: chainPlace(board, list),
       place: listPlace(board, list),
       nextList: nextListOf(board, list),
+      before: beforeOf(board, list, nowMs, lean),
       // The page offers "Did not work" only when the dashboard takes it.
       canFail: true,
       progress: `Step ${active + 1} of ${list.steps.length}`,
@@ -1861,7 +1924,7 @@ export const boardView = (board: Dashboard | null, nowMs: number, lean: Lean = 0
     },
     alerts: { ...alertsLine(board.alert ?? null, nowMs), ...testWaitOf(board.testAlertAt ?? null, nowMs) },
     cards: board.rows.map((row, index) => cardOf(row, nowMs, index, board, lean)),
-    steps: handWorkOf(board, nowMs),
+    steps: handWorkOf(board, nowMs, lean),
     queued: queuedOf(board),
     restart: restartOf(board),
     proposals: [...(board.proposals ?? [])]

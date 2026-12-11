@@ -4357,6 +4357,45 @@ test('lists that wait and how lists ended survive a restart of the dashboard', a
   expect((await tool($, w, 'steps', { chain: 'Again', lists: [LIST('One'), LIST('Two')] })).result).toMatch(/^Chain q2 /)
 })
 
+type Before = { id: string; steps: { number: number; state: string; answer: string | null }[] } | null
+const beforeOn = (w: World) =>
+  ((w.lastView() as unknown as { steps?: { id: string; before?: Before }[] })?.steps ?? []).map(one => [one.id, one.before?.id ?? null])
+
+test('the list before the one in front is kept read-only: a stale click on it changes nothing and raises no alert, and a restart keeps it', async ($, on) => {
+  const w = await started($, on, { ...ACTIVE, plans: [TWO] })
+  await tool($, w, 'steps', { chain: 'Two lists', lists: [{ ...LIST('First'), steps: [{ text: 'Run it.', command: 'ls' }, { text: 'Look.' }] }, LIST('Second')] })
+  const fingerprint = stepsOn(w)[0]?.steps[0]?.fingerprint
+  await finishOnPage(w, 'c1')
+  await w.clock.settle()
+  expect(beforeOn(w)).toEqual([['c2', 'c1']])
+  const prompts = w.seen.prompts.length
+  const notices = w.seen.notices.length
+  const history = historyOf(w).length
+
+  for (const action of ['done', 'skip', 'failed']) {
+    await w.click({ type: 'step', checklist: 'c1', step: 2, action, note: 'late' })
+  }
+  await w.click({ type: 'run', checklist: 'c1', step: 1, fingerprint })
+  await w.clock.settle()
+
+  expect(w.seen.prompts.length).toBe(prompts)
+  expect(w.seen.notices.length).toBe(notices)
+  expect(historyOf(w).length).toBe(history)
+  expect(beforeOn(w)).toEqual([['c2', 'c1']])
+  // The orchestrator cannot change it either: it is not open.
+  expect((await tool($, w, 'steps', { id: 'c1', step: 1, state: 'waiting' })).deny).toBe('No open checklist "c1".')
+
+  await run($, w, 'off')
+  await run($, w, '')
+  await w.clock.settle()
+  expect(beforeOn(w)).toEqual([['c2', 'c1']])
+  // The chain's last list ends: nothing of it is kept any more.
+  await finishOnPage(w, 'c2')
+  await w.clock.settle()
+  expect(stepsOn(w)).toEqual([])
+  expect(JSON.stringify(w.held.listEnds)).not.toContain('"steps"')
+})
+
 const WORKING = { overrides: { alpha: { state: 'working', text: 'Phase 1', at: 990_000 } } }
 
 test('Request restart tells the session once and lists the working projects', async ($, on) => {
