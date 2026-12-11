@@ -795,6 +795,16 @@ test('a step text keeps its lines and paragraphs, up to 1500 characters and 30 l
   expect(stepAt(STEP({ text: Array.from({ length: 30 }, () => 'line').join('\n') }))?.text.split('\n').length).toBe(30)
 })
 
+test('a step text of hidden characters only is no text', () => {
+  expect(STEP({ text: '\u200b\u202e ' })).toEqual({ error: 'Every step needs a text.' })
+})
+
+test('a warning, an expected output or a time that is not text is refused as such', () => {
+  expect(STEP({ text: 'Look.', warn: 7 })).toEqual({ error: '"warn" is a line of text.' })
+  expect(STEP({ text: 'Look.', expect: true })).toEqual({ error: '"expect" is text.' })
+  expect(STEP({ text: 'Look.', takes: 25 })).toEqual({ error: '"takes" is a line of text.' })
+})
+
 test('a step text over its limit is refused with the limit named, never cut', () => {
   expect(STEP({ text: 'x'.repeat(1501) })).toEqual({
     error: 'A step\'s text is at most 1500 characters and 30 lines; this one has 1501 characters and 1 line. Put a warning into "warn" and the expected output into "expect".',

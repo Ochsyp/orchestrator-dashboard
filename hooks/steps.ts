@@ -83,8 +83,13 @@ const isLineWithin = (value: unknown, max: number): value is string =>
 const extrasOf = (
   value: Record<string, unknown>,
 ): { warn?: string; expect?: string; takes?: string } | string => {
+  for (const field of ['warn', 'expect', 'takes'] as const) {
+    if (value[field] !== undefined && typeof value[field] !== 'string') {
+      return `"${field}" is ${field === 'expect' ? 'text' : 'a line of text'}.`
+    }
+  }
   const warn = typeof value.warn === 'string' ? oneLine(value.warn.replace(HIDDEN, '')) : ''
-  if (value.warn !== undefined && (typeof value.warn !== 'string' || warn === '' || warn.length > MAX_WARN)) {
+  if (value.warn !== undefined && (warn === '' || warn.length > MAX_WARN)) {
     return `"warn" is a warning or a deadline, at most ${MAX_WARN} characters on one line; this one has ${warn.length}.`
   }
   const expected = typeof value.expect === 'string' ? tidyLines(value.expect) : ''
@@ -98,7 +103,7 @@ const extrasOf = (
     return '"expect" belongs to a step that does something; a check step asks its question in its text.'
   }
   const takes = typeof value.takes === 'string' ? oneLine(value.takes.replace(HIDDEN, '')) : ''
-  if (value.takes !== undefined && (typeof value.takes !== 'string' || takes === '' || takes.length > MAX_TAKES)) {
+  if (value.takes !== undefined && (takes === '' || takes.length > MAX_TAKES)) {
     return `"takes" is how long the step takes, at most ${MAX_TAKES} characters on one line, such as "about 25 minutes"; this one has ${takes.length}.`
   }
 
@@ -181,6 +186,7 @@ const stepOf = (value: unknown): HandStep | string => {
   // Over its limit a text is refused, never cut: a cut step can say the
   // opposite of what was meant.
   const text = tidyLines(value.text)
+  if (text === '') return 'Every step needs a text.'
   if (text.length > MAX_TEXT || lineCount(text) > MAX_TEXT_LINES) {
     return `A step's text is at most ${MAX_TEXT} characters and ${MAX_TEXT_LINES} lines; this one has ${plural(text.length, 'character')} and ${plural(lineCount(text), 'line')}. Put a warning into "warn" and the expected output into "expect".`
   }
