@@ -518,7 +518,8 @@ const isChainMark = (value: unknown): boolean =>
   typeof value.id === 'string' &&
   /^q\d+$/.test(value.id) &&
   typeof value.title === 'string' &&
-  value.title.length >= MIN_CHAIN_TITLE &&
+  // As short as a list title: a chain started with `after` is named after one.
+  value.title.trim() !== '' &&
   value.title.length <= MAX_TITLE &&
   !/[\r\n]/.test(value.title) &&
   typeof value.place === 'number' &&

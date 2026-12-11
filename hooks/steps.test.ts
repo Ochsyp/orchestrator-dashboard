@@ -766,3 +766,14 @@ test('a saved list keeps every step field the tool accepts, "where" too', () => 
   const [again] = opened({ project: 'alpha', ...saved })
   expect(again?.steps).toEqual(list?.steps)
 })
+
+test('a chain named after a list with a short title survives a restart', () => {
+  const [lone] = opened({ ...SHORT('OK'), title: 'OK' })
+  const after = postAfter({ ...SHORT('Next'), after: 'c1' }, [lone as Checklist], REPOS, NOW, 'c2', 'q1')
+  if ('error' in after) throw new Error(after.error)
+
+  expect(after.checklist.chain?.title).toBe('OK')
+  expect(restoreChecklists(JSON.parse(JSON.stringify(after.held)), null, 2).held).toEqual(after.held)
+  const ends = endList([], after.held[0] as Checklist, 'finished', NOW)
+  expect(restoreEnds(ends)).toEqual(ends)
+})

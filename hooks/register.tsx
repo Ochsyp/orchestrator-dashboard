@@ -1849,19 +1849,26 @@ const saveLists = async ($: EngineInterface, mine: Live): Promise<void> => {
 // A list the user's own click opened is in front of them already.
 const OWN_CLICK_MS = 2 * 60_000
 
-// After every change to the lists: finished ones leave, the lists behind
-// them open, and the user is alerted about those unless their own click
-// just opened them.
+// After every change to the lists: finished ones leave, and the lists
+// behind them open. The caller writes their history (`rememberOpened`) after
+// its own line, and alerts the user about them (`alertOpened`).
 const settleLists = async ($: EngineInterface, mine: Live, now: number): Promise<ReturnType<typeof advance>> => {
   const moved = advance(mine.checklists, mine.listEnds, now)
   mine.checklists = moved.held
   mine.listEnds = moved.ends
   await saveLists($, mine)
-  for (const { list } of moved.opened) {
-    await remember($, mine, list.project, 'note', `Steps for you: "${list.title}" (${stepCount(list)})`, now)
-  }
 
   return moved
+}
+const rememberOpened = async (
+  $: EngineInterface,
+  mine: Live,
+  opened: { list: Checklist }[],
+  now: number,
+): Promise<void> => {
+  for (const { list } of opened) {
+    await remember($, mine, list.project, 'note', `Steps for you: "${list.title}" (${stepCount(list)})`, now)
+  }
 }
 const alertOpened = async (
   $: EngineInterface,
@@ -1934,6 +1941,7 @@ const stepClick = async (
     `"${list.title}": ${done.said}${wrote === '' ? '' : ` You wrote: ${wrote}`}${done.answer === '' ? '' : ` You answered: ${done.answer}`}`,
     now,
   )
+  await rememberOpened($, mine, moved.opened, now)
   // The label was written by a session and the answer by the user: both are
   // quoted as JSON, so the answer's line breaks travel as \n on one line.
   const asks = list.steps[click.step - 1]?.asks ?? ''
@@ -3930,6 +3938,7 @@ export const register: Register = on => {
       const now = await $.clock.now()
       const afterChange = async (): Promise<ReturnType<typeof advance>> => {
         const moved = await settleLists($, mine, now)
+        await rememberOpened($, mine, moved.opened, now)
         await publish($, mine)
         await alertOpened($, mine, moved.opened, now)
 

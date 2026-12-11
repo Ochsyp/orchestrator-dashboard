@@ -4247,6 +4247,18 @@ test('finishing a list opens the next one: the session is told, and the user, wh
   expect(w.seen.notices.length).toBe(before)
 })
 
+test('the history names the list that opened after the click that opened it', async ($, on) => {
+  const w = await started($, on, { ...ACTIVE, plans: [TWO] })
+  await tool($, w, 'steps', { chain: 'Two lists', lists: [LIST('First'), LIST('Second')] })
+
+  await finishOnPage(w, 'c1')
+
+  expect(historyOf(w).slice(-2).map(line => line.text)).toEqual([
+    '"First": Step 2 of 2 done: First: second.',
+    'Steps for you: "Second" (2 steps)',
+  ])
+})
+
 test('go long after the last click alerts the user, and go on a list that does not stand is refused', async ($, on) => {
   const w = await started($, on, { ...ACTIVE, plans: [TWO] })
   await tool($, w, 'steps', { chain: 'Two lists', lists: [{ ...LIST('First'), gate: true }, LIST('Second')] })
