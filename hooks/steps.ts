@@ -449,14 +449,17 @@ const withoutSteps = (end: ListEnd): ListEnd => {
   return rest
 }
 
-// Notes how a list left. Only the newest ends are kept. The newest end of a
-// chain also keeps its steps, so the list after it can read back into it;
-// the one before gives them up.
-export const endList = (ends: ListEnd[], list: Checklist, how: ListEnd['how'], now: number): ListEnd[] =>
-  [
+// Notes how a list left. Only the newest ends are kept. A list of a chain
+// that was open also keeps its steps, so the list after it can read back
+// into it, and the one kept before gives them up. A list that never opened
+// has nothing to read back.
+export const endList = (ends: ListEnd[], list: Checklist, how: ListEnd['how'], now: number): ListEnd[] => {
+  const isKept = list.chain !== undefined && list.after === undefined
+
+  return [
     ...ends
       .filter(one => one.id !== list.id)
-      .map(one => (list.chain !== undefined && one.chain?.id === list.chain.id ? withoutSteps(one) : one)),
+      .map(one => (isKept && one.chain?.id === list.chain?.id ? withoutSteps(one) : one)),
     {
       id: list.id,
       project: list.project,
@@ -464,9 +467,11 @@ export const endList = (ends: ListEnd[], list: Checklist, how: ListEnd['how'], n
       how,
       at: now,
       ...(list.gate === true ? { gate: true as const } : {}),
-      ...(list.chain === undefined ? {} : { chain: list.chain, steps: list.steps.map(keptStep) }),
+      ...(list.chain === undefined ? {} : { chain: list.chain }),
+      ...(isKept ? { steps: list.steps.map(keptStep) } : {}),
     },
   ].slice(-MAX_ENDS)
+}
 
 // A chain with no open list left keeps no steps: there is no list in front
 // to read back from.

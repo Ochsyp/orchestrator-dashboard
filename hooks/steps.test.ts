@@ -995,3 +995,14 @@ test('the kept list survives a restart; a damaged one loses only its steps, and 
     ])
   }
 })
+
+test('a list of the chain that never opened, closed, keeps nothing and leaves the kept list to the list in front', () => {
+  const first = advance(finish(chained([SHORT('Disk ready', 'beta'), SHORT('Folders'), SHORT('Shares')]), 'c1'), [], NOW)
+  const waiting = first.held.find(one => one.id === 'c3') as Checklist
+  const gone = closeChecklist('c3', first.held)
+  if ('error' in gone) throw new Error(gone.error)
+
+  const ends = advance(gone.held, endList(first.ends, waiting, 'closed', LATER), LATER).ends
+  expect(keptOf(ends)).toEqual(['c1'])
+  expect(ends.map(one => one.id)).toEqual(['c1', 'c3'])
+})

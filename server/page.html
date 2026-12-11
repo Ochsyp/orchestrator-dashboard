@@ -1646,7 +1646,11 @@ const lookCard = (list, road, at, current, look) => {
   }
   card.append(cardHead(list, road, at, current))
   if (entry.isQueued) card.append(el('p', 'swaits', entry.list.waits))
-  if (entry.isEnded) card.append(el('p', 'swaits', entry.list.ended))
+  if (entry.isEnded) {
+    const ended = el('p', 'swaits', entry.list.ended)
+    ended.dataset.ended = ''
+    card.append(ended)
+  }
   card.append(...stepParts(entry.list, step, false, false))
   if (step.answer && step.state === 'done') card.append(el('p', 'sans', 'Your answer: ' + step.answer))
   if (step.userNote) card.append(el('div', 'bad', 'You said it did not work: ' + step.userNote))
@@ -2212,7 +2216,11 @@ const drawWaits = (one, waits, said) => {
     if (!list) return
     // The age of a result changes with every board; it is left out here, so
     // the step is not built anew (and marked text lost) just for that.
-    const plain = { ...list, steps: list.steps.map(step => ({ ...step, result: step.result && { ...step.result, age: '' } })) }
+    const plain = {
+      ...list,
+      before: list.before && { ...list.before, ended: '' },
+      steps: list.steps.map(step => ({ ...step, result: step.result && { ...step.result, age: '' } })),
+    }
     // The row's age is written into its head alone, so the clock never
     // builds the step anew: a marked command, "Copied", the caret and a
     // half-typed "Did not work" stay.
@@ -2224,6 +2232,8 @@ const drawWaits = (one, waits, said) => {
       ...said.map(text => el('div', 'bad', text)),
     ])
     if (isOpen) for (const code of entry.body.querySelectorAll('code[data-fold]')) measureFold(code)
+    // How long ago the list before ended is written in place, like the row's age.
+    for (const node of entry.body.querySelectorAll('[data-ended]')) setText(node, list.before ? list.before.ended : '')
   })
   if (hadFocus && !next) winEl('view-now').focus({ preventScroll: true })
 }
