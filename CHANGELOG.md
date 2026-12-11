@@ -43,6 +43,12 @@ All notable changes to this project are listed here. The format follows
   the step's text, which stands once, on the card.
 - A step's text may have up to 1500 characters and 30 lines. A text, a note or a new field over
   its limit is refused with the limit named, where it was cut without a word before.
+- A project whose next open step waits for a step of another project reads "Waits", also when
+  later steps are left: steps go in order. Its card says "Waits for" and what, its plan facts say
+  "the next waits for", the queue tool says `(blocked)`, and the project it waits for counts as
+  holding it up in "Needs you". The next read after that step is merged takes the wait away. A
+  project with an open pull request goes by its pull request instead, and a wait for a project
+  not read yet still only "may" hold.
 
 ### Fixed
 

@@ -108,6 +108,9 @@ export const queueOf = (
   // The projects whose steps are not known (never read from GitHub). A wait
   // for one of their steps may be over already.
   unread: ReadonlySet<string> = new Set(),
+  // The projects with an open pull request: that pull request decides what
+  // they wait for, not their next step.
+  withPr: ReadonlySet<string> = new Set(),
 ): {
   entries: QueueEntry[]
   problems: string[]
@@ -155,14 +158,21 @@ export const queueOf = (
     // And a project's: one that is not certain first, because then nobody
     // can say that all of its steps are blocked.
     const waits = waiting.flatMap(step => waitOf(project.repo, step.name) ?? [])
-    const first = waits.find(wait => !isCertain(wait)) ?? waits[0]
+    // Steps go in order, so while the next open step waits for certain, the
+    // later ones wait too, whatever else is said of them.
+    const next = open[0]
+    const nextWait =
+      next === undefined || withPr.has(project.repo)
+        ? undefined
+        : (unmet.get(keyOf(project.repo, next.name)) ?? []).find(isCertain)
+    const first = nextWait ?? waits.find(wait => !isCertain(wait)) ?? waits[0]
     const priority = priorities[project.repo] ?? 'auto'
     const group: QueueGroup =
       open.length === 0
         ? 'finished'
         : priority !== 'auto'
           ? priority
-          : left === 0
+          : left === 0 || nextWait !== undefined
             ? 'waiting'
             : 'auto'
 
@@ -175,6 +185,7 @@ export const queueOf = (
         left,
         waitsOn: first ? `${first.repo}: ${first.step}` : null,
         ...(first !== undefined && !isCertain(first) ? { isWaitUnsure: true as const } : {}),
+        ...(nextWait !== undefined && left > 0 ? { isNextWaiting: true as const } : {}),
         ...(isVerified ? { isVerified: true as const } : {}),
       },
     }

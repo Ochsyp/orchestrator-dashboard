@@ -1499,7 +1499,7 @@ test('a project that was read does not claim to wait for one that was not', () =
   expect('isWaitUnsure' in (certain ?? {})).toBe(false)
   expect('isWaitUnsure' in (certain?.steps[0] ?? {})).toBe(false)
   // With several waits, one that is certain blocks its step whatever the others are,
-  // and the project is blocked only when every open step is.
+  // and the project is blocked when its next open step is.
   const both = (steps: Plan['projects'][number]['steps']) => ({
     ...plan,
     projects: [{ repo: 'alpha', steps }, ...plan.projects.slice(1), { repo: 'gamma', steps: [{ name: 'G1', branch: 'x/' }] }],
@@ -1512,16 +1512,28 @@ test('a project that was read does not claim to wait for one that was not', () =
   for (const waitsFor of [[beta, gamma], [gamma, beta]]) {
     expect(first([{ name: 'P1', branch: 'phase/1-', waitsFor }])).toMatchObject({ badge: 'blocked', waitsOn: 'gamma: G1' })
   }
+  // The next step waits for certain, so the project waits, whatever a later step may wait for.
+  const later = first([
+    { name: 'P1', branch: 'phase/1-', waitsFor: gamma },
+    { name: 'P2', branch: 'phase/2-', waitsFor: beta },
+  ])
+  expect(later).toMatchObject({
+    badge: 'blocked',
+    waitsOn: 'gamma: G1',
+    steps: [{ waits: 'gamma: G1' }, { waits: 'beta: Core', isWaitUnsure: true }],
+  })
+  expect('isWaitUnsure' in (later ?? {})).toBe(false)
+  // A next step that may wait leaves the project Idle, though a later one waits for certain.
   expect(
     first([
-      { name: 'P1', branch: 'phase/1-', waitsFor: gamma },
-      { name: 'P2', branch: 'phase/2-', waitsFor: beta },
+      { name: 'P1', branch: 'phase/1-', waitsFor: beta },
+      { name: 'P2', branch: 'phase/2-', waitsFor: gamma },
     ]),
   ).toMatchObject({
     badge: 'idle',
     waitsOn: 'beta: Core',
     isWaitUnsure: true,
-    steps: [{ waits: 'gamma: G1' }, { waits: 'beta: Core', isWaitUnsure: true }],
+    steps: [{ waits: 'beta: Core', isWaitUnsure: true }, { waits: 'gamma: G1' }],
   })
   // Read once, what beta last said holds through missed reads.
   expect(row({ alpha: repo(), beta: repo({ error: true, missed: 5 }) })).toMatchObject({
@@ -1600,4 +1612,80 @@ test('hand work that only waits for another list makes the badge "Waits", not "y
   const board = build({ checklists: [waiting, workable], listEnds: [{ id: 'c0', project: 'beta', title: 'Old', how: 'closed', at: NOW }] })
   expect(board.checklists?.map(one => one.id)).toEqual(['c2', 'c1'])
   expect(board.listEnds?.map(one => one.id)).toEqual(['c0'])
+})
+
+test('a project whose next step waits for another project reads Waits, also with later steps left, until that step is merged', () => {
+  const plan: Plan = {
+    ...PLAN,
+    projects: [
+      { repo: 'alpha', steps: [{ name: 'Release 1.6.0', branch: 'chore/release-' }] },
+      {
+        repo: 'gamma',
+        steps: [
+          { name: 'Phase 1', done: true },
+          { name: 'Phase 2', branch: 'phase/2-', waitsFor: { repo: 'alpha', step: 'Release 1.6.0' } },
+          { name: 'Phase 3', branch: 'phase/3-' },
+        ],
+      },
+    ],
+  }
+  const repos = { alpha: repo(), gamma: repo() }
+  const gamma = (part: Parameters<typeof build>[0] = {}) =>
+    build({ plan, repos, ...part }).rows.find(row => row.repo === 'gamma')
+  const released = repo({ prs: [pr({ number: 4, state: 'MERGED', headRefName: 'chore/release-1.6.0', mergedAt: '2026-11-12T08:00:00Z' })] })
+
+  expect(gamma()).toMatchObject({
+    badge: 'blocked',
+    group: 'waiting',
+    left: 1,
+    waitsOn: 'alpha: Release 1.6.0',
+    isNextWaiting: true,
+  })
+  // The project it waits for holds this one up.
+  expect(build({ plan, repos }).rows.map(row => row.repo)).toEqual(['alpha', 'gamma'])
+  // Merged: the next read takes the wait away.
+  const free = gamma({ repos: { alpha: released, gamma: repo() } })
+  expect(free).toMatchObject({ badge: 'idle', group: 'auto', left: 2, waitsOn: null })
+  expect('isNextWaiting' in (free ?? {})).toBe(false)
+  // What matters more still shows first.
+  const question = { id: 'd1', project: 'gamma', kind: 'plan' as const, question: 'Approve?', detail: null, options: ['Yes', 'No'], askedAt: NOW, answer: null, answeredAt: null }
+  const running = { at: NOW, sessions: [{ project: 'gamma', title: 'gamma: work', state: 'running' as const, lastActivityAt: NOW }] }
+  expect(gamma({ decisions: [question] })?.badge).toBe('you')
+  expect(gamma({ holds: { all: null, projects: { gamma: { at: NOW, wasWorking: false } } } })?.badge).toBe('hold')
+  expect(gamma({ sessions: running })?.badge).toBe('working')
+  expect(gamma({ overrides: { gamma: { state: 'working', text: 'builds Phase 3', at: NOW - 60_000 } } })?.badge).toBe('working')
+  // A report of a wait keeps its own words; the badge is Waits either way.
+  const reported = gamma({ overrides: { gamma: { state: 'blocked', text: 'waits for the stick check', at: NOW - 60_000 } } })
+  expect(reported).toMatchObject({ badge: 'blocked', status: { state: 'blocked', text: 'waits for the stick check' } })
+  // Put on hold on its card, the hold is what it shows, not the wait.
+  expect(gamma({ priorities: { gamma: 'hold' } })?.badge).not.toBe('blocked')
+})
+
+test('a project with an open pull request, or one that waits for a project not read yet, is not Waits by its next step', () => {
+  const plan: Plan = {
+    ...PLAN,
+    projects: [
+      { repo: 'alpha', steps: [{ name: 'Release 1.6.0', branch: 'chore/release-' }] },
+      {
+        repo: 'gamma',
+        steps: [
+          { name: 'Phase 2', branch: 'phase/2-', waitsFor: { repo: 'alpha', step: 'Release 1.6.0' } },
+          { name: 'Phase 3', branch: 'phase/3-' },
+        ],
+      },
+    ],
+  }
+  const gamma = (repos: Record<string, RepoData>) => build({ plan, repos }).rows.find(row => row.repo === 'gamma')
+
+  // Its pull request decides what the badge says.
+  const withPr = gamma({ alpha: repo(), gamma: repo({ prs: [pr({ number: 5, headRefName: 'phase/3-x', checks: 'SUCCESS' })] }) })
+  expect(withPr).toMatchObject({ group: 'auto', left: 1 })
+  expect(withPr?.badge).not.toBe('blocked')
+  expect('isNextWaiting' in (withPr ?? {})).toBe(false)
+  const checking = gamma({ alpha: repo(), gamma: repo({ prs: [pr({ number: 5, headRefName: 'phase/3-x', checks: 'PENDING' })] }) })
+  expect(checking?.badge).not.toBe('blocked')
+  // Nothing certain is known: it may wait, and stays Idle.
+  const unsure = gamma({ gamma: repo() })
+  expect(unsure).toMatchObject({ badge: 'idle', waitsOn: 'alpha: Release 1.6.0', isWaitUnsure: true })
+  expect('isNextWaiting' in (unsure ?? {})).toBe(false)
 })
