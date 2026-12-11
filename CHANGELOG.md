@@ -59,6 +59,8 @@ All notable changes to this project are listed here. The format follows
   such as "Next: Media paths (beta) is open now", with a button that opens that project's window.
   After the last Done of a chain's last list, the window says "Server setup: all 3 lists done"
   until it closes.
+- After a click on Done or Skip, the keyboard stays in the step's row, on the card's step line,
+  where it fell out of the window before.
 - On a step of another list (the one before, or one that waits behind), the step card's band
   names the list in front: "Back to Folders, step 1" and "Step 1 of Folders is the current step
   now".

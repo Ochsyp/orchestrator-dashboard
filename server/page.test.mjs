@@ -526,3 +526,23 @@ test('after the last Done of a chain, the window says the whole chain is done', 
   // A line without a project to open has no button.
   assert.match(page, /if \(note\.to\) \{/)
 })
+
+test('a button that goes off when its card is drawn again hands the focus to the step line, so the keyboard stays in the row', () => {
+  const log = []
+  const focused = { dataset: { fkey: 'done:c2:2' } }
+  const fillIn = new Function('document', `${source('fill')}\nreturn fill`)({ activeElement: focused })
+  const card = disabled => {
+    const kids = [
+      { dataset: { fkey: 'done:c2:2' }, disabled, focus: () => log.push('done') },
+      { dataset: { fkey: 'sline:c2' }, focus: () => log.push('sline') },
+    ]
+    return { dataset: {}, contains: () => true, replaceChildren() {}, querySelectorAll: () => kids }
+  }
+
+  // Done was pressed: the rebuilt Done is off, the step line takes the focus.
+  fillIn(card(true), 'a', () => [])
+  assert.deepEqual(log, ['sline'])
+  // A button still on gets the focus back, as before.
+  fillIn(card(false), 'b', () => [])
+  assert.deepEqual(log, ['sline', 'done'])
+})

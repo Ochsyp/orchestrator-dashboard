@@ -1845,8 +1845,12 @@ const fill = (node, sig, build) => {
   const fkey = focused && node.contains(focused) && focused.dataset ? focused.dataset.fkey : null
   node.replaceChildren(...build())
   if (fkey) {
-    const again = [...node.querySelectorAll('[data-fkey]')].find(one => one.dataset.fkey === fkey)
-    if (again) again.focus({ preventScroll: true })
+    const all = [...node.querySelectorAll('[data-fkey]')]
+    const again = all.find(one => one.dataset.fkey === fkey)
+    // A button that went off (Done just pressed) cannot hold the focus: the
+    // step line of its card takes it, so the keyboard stays in the row.
+    const holder = again && again.disabled ? all.find(one => one.dataset.fkey === 'sline:' + fkey.split(':')[1]) : again
+    if (holder) holder.focus({ preventScroll: true })
   }
   return true
 }
