@@ -521,6 +521,8 @@ test('after the last Done of a chain, the window says the whole chain is done', 
   assert.equal(chainDoneOf(undefined, true), null)
   // The click on a list's last step is what counts.
   assert.match(page, /if \(action !== 'failed' && step\.number === list\.steps\.length\) endClicks\.add\(list\.id\)/)
+  // A click the dashboard did not take finished nothing.
+  assert.match(page, /if \(!isTaken\) endClicks\.delete\(list\.id\)/)
   // A line without a project to open has no button.
   assert.match(page, /if \(note\.to\) \{/)
 })

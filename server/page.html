@@ -1436,6 +1436,8 @@ const stepNow = (list, step) => {
         // Taken: the answer is on its way. Not taken: it stays for another try.
         if (isTaken && action === 'done') stepAnswers.delete(key)
         if (!isTaken) stepAsked.delete(key)
+        // Not taken, the click finished nothing: a later close is no finish.
+        if (!isTaken) endClicks.delete(list.id)
         draw()
         drawStatus()
         poll()
