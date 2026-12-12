@@ -846,20 +846,22 @@ export const pageStep = (
 }
 
 // May this click run a command? Only the current step's own command, as the
-// page showed it, and never twice at once.
+// page showed it, and never twice at once. `isLate` marks a click from a page
+// that has not caught up (the list ended, waits, or moved on): like a late
+// Done, nothing the user has to act on.
 export const runCheck = (
   held: Checklist[],
   click: { checklist: unknown; step: unknown; fingerprint: unknown; confirmed?: unknown },
   running: ReadonlySet<string>,
-): { command: string; title: string; key: string } | { error: string } => {
+): { command: string; title: string; key: string } | { error: string; isLate?: true } => {
   const list = held.find(one => one.id === click.checklist)
-  if (list === undefined) return { error: 'That checklist is no longer open.' }
-  if (list.after !== undefined) return { error: waitingText(list, held) }
+  if (list === undefined) return { error: 'That checklist is no longer open.', isLate: true }
+  if (list.after !== undefined) return { error: waitingText(list, held), isLate: true }
 
   const index = typeof click.step === 'number' ? click.step - 1 : -1
   const step = list.steps[index]
   if (step === undefined || index !== activeIndex(list)) {
-    return { error: 'That step is not the current one any more.' }
+    return { error: 'That step is not the current one any more.', isLate: true }
   }
   if (step.kind !== 'command' || step.command === undefined) {
     return { error: 'That step has no command to run.' }

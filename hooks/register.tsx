@@ -1994,6 +1994,8 @@ const runClick = async (
   if (live !== mine) return
 
   const check = runCheck(mine.checklists, click, new Set(Object.keys(mine.running)))
+  // A page that has not caught up: the next board shows it where things are.
+  if ('error' in check && check.isLate === true) return
   if ('error' in check) {
     noteProblem(mine, `Not run: ${check.error}`)
     await publish($, mine).catch(() => {})

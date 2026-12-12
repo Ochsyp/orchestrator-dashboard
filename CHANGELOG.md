@@ -41,6 +41,12 @@ All notable changes to this project are listed here. The format follows
 
 - "Needs you" and the project window's row name a list by its title and "step 2 of 4", without
   the step's text, which stands once, on the card.
+- In a chain, an open list's title shows once in its row: the chain line marks it, and the step
+  card's heading gives only its place ("List 2 of 3"). A step of another list, looked at with
+  Previous or Next, still names that list.
+- A Run click from a page that has not caught up (the list ended or waits, or the step is no
+  longer the current one) is ignored without a problem line, like a late Done. A changed command,
+  a command for another PC and one already running are still said.
 - A step's text may have up to 1500 characters and 30 lines. A text, a note or a new field over
   its limit is refused with the limit named, where it was cut without a word before.
 - A project whose next open step waits for a step of another project reads "Waits", also when
@@ -54,6 +60,18 @@ All notable changes to this project are listed here. The format follows
 
 - A checklist kept with `saveAs` keeps the step field `where`, so a command for another machine
   posted again from the saved list gets no Run button.
+- After the last Done of a list in a chain whose row was open, the next list's row opens by itself
+  and takes the focus. When the next list is of another project, the window says so in one line,
+  such as "Next: Media paths (beta) is open now", with a button that opens that project's window.
+  After the last Done of a chain's last list, the window says "Server setup: all 3 lists done"
+  until it closes.
+- After a click on Done or Skip, the keyboard stays in the step's row, on the card's step line,
+  where it fell out of the window before.
+- On a step of another list (the one before, or one that waits behind), the step card's band
+  names the list in front: "Back to Folders, step 1" and "Step 1 of Folders is the current step
+  now".
+- The line a screen reader reads out for the step card is cleared when the step in front moves on
+  and when the window closes, so the same words said again are read out again.
 - A card whose GitHub reads keep failing says "GitHub did not answer" also while its plan or its
   hand work waits; the wait no longer takes that line's place.
 

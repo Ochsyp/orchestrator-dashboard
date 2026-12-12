@@ -290,7 +290,8 @@ test('the band says where the user looks, and says it when the current step move
   const road = roadOf(CARD_LIST, CARD_QUEUED)
 
   assert.equal(bandOf(road, 1, 1, null), null)
-  assert.deepEqual(bandOf(road, 3, 1, { from: 2 }), { text: 'You are looking ahead.', button: 'Back to step 2' })
+  // In the list that waits behind, the band names the list in front.
+  assert.deepEqual(bandOf(road, 3, 1, { from: 2 }), { text: 'You are looking ahead.', button: 'Back to Replace the image, step 2' })
   assert.deepEqual(bandOf(road, 0, 1, { from: 2 }), { text: 'You are looking back.', button: 'Back to step 2' })
   assert.deepEqual(bandOf(road, 0, 1, { from: 1 }), { text: 'Step 2 is the current step now.', button: 'Go to it' })
 })
@@ -335,7 +336,7 @@ return lookCard`,
 
   // Ahead into the list that waits: greyed, with what it waits for.
   const ahead = tree(lookCard(CARD_LIST, road, 3, 1, { id: 'c2', number: 1, from: 2 }))
-  assert.deepEqual(labels(ahead), ['button:Back to step 2', 'button:‹ Previous', 'button:Next ›', 'button:Copy'])
+  assert.deepEqual(labels(ahead), ['button:Back to Replace the image, step 2', 'button:‹ Previous', 'button:Next ›', 'button:Copy'])
   assert.ok(ahead.some(node => node.text === 'Waits for list 1'))
   assert.ok(ahead.some(node => node.text === 'Media paths'))
   assert.ok(ahead.some(node => node.tag === 'code' && node.text === 'mkdir /srv/media'))
@@ -384,7 +385,7 @@ test('Previous at the first step reads back into the list before it in the chain
   assert.equal(stepLineOf(road[1], false), 'Step 2 of 3 · did not work')
   // A step the ended list never got to is not "still to come".
   assert.equal(stepLineOf(road[2], false), 'Step 3 of 3 · not done')
-  assert.deepEqual(bandOf(road, 1, 4, { from: 2 }), { text: 'You are looking back.', button: 'Back to step 2' })
+  assert.deepEqual(bandOf(road, 1, 4, { from: 2 }), { text: 'You are looking back.', button: 'Back to Replace the image, step 2' })
   // Without a chain, or from older hooks: the card starts at the list's own first step.
   assert.equal(roadOf({ ...CARD_LIST, before: null }, CARD_QUEUED)[0].list.id, 'c1')
 
@@ -402,12 +403,146 @@ return lookCard`,
     nodes.filter(node => ['button', 'textarea', 'input'].includes(node.tag) && !node.hidden).map(node => `${node.tag}:${node.text}`)
   const list = { ...CARD_LIST, before: CARD_BEFORE }
   const done = tree(lookCard(list, road, 0, 4, { id: 'c0', number: 1, from: 2 }))
-  assert.deepEqual(labels(done), ['button:Back to step 2', 'button:‹ Previous', 'button:Next ›'])
+  assert.deepEqual(labels(done), ['button:Back to Replace the image, step 2', 'button:‹ Previous', 'button:Next ›'])
   assert.ok(done.some(node => node.text === 'Disk ready'))
   assert.ok(done.some(node => node.text === 'Finished 5 min ago'))
   assert.ok(done.some(node => node.text === 'Your answer: disk-one'))
   // A command of the list before can be copied, never run.
   const failed = tree(lookCard(list, road, 1, 4, { id: 'c0', number: 2, from: 2 }))
-  assert.deepEqual(labels(failed), ['button:Back to step 2', 'button:‹ Previous', 'button:Next ›', 'button:Copy'])
+  assert.deepEqual(labels(failed), ['button:Back to Replace the image, step 2', 'button:‹ Previous', 'button:Next ›', 'button:Copy'])
   assert.ok(failed.some(node => node.text === 'You said it did not work: Nothing showed.'))
+})
+
+test('the band names the list in front when the card shows another list', () => {
+  const { roadOf, bandOf } = roadFns
+  const road = roadOf({ ...CARD_LIST, before: CARD_BEFORE }, CARD_QUEUED)
+
+  // Within the list in front, the step number is enough.
+  assert.deepEqual(bandOf(road, 5, 4, { from: 2 }), { text: 'You are looking ahead.', button: 'Back to step 2' })
+  // In the list before, or in one that waits behind, "step 2" would read as that list's step.
+  assert.deepEqual(bandOf(road, 1, 4, { from: 2 }), { text: 'You are looking back.', button: 'Back to Replace the image, step 2' })
+  assert.deepEqual(bandOf(road, 6, 4, { from: 2 }), { text: 'You are looking ahead.', button: 'Back to Replace the image, step 2' })
+  assert.deepEqual(bandOf(road, 6, 4, { from: 1 }), { text: 'Step 2 of Replace the image is the current step now.', button: 'Go to it' })
+  assert.deepEqual(bandOf(road, 5, 4, { from: 1 }), { text: 'Step 2 is the current step now.', button: 'Go to it' })
+})
+
+const nextAfter = new Function(`${source('nextAfter')}\nreturn nextAfter`)()
+
+test('after the last Done of a list, the next list of its chain opens in the same window, or is named when it is of another project', () => {
+  const open = [
+    { id: 'c2', project: 'alpha', title: 'Media paths' },
+    { id: 'c7', project: 'beta', title: 'Shares' },
+  ]
+
+  assert.deepEqual(nextAfter({ nextList: 'c2' }, open, 'alpha'), { open: 'steps:c2' })
+  assert.deepEqual(nextAfter({ nextList: 'c7' }, open, 'alpha'), { line: 'Next: Shares (beta) is open now', repo: 'beta' })
+  // The next list waits for the orchestrator's check, or there is none: nothing opens.
+  assert.equal(nextAfter({ nextList: 'c3' }, open, 'alpha'), null)
+  assert.equal(nextAfter({ nextList: null }, open, 'alpha'), null)
+  assert.equal(nextAfter(undefined, open, 'alpha'), null)
+})
+
+test('a row that goes away while it is open hands over to the next list of its chain', () => {
+  const draw = page.match(/^const drawWaits = [\s\S]*?\n\}\n/m)
+  assert.ok(draw, 'page.html defines drawWaits')
+  // Only a row that was open hands over, and the next list's row is opened.
+  assert.match(draw[0], /if \(key\.startsWith\('steps:'\) && winOpen\.has\(key\)\) \{\n\s*const gone = rowNext\.get\(key\)\n\s*handed = nextAfter\(gone, allLists, one\.repo\) \|\| chainDoneOf\(gone, Boolean\(gone\) && endClicks\.has\(gone\.id\)\)/)
+  assert.match(draw[0], /winOpen\.add\(handed\.open\)/)
+  assert.match(draw[0], /rowNext\.set\(wait\.key, list\)/)
+  // The line for a next list of another project is read out, and goes when the window closes or shows another project.
+  assert.match(page, /<div class="wgroup" id="now-next" role="status" hidden><\/div>/)
+  for (const name of ['closeWin', 'openWin']) {
+    const fn = page.match(new RegExp(`^const ${name} = [\\s\\S]*?\\n\\}\\n`, 'm'))
+    assert.match(fn[0], /nextNote = null/)
+  }
+  assert.match(page, /const note = nextNote && nextNote\.repo === openRepo \? nextNote : null\n {2}box\.hidden = !note/)
+})
+
+const isSaidStale = new Function(`${source('isSaidStale')}\nreturn isSaidStale`)()
+
+test('the line read out for a step is stale once the step in front moves on or the list is gone', () => {
+  const lists = [{ id: 'c1', steps: [{ number: 1, isActive: false }, { number: 2, isActive: true }] }]
+
+  assert.equal(isSaidStale(null, lists), false)
+  assert.equal(isSaidStale({ id: 'c1', number: 2 }, lists), false)
+  assert.equal(isSaidStale({ id: 'c1', number: 1 }, lists), true)
+  assert.equal(isSaidStale({ id: 'c9', number: 1 }, lists), true)
+  // Closing the window, or opening another, clears it too.
+  for (const name of ['closeWin', 'openWin']) {
+    const fn = page.match(new RegExp(`^const ${name} = [\\s\\S]*?\\n\\}\\n`, 'm'))
+    assert.ok(fn, `page.html defines ${name}`)
+    assert.match(fn[0], /clearStepSaid\(\)/)
+  }
+})
+
+// The heading of the step card, as the page draws it.
+const headOf = new Function(
+  'el',
+  'document',
+  'winOpen',
+  `${['STATE_WORDS', 'ENDED_WORDS', 'navOf', 'stepLineOf', 'cardHead'].map(source).join('\n')}
+const goTo = () => {}
+return cardHead`,
+)(fakeEl, fakeDocument, new Set())
+
+test('a list in a chain is named once in its open row: the chain line names it, the card heading does not', () => {
+  const { roadOf } = roadFns
+  const list = { ...CARD_LIST, before: CARD_BEFORE }
+  const road = roadOf(list, CARD_QUEUED)
+  const texts = node => tree(node).map(one => one.text).filter(Boolean)
+
+  // The chain line marks this list: the heading keeps its place and the step line.
+  const named = texts(headOf(list, road, 4, 4, true))
+  assert.equal(named.includes('Replace the image'), false)
+  assert.ok(named.includes('List 1 of 2'))
+  assert.ok(named.includes('Step 2 of 3 · on the board · about 25 minutes'))
+  // Another step of the same list, looked at: still named once.
+  assert.equal(texts(headOf(list, road, 5, 4, true)).includes('Replace the image'), false)
+  // Another list looked at: its title says which one.
+  assert.ok(texts(headOf(list, road, 6, 4, true)).includes('Media paths'))
+  assert.ok(texts(headOf(list, road, 1, 4, true)).includes('Disk ready'))
+  // No chain line: the heading names the list.
+  assert.ok(texts(headOf(list, road, 4, 4, false)).includes('Replace the image'))
+  // The window passes whether its row shows the chain line.
+  assert.match(page, /\.\.\.stepCard\(list, queued, Boolean\(wait\.chain\)\)/)
+})
+
+const chainDoneOf = new Function(`${source('chainDoneOf')}\nreturn chainDoneOf`)()
+
+test('after the last Done of a chain, the window says the whole chain is done', () => {
+  const last = { id: 'c3', chain: 'Server setup, list 3 of 3', place: 'list 3 of 3', nextList: null }
+
+  assert.deepEqual(chainDoneOf(last, true), { line: 'Server setup: all 3 lists done' })
+  // Not after the user's own Done in this window, not the last list, or no chain: nothing.
+  assert.equal(chainDoneOf(last, false), null)
+  assert.equal(chainDoneOf({ ...last, place: 'list 2 of 3', chain: 'Server setup, list 2 of 3' }, true), null)
+  assert.equal(chainDoneOf({ ...last, nextList: 'c4' }, true), null)
+  assert.equal(chainDoneOf({ id: 'c5', chain: null, place: null, nextList: null }, true), null)
+  assert.equal(chainDoneOf(undefined, true), null)
+  // The click on a list's last step is what counts.
+  assert.match(page, /if \(action !== 'failed' && step\.number === list\.steps\.length\) endClicks\.add\(list\.id\)/)
+  // A click the dashboard did not take finished nothing.
+  assert.match(page, /if \(!isTaken\) endClicks\.delete\(list\.id\)/)
+  // A line without a project to open has no button.
+  assert.match(page, /if \(note\.to\) \{/)
+})
+
+test('a button that goes off when its card is drawn again hands the focus to the step line, so the keyboard stays in the row', () => {
+  const log = []
+  const focused = { dataset: { fkey: 'done:c2:2' } }
+  const fillIn = new Function('document', `${source('fill')}\nreturn fill`)({ activeElement: focused })
+  const card = disabled => {
+    const kids = [
+      { dataset: { fkey: 'done:c2:2' }, disabled, focus: () => log.push('done') },
+      { dataset: { fkey: 'sline:c2' }, focus: () => log.push('sline') },
+    ]
+    return { dataset: {}, contains: () => true, replaceChildren() {}, querySelectorAll: () => kids }
+  }
+
+  // Done was pressed: the rebuilt Done is off, the step line takes the focus.
+  fillIn(card(true), 'a', () => [])
+  assert.deepEqual(log, ['sline'])
+  // A button still on gets the focus back, as before.
+  fillIn(card(false), 'b', () => [])
+  assert.deepEqual(log, ['sline', 'done'])
 })

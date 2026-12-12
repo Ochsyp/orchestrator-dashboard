@@ -3490,19 +3490,21 @@ test('a Run click asks the session to type the stored command, once', async ($, 
   expect(w.warnings()).toEqual(['Not run: That command is already running.'])
 })
 
-test('a Run click for a changed card or another step runs nothing, and the page says why', async ($, on) => {
+test('a Run click for a changed card or another step runs nothing; only a changed card is said', async ($, on) => {
   const w = await started($, on)
   await tool($, w, 'steps', HAND)
   const fingerprint = stepsOn(w)[0]?.steps[1]?.fingerprint
   const before = w.seen.prompts.length
 
-  // Step 2 is not the current step yet.
+  // Step 2 is not the current step: a page that has not caught up, like a late Done.
   await w.click({ type: 'run', checklist: 'c1', step: 2, fingerprint })
-  expect(w.warnings()).toEqual(['Not run: That step is not the current one any more.'])
+  expect(w.warnings()).toEqual([])
   await w.click({ type: 'step', checklist: 'c1', step: 1, action: 'done' })
   await w.click({ type: 'run', checklist: 'c1', step: 2, fingerprint: 'deadbeef' })
   expect(w.warnings().at(-1)).toBe('Not run: The step has changed since the page showed it. Look at it again.')
+  // A list that is no longer open: quiet too, and the line about the changed card stays.
   await w.click({ type: 'run', checklist: 'c9', step: 2, fingerprint })
+  expect(w.warnings()).toEqual(['Not run: The step has changed since the page showed it. Look at it again.'])
 
   expect(w.seen.prompts.filter(text => text.includes('clicked Run')).length).toBe(0)
   expect(w.seen.prompts.length).toBe(before + 1)
