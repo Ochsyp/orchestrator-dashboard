@@ -26,8 +26,8 @@ export type BadgeFacts = {
   // GitHub has told nothing about the project yet, so its plan's state is
   // not known.
   isUnread: boolean
-  // The plan leaves nothing to do now: every open step waits for a step of
-  // another project.
+  // The plan leaves nothing to do now: the next open step, or every one,
+  // waits for a step of another project.
   isBlocked: boolean
   // An open pull request waits for something the orchestrator named (its
   // waitsFor, such as "the stick check"), until that wait is lifted or the

@@ -288,7 +288,16 @@ export const buildDashboard = (input: {
       .map(project => project.repo)
       .filter(repo => (input.repos[repo] ?? MISSING).neverRead === true),
   )
-  const queue = queueOf(input.plan, classified, input.priorities ?? {}, unreadRepos)
+  // A version bump by Dependabot is no step of the plan: it decides nothing
+  // about what the project waits for.
+  const withPr = new Set(
+    input.plan.projects
+      .map(project => project.repo)
+      .filter(repo =>
+        lastPrs(repo, input.repos[repo] ?? MISSING, input.mergedPrs).some(one => !isDependabot(one.author)),
+      ),
+  )
+  const queue = queueOf(input.plan, classified, input.priorities ?? {}, unreadRepos, withPr)
   // A wait for a step of a project that was never read is not certain
   // (isWaitUnsure, from the order): whether that step is merged is not known.
   // The waiting project keeps its careful place in the order, but nothing
@@ -509,7 +518,7 @@ export const buildDashboard = (input: {
       isBlocked:
         !isUnread &&
         place !== undefined &&
-        place.left === 0 &&
+        (place.left === 0 || place.isNextWaiting === true) &&
         place.waitsOn !== null &&
         place.isWaitUnsure !== true &&
         place.group !== 'hold',
@@ -562,6 +571,7 @@ export const buildDashboard = (input: {
       left: isUnread ? 0 : (place?.left ?? 0),
       waitsOn: isUnread ? null : (place?.waitsOn ?? null),
       ...(!isUnread && place?.isWaitUnsure === true ? { isWaitUnsure: true as const } : {}),
+      ...(!isUnread && place?.isNextWaiting === true ? { isNextWaiting: true as const } : {}),
       ...(!isUnread && place?.isVerified === true ? { isVerified: true as const } : {}),
       ready,
       look: pulls[0]?.look ?? null,

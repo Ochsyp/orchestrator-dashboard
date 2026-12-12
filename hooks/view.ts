@@ -31,6 +31,7 @@ import type {
 } from '../types'
 import { testAlertWait } from './actions'
 import { isNews } from './files'
+import { MISSES_SAID } from './plan'
 import { isOnlyUnchecked, saysReadyToMerge, WAITS_FOR } from './ready'
 import { requestWords } from './requests'
 import { restartBand } from './restart'
@@ -644,15 +645,30 @@ const waitPhrase = (board: Dashboard, list: Checklist): string => {
   return `${words.charAt(0).toLowerCase()}${words.slice(1)}`
 }
 
+// GitHub did not answer the last reads: the status line says so, and no wait
+// may take its place.
+const isSilentRow = (row: Row): boolean => (row.missed ?? 0) >= MISSES_SAID
+
 // The card's status line while all its hand work waits for another list,
 // and nothing else has been said: it explains the "Waits" badge.
 const handWaitStatus = (row: Row, board: Dashboard): string | null => {
-  if (row.statusAt !== null || row.status.state !== 'idle') return null
+  if (row.statusAt !== null || row.status.state !== 'idle' || isSilentRow(row)) return null
   if (workableLists(board).some(list => list.project === row.repo)) return null
 
   const first = waitingLists(board).find(list => list.project === row.repo)
 
   return first === undefined ? null : `Hand work ${waitPhrase(board, first)}`
+}
+
+// The card's status line while its plan leaves nothing to do now, and
+// nothing else has been said: it explains the "Waits" badge. A step with a
+// branch but no pull request reads as working, which says no more than idle.
+const planWaitStatus = (row: Row): string | null => {
+  if (row.statusAt !== null || row.badge !== 'blocked' || isSilentRow(row)) return null
+  if (row.status.state !== 'idle' && !(row.status.state === 'working' && row.pr === null)) return null
+  if (row.waitsOn === null || row.isWaitUnsure === true || row.group === 'hold') return null
+
+  return row.left === 0 || row.isNextWaiting === true ? `Waits for ${row.waitsOn}` : null
 }
 
 // What only the orchestrator can lift: a gate, a list closed unfinished, or
@@ -684,9 +700,9 @@ export const needsOf = (board: Dashboard, nowMs: number): NeedRow[] => {
   // What waits behind a project whose steps were not read is not known.
   const isRow = (repo: string): boolean =>
     board.rows.some(row => row.repo === repo && row.neverRead !== true)
-  // A project holds up every other one that can do nothing else until it
-  // merges: all its open steps wait, and the first of them names this one.
-  // One with other work left, or one on hold, is not held up by it now.
+  // A project holds up every other one that can do nothing until it merges:
+  // its next open step, or every one, waits, and names this one. One that
+  // can go on with its next step, or one on hold, is not held up by it now.
   const heldBy = (repo: string): number =>
     isRow(repo)
       ? board.rows.filter(
@@ -1038,7 +1054,7 @@ const leftOf = (row: Row, board: Dashboard, nowMs: number): Pick<Card, 'left' | 
       ? null
       : row.left === 0
         ? waitText(row.waitsOn, row.isWaitUnsure === true)
-        : `a step ${waitText(row.waitsOn, row.isWaitUnsure === true)}`
+        : `${row.isNextWaiting === true ? 'the next' : 'a step'} ${waitText(row.waitsOn, row.isWaitUnsure === true)}`
 
   return { left, waits }
 }
@@ -1262,7 +1278,7 @@ const captionOf = (row: Row, board: Dashboard, nowMs: number): string => {
 
   const merged = `${row.merged} of ${row.total} merged`
   if (row.group === 'finished') return `${row.isVerified === true ? 'Plan verified' : 'Plan complete'}, ${merged}`
-  if (row.group !== 'hold' && row.left === 0 && row.waitsOn !== null) {
+  if (row.group !== 'hold' && (row.left === 0 || row.isNextWaiting === true) && row.waitsOn !== null) {
     const wait = waitText(row.waitsOn, row.isWaitUnsure === true)
 
     return `${wait.charAt(0).toUpperCase()}${wait.slice(1)}, ${merged}`
@@ -1558,7 +1574,7 @@ const cardBase = (row: Row, nowMs: number, index: number, board: Dashboard, lean
     row.neverRead === true
       ? NOT_READ
       : `${row.merged} of ${row.total} merged, ${percent(row.merged, row.total)}%`,
-  status: handWaitStatus(row, board) ?? row.status.text,
+  status: handWaitStatus(row, board) ?? planWaitStatus(row) ?? row.status.text,
   statusAge:
     row.statusAt === null
       ? null
