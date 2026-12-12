@@ -147,6 +147,10 @@ export type QueueEntry = {
   // That wait is on a project not read yet (see ClassifiedStep); absent
   // otherwise.
   isWaitUnsure?: true
+  // The next open step waits for certain (`waitsOn`) while later steps do
+  // not, so the project can do nothing now; absent otherwise, also when no
+  // step is left that does not wait (`left` is 0).
+  isNextWaiting?: true
   // Every step is done, the final check (`verify`) too; absent otherwise.
   isVerified?: true
 }
@@ -455,6 +459,8 @@ export type Row = {
   waitsOn: string | null
   // From the order: that wait is not certain (see QueueEntry).
   isWaitUnsure?: true
+  // From the order: the next open step waits (see QueueEntry).
+  isNextWaiting?: true
   // From the order: every step is done, the final check too; absent otherwise.
   isVerified?: true
   // The ready check of the shown pull request; null when there is none.

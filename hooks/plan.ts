@@ -81,7 +81,7 @@ export const short = (name: string): string =>
 // From this many missed reads in a row (one a minute) a card says that
 // GitHub did not answer. Fewer change nothing on it: what GitHub last said
 // stays, and the page's foot says how old that is.
-const MISSES_SAID = 3
+export const MISSES_SAID = 3
 
 export const isSilent = (data: RepoData): boolean => (data.missed ?? 0) >= MISSES_SAID
 
