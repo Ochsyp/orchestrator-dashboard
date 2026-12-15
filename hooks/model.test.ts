@@ -1311,7 +1311,7 @@ test('checks GitHub never started do not read as running', () => {
 // --- phase 8, part E: how the last alert went --------------------------------
 
 test('how the last alert went reaches the board, and is absent on a board built without it', () => {
-  const alert = { at: 5, title: 'Your steps', way: 'push' as const, push: null, desktop: null }
+  const alert = { at: 5, title: 'Your steps', way: 'push' as const, push: null }
 
   expect(build({ alert }).alert).toEqual(alert)
   expect(build({ alert: null }).alert).toBeNull()
