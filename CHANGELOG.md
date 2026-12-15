@@ -10,6 +10,9 @@ All notable changes to this project are listed here. The format follows
 
 - `ci/test-counts --pr N` writes its three lines into pull request N's text after a green run,
   in place of the old lines or as a section of their own, so they need no paste by hand.
+- CI checks the Migration entry of a release that waits to be published against what changed
+  since the last tag (`ci/migration-check`): it must name an app restart when a file the app
+  reads at its start changed, and ask for a page reload exactly when the page changed.
 
 ## [1.1.1] - 2026-12-15
 
