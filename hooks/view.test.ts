@@ -200,8 +200,12 @@ test('the queue says how the last alert went, so the orchestrator knows whether 
   expect(alertWords(state({ answer: 'Notification sent.' }), NOW)).toBe(
     'Alerts: the last one ("Decision needed", 3 min ago) went out as a push, confirmed by the app. The app answered: "Notification sent."',
   )
-  expect(alertWords(state({ way: 'none', push: 'you were at the app' }), NOW)).toBe(
-    'Alerts: the last one ("Decision needed", 3 min ago) was not sent: no push (you were at the app).',
+  expect(alertWords(state({ way: 'none', push: 'the app refused it' }), NOW)).toBe(
+    'Alerts: the last one ("Decision needed", 3 min ago) was not sent: no push (the app refused it).',
+  )
+  // Skipped on purpose while the user is at the app: said plainly, as no fault.
+  expect(alertWords(state({ way: 'present', push: 'you were at the app' }), NOW)).toBe(
+    'Alerts: the last one ("Decision needed", 3 min ago) was not pushed: you were at the app.',
   )
   expect(alertWords(state({ way: 'none', push: null }), NOW)).toBe(
     'Alerts: the last one ("Decision needed", 3 min ago) was not sent: no push (not said why).',
@@ -1970,11 +1974,27 @@ test('for a test alert the foot also says what the app answered, and for any oth
 })
 
 test('an alert whose push was not sent is a warning that says why', () => {
-  const state = alertAt({ way: 'none', push: 'you were at the app', title: 'Your steps' })
+  const state = alertAt({ way: 'none', push: 'the app showed it on this PC only', title: 'Your steps' })
 
   expect(boardView(board({ alert: state }), NOW).alerts).toEqual({
-    text: 'Last alert: "Your steps", 4 min ago, not sent to your phone: you were at the app.',
+    text: 'Last alert: "Your steps", 4 min ago, not sent to your phone: the app showed it on this PC only.',
     tone: 'warn',
+  })
+})
+
+// The user watches the page inside the app, so this is the usual case and
+// must not look like a fault.
+test('an alert the app did not push because the user was at it is said plainly, in the dim tone', () => {
+  const state = alertAt({ way: 'present', push: 'you were at the app', title: 'Your steps' })
+
+  expect(boardView(board({ alert: state }), NOW).alerts).toEqual({
+    text: 'Last alert: "Your steps", 4 min ago, not pushed: you were at the app.',
+    tone: 'dim',
+  })
+  const test = alertAt({ way: 'present', push: 'you were at the app', title: 'Test alert', isTest: true })
+  expect(boardView(board({ alert: test }), NOW).alerts).toEqual({
+    text: 'Last alert: "Test alert", 4 min ago, not pushed: the app sends no push while you are at it. To test your phone, send one while you are away from the app, from your phone.',
+    tone: 'dim',
   })
 })
 

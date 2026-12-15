@@ -3839,15 +3839,55 @@ test('a push to the phone only counts as sent, and the page has no warning', asy
   expect(w.lastView()?.sections.some(one => one.items.some(text => text.startsWith('Alerts are not reaching you')))).toBe(false)
 })
 
-test('while the user is at the app the push is skipped, and the alert says it was not sent', async ($, on) => {
+test('while the user is at the app the push is skipped, which is no warning: the lines say it plainly', async ($, on) => {
   const w = await started($, on)
+  const unreached = (): string[] =>
+    (w.lastView()?.sections ?? []).flatMap(one => one.items).filter(text => text.startsWith('Alerts are not reaching you'))
 
   await tool($, w, 'decide', decision)
 
   expect(w.seen.pushes.length).toBe(1)
   expect(await alertsLine($, w)).toBe(
-    `Alerts: the last one ("Decision needed", now) was not sent: no push (you were at the app). The app answered: "${AT_THE_APP}"`,
+    `Alerts: the last one ("Decision needed", now) was not pushed: you were at the app. The app answered: "${AT_THE_APP}"`,
   )
+  expect(unreached()).toEqual([])
+  expect(w.lastView()?.alerts).toMatchObject({
+    text: 'Last alert: "Decision needed", now, not pushed: you were at the app.',
+    tone: 'dim',
+  })
+})
+
+test('a push skipped at the app neither raises nor clears the warning of a push that failed', async ($, on) => {
+  const w = await started($, on)
+  const unreached = (): string[] =>
+    (w.lastView()?.sections ?? []).flatMap(one => one.items).filter(text => text.startsWith('Alerts are not reaching you'))
+  w.pushSays('none')
+  await tool($, w, 'decide', decision)
+  await alertsLine($, w)
+  expect(unreached()).toHaveLength(1)
+
+  // The phone is still not known to be reachable.
+  w.pushSays('active')
+  await tool($, w, 'decide', { ...decision, question: 'Approve the plan for phase 3?' })
+  await alertsLine($, w)
+  expect(unreached()).toHaveLength(1)
+
+  w.pushSays('phone')
+  await tool($, w, 'decide', { ...decision, question: 'Approve the plan for phase 4?' })
+  await alertsLine($, w)
+  expect(unreached()).toEqual([])
+})
+
+test('a test alert sent while the user is at the app says that the app sends no push then, and how to test the phone', async ($, on) => {
+  const w = await started($, on)
+
+  await w.click({ type: 'testAlert' })
+
+  expect(w.lastView()?.alerts).toEqual({
+    text: `Last alert: "Test alert", now, not pushed: the app sends no push while you are at it. To test your phone, send one while you are away from the app, from your phone. The app answered: "${AT_THE_APP}"`,
+    tone: 'dim',
+    testWaitMs: 30_000,
+  })
 })
 
 test('a session without the push tool sends no alert, and says why', async ($, on) => {
