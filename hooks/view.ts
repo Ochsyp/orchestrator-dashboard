@@ -1696,7 +1696,7 @@ export const alertsLine = (state: AlertState | null, nowMs: number): { text: str
   if (state.way === 'present') {
     const how =
       state.isTest === true
-        ? 'the app sends no push while you are at it. To test your phone, send one while you are away from the app, from your phone.'
+        ? 'the app sends no push while you are at it. To test your phone, ask the orchestrator for a test push while you are away from the app.'
         : 'you were at the app.'
 
     return { text: `${which}, not pushed: ${how}${said}`, tone: 'dim' }
