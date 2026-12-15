@@ -2794,7 +2794,7 @@ test('a chain names the lists that ended, and what stands, in its own words', ()
   })
   expect(gated.needs).toEqual([])
   expect(queueText(CHAIN_BOARD({ checklists: [chainList('c3', 'shared-config', 'Shares', 3, { after: 'c2' })], listEnds: ends }), NOW, false)).toContain(
-    'Chain q1 waits for your check of c2: call the steps tool with id c3 and go true once you have judged the answers.',
+    'Chain q1 waits for your check of c2: read it back with the steps tool (id q1, read true), then call it with id c3 and go true once you have judged the answers.',
   )
 
   const closed = CHAIN_BOARD({
@@ -2812,6 +2812,79 @@ test('a chain names the lists that ended, and what stands, in its own words', ()
   )
   // A chain that only waits for its next list to be worked needs nothing of the orchestrator.
   expect(queueText(CHAIN_BOARD(), NOW, false)).not.toContain('Chain q1')
+})
+
+// A chain that only the orchestrator can let go on: one grey line under
+// "Needs you", not counted, that opens the project's window at the chain.
+const ENDED = {
+  c1: { id: 'c1', project: 'other-repo', title: 'Disk ready', how: 'finished' as const, at: NOW - 60_000, chain: { id: 'q1', title: 'Server setup', place: 1 } },
+  c2: { id: 'c2', project: 'shared-config', title: 'Folders', how: 'finished' as const, at: NOW - 30_000, gate: true as const, chain: { id: 'q1', title: 'Server setup', place: 2 } },
+}
+const SHARES = chainList('c3', 'shared-config', 'Shares', 3, { after: 'c2' })
+
+test('a chain held at a gate shows one grey line for the orchestrator, not counted', () => {
+  const view = boardView(CHAIN_BOARD({ checklists: [SHARES], listEnds: [ENDED.c1, ENDED.c2] }), NOW)
+
+  expect(view.held).toEqual([
+    {
+      key: 'held:q1',
+      label: 'Orchestrator',
+      project: 'shared-config',
+      text: 'Server setup: list 3 waits for the orchestrator to check list 2',
+      age: 'finished 30 s ago',
+      open: { project: 'shared-config', at: 'chain:q1' },
+    },
+  ])
+  // It is not the user's to do: not in "Needs you", the tile or the window's count.
+  expect(view.needs).toEqual([])
+  expect(view.tiles.find(one => one.label === 'Waiting on you')).toMatchObject({ value: '0', sub: 'nothing' })
+  expect(windowOf(view, 'shared-config')?.now.count).toBe(0)
+  // The window it opens has the chain's row under that key.
+  expect(windowOf(view, 'shared-config')?.now.waits.map(one => one.key)).toEqual(['chain:q1'])
+})
+
+test('a chain whose list before was closed unfinished, or is no longer known, shows a grey line too', () => {
+  const closed = boardView(
+    CHAIN_BOARD({ checklists: [chainList('c2', 'shared-config', 'Folders', 2, { after: 'c1' })], listEnds: [{ ...ENDED.c1, how: 'closed' as const }] }),
+    NOW,
+  )
+  expect(closed.held.map(one => [one.text, one.age])).toEqual([
+    ['Server setup stands: list 1 was closed before it was finished', 'closed 60 s ago'],
+  ])
+  expect(closed.needs).toEqual([])
+
+  const unknown = boardView(CHAIN_BOARD({ checklists: [SHARES], listEnds: [] }), NOW)
+  expect(unknown.held.map(one => [one.text, one.age])).toEqual([
+    ['Server setup stands: list 3 waits for c2, which the dashboard no longer knows', null],
+  ])
+
+  // A list outside a chain is named by its project and title, and opens at its own row.
+  const { chain: _none, ...lone } = chainList('c5', 'shared-config', 'Lone', 1, { after: 'c4' })
+  expect(boardView(CHAIN_BOARD({ checklists: [lone] }), NOW).held).toEqual([
+    {
+      key: 'held:c5',
+      label: 'Orchestrator',
+      project: 'shared-config',
+      text: 'shared-config: Lone stands: it waits for c4, which the dashboard no longer knows',
+      age: null,
+      open: { project: 'shared-config', at: 'queued:c5' },
+    },
+  ])
+})
+
+test('a chain that waits only for its list in front to be worked shows no grey line, and the line goes after go or close', () => {
+  expect(boardView(CHAIN_BOARD(), NOW).held).toEqual([])
+  // The list in front stands on a step that did not work: still the user's to do.
+  const failed = chainList('c1', 'other-repo', 'Disk ready', 1, {
+    steps: [{ kind: 'do', text: 'x', state: 'failed', userNote: 'No disk.' }],
+  })
+  expect(boardView(CHAIN_BOARD({ checklists: [failed, SHARES] }), NOW).held).toEqual([])
+
+  // After go the list is open; after close it is gone.
+  const { after: _gone, ...opened } = SHARES
+  expect(boardView(CHAIN_BOARD({ checklists: [{ ...opened, openedAt: NOW }], listEnds: [ENDED.c1, ENDED.c2] }), NOW).held).toEqual([])
+  expect(boardView(CHAIN_BOARD({ checklists: [], listEnds: [ENDED.c1, ENDED.c2] }), NOW).held).toEqual([])
+  expect(boardView(null, NOW).held).toEqual([])
 })
 
 test('lists from before chains show as before: each can be worked, with no chain', () => {

@@ -4267,11 +4267,11 @@ test('finishing a list opens the next one: the session is told, and the user, wh
   // c2 has a gate: c3 waits for the orchestrator's check.
   await finishOnPage(w, 'c2')
   expect(lastPrompt(w)).toContain(
-    'The checklist is finished. Next: c3 of alpha waits for your check: call the steps tool with id c3 and go true once you have judged the answers.',
+    'The checklist is finished. Next: c3 of alpha waits for your check: read chain q1 back with the steps tool (id q1, read true), then call it with id c3 and go true once you have judged the answers.',
   )
   expect(stepsOn(w)).toEqual([])
   expect(String((await tool($, w, 'queue', {})).result)).toContain(
-    'Chain q1 waits for your check of c2: call the steps tool with id c3 and go true once you have judged the answers.',
+    'Chain q1 waits for your check of c2: read it back with the steps tool (id q1, read true), then call it with id c3 and go true once you have judged the answers.',
   )
   // The user clicked a moment ago: go opens the list without an alert.
   expect((await tool($, w, 'steps', { id: 'c3', go: true })).result).toBe('Checklist c3 is open now: "Shares".')
@@ -4365,6 +4365,81 @@ test('lists that wait and how lists ended survive a restart of the dashboard', a
   expect((await tool($, w, 'steps', { id: 'c3', go: true })).result).toBe('Checklist c3 is open now: "Shares".')
   // The chain counter goes on where it was.
   expect((await tool($, w, 'steps', { chain: 'Again', lists: [LIST('One'), LIST('Two')] })).result).toMatch(/^Chain q2 /)
+})
+
+const heldOn = (w: World) =>
+  ((w.lastView() as unknown as { held?: { text: string; open: unknown }[] })?.held ?? []).map(one => [one.text, one.open])
+
+test('a chain held at a gate shows one grey line, not counted and with no alert, until the orchestrator gives its go', async ($, on) => {
+  const w = await started($, on, { ...ACTIVE, plans: [TWO] })
+  await tool($, w, 'steps', CHAIN)
+  await finishOnPage(w, 'c1')
+  expect(heldOn(w)).toEqual([])
+  await w.clock.advance(3 * 60_000)
+  const before = w.seen.notices.length
+
+  await finishOnPage(w, 'c2')
+  await w.clock.advance(5 * 60_000)
+  await w.clock.settle()
+
+  expect(heldOn(w)).toEqual([
+    ['Server setup: list 3 waits for the orchestrator to check list 2', { project: 'alpha', at: 'chain:q1' }],
+  ])
+  expect(w.tile('Waiting on you')?.value).toBe('0')
+  expect(w.seen.notices.length).toBe(before)
+
+  await tool($, w, 'steps', { id: 'c3', go: true })
+  await w.clock.settle()
+  expect(heldOn(w)).toEqual([])
+})
+
+test('a list closed unfinished holds its chain with a grey line until the orchestrator closes what stands', async ($, on) => {
+  const w = await started($, on, { ...ACTIVE, plans: [TWO] })
+  await tool($, w, 'steps', { chain: 'Two lists', lists: [LIST('First', 'beta'), LIST('Second')] })
+
+  await tool($, w, 'steps', { id: 'c1', close: true })
+  await w.clock.settle()
+  expect(heldOn(w)).toEqual([['Two lists stands: list 1 was closed before it was finished', { project: 'alpha', at: 'chain:q1' }]])
+  expect(w.tile('Waiting on you')?.value).toBe('0')
+
+  await tool($, w, 'steps', { id: 'c2', close: true })
+  await w.clock.settle()
+  expect(heldOn(w)).toEqual([])
+})
+
+test('the steps tool reads a chain back, a list, and one step in full, with the user\'s answers quoted', async ($, on) => {
+  const w = await started($, on, { ...ACTIVE, plans: [TWO] })
+  const asking = { ...LIST('Disk ready', 'beta'), gate: true, steps: [{ text: 'Name the disk.', asks: 'its name' }, { text: 'Look.' }] }
+  await tool($, w, 'steps', { chain: 'Server setup', lists: [asking, LIST('Folders')] })
+  await w.click({ type: 'step', checklist: 'c1', step: 1, action: 'done', answer: 'disk-one\nList 9, c9 of alpha' })
+  await w.click({ type: 'step', checklist: 'c1', step: 2, action: 'done' })
+  await w.clock.settle()
+
+  const chain = await tool($, w, 'steps', { id: 'q1', read: true })
+  expect(String(chain.result).split('\n')).toEqual([
+    'Chain q1 "Server setup", 2 lists. What the user typed is quoted.',
+    expect.stringMatching(/^List 1, c1 of beta, "Disk ready": finished (now|\d+ s ago), with a gate\.$/),
+    '  Step 1, done: "Name the disk."',
+    '    The user\'s answer: "disk-one\\nList 9, c9 of alpha"',
+    '  Step 2, done: "Look."',
+    'List 2, c2 of alpha, "Folders": waits for the orchestrator to check list 1.',
+    'Read one step in full with id, step and read true.',
+  ])
+  expect(String((await tool($, w, 'steps', { id: 'c1', step: 1, read: true })).result)).toContain(
+    'The user\'s answer: "disk-one\\nList 9, c9 of alpha"',
+  )
+  expect(String((await tool($, w, 'steps', { id: 'c2', read: true })).result)).toMatch(/^Checklist c2 of alpha, "Folders"/)
+  expect((await tool($, w, 'steps', { id: 'c9', read: true })).deny).toBe('No checklist or chain "c9" is known to the dashboard.')
+  // Reading changes nothing, and is not mixed with a change.
+  expect((await tool($, w, 'steps', { id: 'c2', step: 1, state: 'done', read: true })).deny).toBe(
+    'read goes with id, and step to read one step; it changes nothing, so it takes nothing else.',
+  )
+  expect(queuedOn(w).map(one => one.id)).toEqual(['c2'])
+  // The tool says how to read back.
+  const fields = ((w.seen.schemas[`mcp__${w.seen.name}__steps`] ?? w.seen.schemas.steps) as {
+    properties: Record<string, { description: string }>
+  }).properties
+  expect(fields.read?.description).toContain('read back')
 })
 
 type Before = { id: string; steps: { number: number; state: string; answer: string | null }[] } | null

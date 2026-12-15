@@ -951,12 +951,24 @@ test('a list that ends in a chain keeps its steps and answers, and only the newe
     ['Disk ready: first.', 'done', 'Disk ready: first. ok'],
     ['Disk ready: second.', 'done', 'Disk ready: second. ok'],
   ])
-  // What a run left behind is not kept: the list is only read back.
   expect(kept?.steps?.every(step => step.result === undefined)).toBe(true)
   const second = advance(finish(first.held, 'c2'), first.ends, LATER)
   expect(keptOf(second.ends)).toEqual(['c2'])
   // The end of c1 itself stays: a list that waits still reads how it ended.
   expect(second.ends.map(one => one.id)).toEqual(['c1', 'c2'])
+})
+
+test('a kept step keeps the last 5 lines of its run, for the orchestrator to read back, and no keepAsks mark', () => {
+  const tail = Array.from({ length: 20 }, (_, index) => `line ${index + 1}`)
+  const held = chained([SHORT('Disk ready', 'beta'), SHORT('Folders')]).map(one =>
+    one.id === 'c1'
+      ? { ...one, steps: one.steps.map(step => ({ ...step, result: { exitCode: 0, tail, at: NOW }, keepAsks: true as const })) }
+      : one,
+  )
+  const kept = endList([], held[0] as Checklist, 'closed', NOW)[0]?.steps?.[0]
+
+  expect(kept?.result).toEqual({ exitCode: 0, tail: ['line 16', 'line 17', 'line 18', 'line 19', 'line 20'], at: NOW })
+  expect(kept?.keepAsks).toBe(undefined)
 })
 
 test('a list closed before it was finished keeps its steps too; a list outside a chain keeps none', () => {
