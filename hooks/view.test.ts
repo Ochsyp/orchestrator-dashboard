@@ -105,6 +105,7 @@ test('before the first data arrives the view is loading and has nothing else', (
     isLoading: true,
     error: null,
     needs: [],
+    held: [],
     decisions: [],
     tiles: [],
     footer: { text: '', tone: 'dim' },
@@ -2878,7 +2879,7 @@ test('a chain that waits only for its list in front to be worked shows no grey l
   const failed = chainList('c1', 'other-repo', 'Disk ready', 1, {
     steps: [{ kind: 'do', text: 'x', state: 'failed', userNote: 'No disk.' }],
   })
-  expect(boardView(CHAIN_BOARD({ checklists: [failed, SHARES] }), NOW).held).toEqual([])
+  expect(boardView(CHAIN_BOARD({ checklists: [failed, chainList('c2', 'shared-config', 'Folders', 2, { after: 'c1' })] }), NOW).held).toEqual([])
 
   // After go the list is open; after close it is gone.
   const { after: _gone, ...opened } = SHARES

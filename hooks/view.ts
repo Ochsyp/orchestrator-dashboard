@@ -306,11 +306,25 @@ export type NeedRow = {
   holds: string | null
   open: { project: string; decision?: string }
 }
+// A chain that waits for the orchestrator, shown under "Needs you" so it
+// does not seem to have vanished. `open.at` is the key of its row in the
+// project's window.
+export type HeldLine = {
+  key: string
+  label: string
+  project: string
+  text: string
+  // Since when it stands, in words; null when the list before is not known.
+  age: string | null
+  open: { project: string; at: string }
+}
 export type View = {
   isLoading: boolean
   error: string | null
   // Everything that waits for the user, what unblocks the most first.
   needs: NeedRow[]
+  // Chains held for the orchestrator: shown, never counted.
+  held: HeldLine[]
   decisions: DecisionCard[]
   tiles: Tile[]
   footer: { text: string; tone: Tone }
@@ -679,7 +693,7 @@ const standingLines = (board: Dashboard): string[] =>
     const who = list.chain === undefined ? `Checklist ${list.id}` : `Chain ${list.chain.id}`
     if (wait?.why === 'gate') {
       return [
-        `${who} waits for your check of ${wait.after}: call the steps tool with id ${list.id} and go true once you have judged the answers.`,
+        `${who} waits for your check of ${wait.after}: read it back with the steps tool (id ${list.chain?.id ?? wait.after}, read true), then call it with id ${list.id} and go true once you have judged the answers.`,
       ]
     }
     if (wait?.why === 'closed') {
@@ -691,6 +705,53 @@ const standingLines = (board: Dashboard): string[] =>
 
     return []
   })
+
+// A chain that only the orchestrator can let go on: after a gate, after a
+// list closed unfinished, or after a list no longer known. One grey line
+// each, oldest first; it is not the user's to do, so it is never counted.
+const heldOf = (board: Dashboard, nowMs: number): HeldLine[] => {
+  const found: { line: HeldLine; since: number | null }[] = []
+  const shown = new Set<string>()
+  for (const list of waitingLists(board)) {
+    const wait = waitOn(board, list)
+    if (wait === null || wait.why === 'open' || wait.why === 'failed') continue
+    const group = list.chain?.id ?? list.id
+    if (shown.has(group)) continue
+    shown.add(group)
+
+    const chain = list.chain
+    const head = chain === undefined ? `${list.project}: ${list.title}` : chain.title
+    const self = chain === undefined ? 'it' : `list ${chain.place}`
+    const before =
+      wait.before === null
+        ? wait.after
+        : wait.before.place === null
+          ? `${wait.before.project}: ${wait.before.title}`
+          : `list ${wait.before.place}`
+    const end = (board.listEnds ?? []).find(one => one.id === wait.after)
+    const text =
+      wait.why === 'gate'
+        ? `${head}: ${self} waits for the orchestrator to check ${before}`
+        : wait.why === 'closed'
+          ? `${head} stands: ${before} was closed before it was finished`
+          : `${head} stands: ${self} waits for ${wait.after}, which the dashboard no longer knows`
+    found.push({
+      line: {
+        key: `held:${group}`,
+        label: 'Orchestrator',
+        project: list.project,
+        text,
+        age: end === undefined ? null : `${end.how} ${age(end.at, nowMs)}`,
+        open: { project: list.project, at: chain === undefined ? `queued:${list.id}` : `chain:${chain.id}` },
+      },
+      since: end?.at ?? null,
+    })
+  }
+
+  return found
+    .sort((a, b) => (a.since ?? Number.POSITIVE_INFINITY) - (b.since ?? Number.POSITIVE_INFINITY))
+    .map(one => one.line)
+}
 
 // Everything that waits for the user, in one list. What unblocks the most
 // comes first: a project that others wait behind outweighs one that stands
@@ -1897,6 +1958,7 @@ export const boardView = (board: Dashboard | null, nowMs: number, lean: Lean = 0
       isLoading: true,
       error: null,
       needs: [],
+      held: [],
       decisions: [],
       tiles: [],
       footer: { text: '', tone: 'dim' },
@@ -1918,6 +1980,7 @@ export const boardView = (board: Dashboard | null, nowMs: number, lean: Lean = 0
     isLoading: false,
     error: board.error,
     needs: needsOf(board, nowMs),
+    held: heldOf(board, nowMs),
     decisions: board.decisions
       .filter(one => one.answer === null)
       .sort((a, b) => a.askedAt - b.askedAt)
