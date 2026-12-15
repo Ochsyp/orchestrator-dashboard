@@ -91,9 +91,10 @@ keeps the old private flag. Then that pull request merges before anything else: 
 
 No CI job runs the plugin tests (`claude plugin test .`): they need the Claude app's test runner,
 which GitHub's runners do not have. The helper's tests (`server/*.test.mjs`) run with Node;
-`claude plugin test` does not run them. The tests in `tests/` run with bats, which
-`.github/standard/bin/install-tools bats` installs. Before every pull request, on a PC with the
-app and from the repository root, run all three suites and validate the mod:
+`claude plugin test` does not run them. The tests in `tests/` run with bats; where it is
+missing, `PATH="$(.github/standard/bin/install-tools bats):$PATH"` installs it and puts it on
+`PATH`. Before every pull request, on a PC with the app, run all three suites and validate the
+mod from the repository root:
 
 ```sh
 ci/test-counts

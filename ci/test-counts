@@ -3,10 +3,11 @@
 # last, alone on stdout, the three lines a pull request's text gives (CONTRIBUTING.md, Checks).
 # The runners' own output goes to stderr. claude comes from CLAUDE_BIN, or else from PATH.
 # Exit 0 when every suite ran and nothing failed or was skipped; 1 when a suite failed, skipped
-# a test or printed no counts (stderr names the suite); 2 when a runner is missing.
+# a test or printed no counts (stderr names the suite); 2 when a runner is missing or the
+# repository cannot be read.
 set -uo pipefail
-cd "${BASH_SOURCE[0]%/*}/.." || exit 2
 
+# claude is found before the cd, so that a relative CLAUDE_BIN means the caller's folder.
 claude=${CLAUDE_BIN:-}
 if [[ -n $claude ]]; then
     if [[ ! -f $claude || ! -x $claude ]]; then
@@ -17,12 +18,21 @@ elif ! claude=$(command -v claude); then
     echo 'test-counts: no claude program: put it on PATH or set CLAUDE_BIN to its path' >&2
     exit 2
 fi
+[[ $claude == /* ]] || claude=$PWD/$claude
+cd "$(dirname "${BASH_SOURCE[0]}")/.." || exit 2
 for tool in node bats git; do
     if ! command -v "$tool" > /dev/null; then
         printf 'test-counts: no %s program on PATH\n' "$tool" >&2
         exit 2
     fi
 done
+
+# The commit the suites run on, read before they start: a commit made during the run is not theirs.
+if ! commit=$(git rev-parse --short HEAD 2> /dev/null); then
+    echo 'test-counts: no git commit to name: run it in a clone of the repository' >&2
+    exit 2
+fi
+[[ -z $(git status --porcelain) ]] || commit+=' plus uncommitted changes'
 
 dir=$(mktemp -d) || exit 2
 trap 'rm -rf "$dir"' EXIT
@@ -36,7 +46,7 @@ fail() {
 # The last count before the word $2 in the file $1, on a line "N WORD" or "# WORD N"; colours
 # removed. Prints nothing when no line has one.
 count() {
-    sed 's/\x1b\[[0-9;]*m//g' "$1" | awk -v word="$2" '
+    sed $'s/\e\\[[0-9;]*m//g' "$1" | awk -v word="$2" '
         NF == 2 && $2 == word && $1 ~ /^[0-9]+$/ { n = $1 }
         NF == 3 && $1 == "#" && $2 == word && $3 ~ /^[0-9]+$/ { n = $3 }
         END { print n }'
@@ -90,8 +100,6 @@ read -r r_pass r_fail skips < <(awk '
     END { print p + 0, f + 0, s + 0 }' "$dir/release.tap")
 check release "$rc" "$r_pass" "$r_fail" "$skips" && complete release release.tap
 
-commit=$(git rev-parse --short HEAD) || exit 2
-[[ -z $(git status --porcelain) ]] || commit+=' plus uncommitted changes'
 printf 'Plugin tests: %s pass, %s fail (commit %s; no CI job runs them)\n' \
     "${p_pass:-?}" "${p_fail:-?}" "$commit"
 printf 'Helper tests: %s pass, %s fail\n' "${h_pass:-?}" "${h_fail:-?}"

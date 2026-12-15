@@ -182,3 +182,38 @@ EOF
     [ "$status" -eq 0 ]
     [ "${lines[0]}" = "Plugin tests: 942 pass, 0 fail (commit $COMMIT plus uncommitted changes; no CI job runs them)" ]
 }
+
+@test "the commit is the one the suites started on, though another is made during the run" {
+    mkstub claude << 'EOF2'
+git commit -q --allow-empty -m "chore: made during the run"
+printf ' 942 pass\n 0 fail\n'
+EOF2
+    run_counts
+    [ "$status" -eq 0 ]
+    [ "${lines[0]}" = "Plugin tests: 942 pass, 0 fail (commit $COMMIT; no CI job runs them)" ]
+}
+
+@test "a relative CLAUDE_BIN means the caller's folder" {
+    mkdir "$BATS_TEST_TMPDIR/app"
+    mv "$STUB_BIN/claude" "$BATS_TEST_TMPDIR/app/claude"
+    path_without_claude
+    cd "$BATS_TEST_TMPDIR/app"
+    CLAUDE_BIN=./claude run_counts
+    [ "$status" -eq 0 ]
+    grep -qx 'claude plugin test .' "$STUB_LOG"
+}
+
+@test "started by its bare name from inside ci/, it still runs from the root" {
+    cd "$WORK/ci"
+    run --separate-stderr bash test-counts
+    [ "$status" -eq 0 ]
+    [ "${lines[2]}" = "Release tests: 23 pass, 0 fail" ]
+}
+
+@test "outside a git clone it says so and runs no suite" {
+    rm -rf "$WORK/.git"
+    run_counts
+    [ "$status" -eq 2 ]
+    [[ $stderr == *"no git commit"* ]]
+    [ ! -s "$STUB_LOG" ]
+}
