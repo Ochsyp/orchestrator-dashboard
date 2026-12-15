@@ -71,6 +71,8 @@ All notable changes to this project are listed here. The format follows
   holding it up in "Needs you". The next read after that step is merged takes the wait away. A
   project with an open pull request of its own goes by its pull request instead (a version bump
   by Dependabot does not count), and a wait for a project not read yet still only "may" hold.
+- README names Linux next to Windows, and its install steps unpack the release with `unzip` on
+  Linux.
 
 ### Fixed
 

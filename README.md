@@ -12,7 +12,7 @@ answers, the requests, the checklists and the usage counts there.
 
 ## Requirements
 
-- Windows, with the Claude desktop app.
+- Windows or Linux, with the Claude desktop app.
 - Node.js, as `node` on the PATH: the page's helper and the usage counter run on it.
 - The GitHub CLI (`gh`), logged in, for pull requests, checks, merges and releases.
 - git, for the local branches of each project.
@@ -67,7 +67,8 @@ app has loaded the mod.
 Install a published release, checked before it is copied. Each release from
 1.0.2 on has the asset `orchestrator-dashboard-X.Y.Z.zip` and a
 `SHA256SUMS` for it (1.0.0 and 1.0.1 have no assets, so install those from the
-commit of their tag). `OWNER` stands for the repository's owner. In Git Bash:
+commit of their tag). `OWNER` stands for the repository's owner. In Git Bash on
+Windows, or in a shell on Linux:
 
 1. In a clone of this repository on an up-to-date `main` (its config and tools
    know the zip release), check the release, read-only. It must end with
@@ -90,17 +91,24 @@ commit of their tag). `OWNER` stands for the repository's owner. In Git Bash:
      --repo OWNER/orchestrator-dashboard
    ```
 
-3. Unpack the archive with Windows' own `tar.exe`, which every Windows 10 and 11
-   PC has and which reads zip archives. Git Bash's own `tar` does not, and Git
-   for Windows has no `unzip`, so call it by its full path:
+3. Unpack the archive. On Linux, with `unzip`:
+
+   ```sh
+   unzip -q FOLDER/orchestrator-dashboard-X.Y.Z.zip -d FOLDER
+   ```
+
+   On Windows, with Windows' own `tar.exe`, which every Windows 10 and 11 PC has
+   and which reads zip archives. Git Bash's own `tar` does not, and Git for
+   Windows has no `unzip`, so call it by its full path:
 
    ```sh
    "$SYSTEMROOT/System32/tar.exe" -xf FOLDER/orchestrator-dashboard-X.Y.Z.zip -C FOLDER
    ```
 
-   Its folder `orchestrator-dashboard-X.Y.Z` holds the five parts of the mod and
-   `orchestrator-dashboard-release.json`, which names the version, the tag and the
-   commit; `.claude-plugin/plugin.json` names the same version.
+   Both put the folder `orchestrator-dashboard-X.Y.Z` into `FOLDER`. It holds
+   the five parts of the mod and `orchestrator-dashboard-release.json`, which
+   names the version, the tag and the commit; `.claude-plugin/plugin.json` names
+   the same version.
 
 4. In the installed `dashboard` folder, replace the folders `hooks`, `server` and
    `types` whole, so that no file a release removed stays behind, and copy
