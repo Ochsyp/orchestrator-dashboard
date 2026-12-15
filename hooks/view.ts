@@ -1674,6 +1674,7 @@ export const alertWords = (state: AlertState, nowMs: number): string => {
 
   // Only what the app confirmed is claimed.
   if (state.way === 'push') return `${which} went out as a push, confirmed by the app.${answered(state)}`
+  if (state.way === 'present') return `${which} was not pushed: you were at the app.${answered(state)}`
 
   return `${which} was not sent: no push (${state.push ?? 'not said why'}).${answered(state)}`
 }
@@ -1690,6 +1691,16 @@ export const alertsLine = (state: AlertState | null, nowMs: number): { text: str
   const said = state.isTest === true ? answered(state) : ''
 
   if (state.way === 'push') return { text: `${which}, sent as a push; the app confirmed it.${said}`, tone: 'dim' }
+  // The test button is clicked at the app, so its push is skipped: the foot
+  // says how to test the phone instead.
+  if (state.way === 'present') {
+    const how =
+      state.isTest === true
+        ? 'the app sends no push while you are at it. To test your phone, send one while you are away from the app, from your phone.'
+        : 'you were at the app.'
+
+    return { text: `${which}, not pushed: ${how}${said}`, tone: 'dim' }
+  }
 
   return { text: `${which}, not sent to your phone: ${why(state.push)}.${said}`, tone: 'warn' }
 }

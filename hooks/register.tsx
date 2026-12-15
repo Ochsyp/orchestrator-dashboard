@@ -183,9 +183,12 @@ const LEAN_TEXTS: readonly string[] = [
 const SUMMARY_MAX = 6000
 const QUIET_TEXT = 'Wake-ups are off: the dashboard will not wake this session by itself.'
 const WAKE_TEXT = 'Wake-ups are on.'
+// The app sends no push while the user is at it. The user watches the page
+// inside the app, so this is the usual case, and no fault.
+const AT_APP = 'you were at the app'
 // Why the app's push tool sent nothing, by its record's `disabledReason`.
 const PUSH_REASONS: Record<string, string> = {
-  user_present: 'you were at the app',
+  user_present: AT_APP,
   config_off: 'push notifications are off in the app',
   no_transport: 'the app had no way to send it',
 }
@@ -597,14 +600,15 @@ const pushReason = (pushed: ToolCallResult): string | null => {
   if (record.localSent === true) return 'the app showed it on this PC only'
 
   // A build that answers in words alone still says this one plainly.
-  return /terminal is active/i.test(pushed.text ?? '') ? 'you were at the app' : 'the app did not confirm it'
+  return /terminal is active/i.test(pushed.text ?? '') ? AT_APP : 'the app did not confirm it'
 }
 
 // Tells the user that something waits, on the phone only: the user wants no
 // alert on the desktop (2026-12-15). The app's push tool reaches the phone
 // while Remote Control is connected. A push the app does not confirm makes
-// the page say that alerts are not arriving, and why. An alert that cannot
-// be sent must never stop the dashboard.
+// the page say that alerts are not arriving, and why; one it skipped because
+// the user is at the app does not. An alert that cannot be sent must never
+// stop the dashboard.
 // `project` is given by an alert that names what waits for a project (a
 // question, hand work, a ready pull request). It is remembered with its
 // time, so that the card turning to "your turn" for that same thing a
@@ -637,14 +641,17 @@ const alert = async (
   mine.alertState = {
     at,
     title,
-    way: push === null ? 'push' : 'none',
+    way: push === null ? 'push' : push === AT_APP ? 'present' : 'none',
     push,
     ...(pushSaid === '' ? {} : { answer: pushSaid }),
   }
   // Remembered so the page can say that alerts are not arriving, and why,
   // instead of the user finding out by missing one. The page learns of a
   // change at once, not with the next refresh.
-  const problem = push === null ? null : `the push to your phone was not sent (${push})`
+  // A push skipped at the app says nothing about the phone: a warning that
+  // stands stays, and none is raised.
+  const problem =
+    push === null ? null : push === AT_APP ? mine.alertProblem : `the push to your phone was not sent (${push})`
   const hasChanged = problem !== mine.alertProblem
   mine.alertProblem = problem
   if (hasChanged) await publish($, mine).catch(() => {})

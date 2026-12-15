@@ -14,8 +14,9 @@ All notable changes to this project are listed here. The format follows
 ### Changed
 
 - Alerts go to the phone only: no alert shows a banner on this PC any more. A push the app does
-  not confirm makes the page say that alerts are not reaching you, and why. Send a test alert
-  tests the push to the phone.
+  not confirm makes the page say that alerts are not reaching you, and why; a push the app skips
+  while you are at it is said plainly, not as a warning. Send a test alert tests the push to the
+  phone.
 
 ### Fixed
 

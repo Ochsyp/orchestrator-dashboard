@@ -347,11 +347,12 @@ export type AppSession = {
 export type SessionsReport = { at: number; sessions: AppSession[]; wasRestored?: true }
 
 // How the last alert went. Alerts go to the phone only: `push` is null when
-// the app confirmed the push, and says why not otherwise.
+// the app confirmed the push, and says why not otherwise. `present` is a push
+// the app skipped because the user was at it, which is no fault.
 export type AlertState = {
   at: number
   title: string
-  way: 'push' | 'none'
+  way: 'push' | 'present' | 'none'
   push: string | null
   // What the app's push tool answered, on one line of at most 100
   // characters, so nobody has to guess; absent when it answered nothing.
