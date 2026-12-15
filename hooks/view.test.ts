@@ -1993,7 +1993,7 @@ test('an alert the app did not push because the user was at it is said plainly, 
   })
   const test = alertAt({ way: 'present', push: 'you were at the app', title: 'Test alert', isTest: true })
   expect(boardView(board({ alert: test }), NOW).alerts).toEqual({
-    text: 'Last alert: "Test alert", 4 min ago, not pushed: the app sends no push while you are at it. To test your phone, send one while you are away from the app, from your phone.',
+    text: 'Last alert: "Test alert", 4 min ago, not pushed: the app sends no push while you are at it. To test your phone, ask the orchestrator for a test push while you are away from the app.',
     tone: 'dim',
   })
 })

@@ -3884,7 +3884,7 @@ test('a test alert sent while the user is at the app says that the app sends no 
   await w.click({ type: 'testAlert' })
 
   expect(w.lastView()?.alerts).toEqual({
-    text: `Last alert: "Test alert", now, not pushed: the app sends no push while you are at it. To test your phone, send one while you are away from the app, from your phone. The app answered: "${AT_THE_APP}"`,
+    text: `Last alert: "Test alert", now, not pushed: the app sends no push while you are at it. To test your phone, ask the orchestrator for a test push while you are away from the app. The app answered: "${AT_THE_APP}"`,
     tone: 'dim',
     testWaitMs: 30_000,
   })
