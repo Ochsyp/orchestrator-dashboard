@@ -89,23 +89,27 @@ keeps the old private flag. Then that pull request merges before anything else: 
 
 ## Checks
 
-The mod's own tests need the Claude app's test runner, which GitHub's runners do not have, so they
-run only on a PC with the app. The helper's tests (`server/*.test.mjs`) run with Node;
-`claude plugin test` does not run them. The tests of the release hooks (`tests/release.bats`) run
-with bats, which `.github/standard/bin/install-tools bats` installs. Run all of them on a PC with
-the app before every pull request, from the repository root, one after the other:
+No CI job runs the plugin tests (`claude plugin test .`): they need the Claude app's test runner,
+which GitHub's runners do not have. The helper's tests (`server/*.test.mjs`) run with Node;
+`claude plugin test` does not run them. The tests in `tests/` run with bats; where it is
+missing, `PATH="$(.github/standard/bin/install-tools bats):$PATH"` installs it and puts it on
+`PATH`. Before every pull request, on a PC with the app, run all three suites and validate the
+mod from the repository root:
 
 ```sh
-claude plugin test .
+ci/test-counts
 claude plugin validate .
-node --test server/*.test.mjs
-bats tests/
 ```
 
-Every test must pass; none may be skipped. CI's `test` stage (`ci/test`, the one stage in
-`CI_STAGES`) runs the helper's tests and the release hooks' tests again, but not the mod's own.
-CI also runs the standard's checks, the privacy rules and the secret scan; run the standard's
-checks here too, so that a problem shows before the push:
+`ci/test-counts` runs `claude plugin test .`, `node --test server/*.test.mjs` and `bats tests/`
+one after the other, with `claude` from `CLAUDE_BIN` or else from `PATH`. It fails when a test
+fails or is skipped. Paste its last three lines, its only output on stdout, into the pull
+request's text. When a review fix adds a commit, run it again and give the lines for the final
+commit.
+
+CI's `test` stage (`ci/test`, the one stage in `CI_STAGES`) runs the helper's tests and the bats
+tests again. CI also runs the standard's checks, the privacy rules and the secret scan; run the
+standard's checks here too, so that a problem shows before the push:
 
 ```sh
 sh .github/standard/bin/standard-check --local

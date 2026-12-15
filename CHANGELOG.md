@@ -48,6 +48,10 @@ All notable changes to this project are listed here. The format follows
   pass for a line of the dashboard's own; a text over 300 characters is cut, and `read` with
   `step` gives that step in full. For this the kept list of a chain also keeps the last 5 lines
   of each run. At a gate, the tool's answer and the queue say to read the chain back first.
+- `ci/test-counts` runs the plugin, helper and release tests one after the other and ends with
+  three lines for a pull request's text, such as "Plugin tests: 942 pass, 0 fail (commit
+  abc1234; no CI job runs them)". It fails when a test fails or is skipped. CONTRIBUTING.md,
+  Checks, asks for these lines in every pull request, again for the final commit.
 
 ### Changed
 
