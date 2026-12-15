@@ -145,6 +145,10 @@ const world = (
     rateLimits?: { kind: string; percentUsed: number; resetsAt?: string }[]
     // The user folder Windows names. Without it: the made-up user's.
     userProfile?: string
+    // The user folder Linux and macOS name. Without it: none. The tests use
+    // the made-up /u/alex, a path the privacy check does not take for a
+    // user's own.
+    home?: string
   } = {},
 ) => {
   // What a test can change while it runs.
@@ -196,7 +200,9 @@ const world = (
   const said: string[] = []
   let wake: () => void = () => {}
   let letFirstReadGo: () => void = () => {}
-  mock.env(on, { USERPROFILE: options.userProfile ?? 'C:/Users/alex' })
+  const env: Record<string, string> = { USERPROFILE: options.userProfile ?? 'C:/Users/alex' }
+  if (options.home !== undefined) env.HOME = options.home
+  mock.env(on, env)
 
   // The prompts a busy session has not taken yet, each with the way to
   // answer the call that handed it over.
@@ -5854,7 +5860,7 @@ test('without a user folder the dashboard does not start, and says why', async (
   const w = await started($, on, { store: { active: ['session-2'] }, userProfile: '' })
 
   expect((await run($, w, '')).text).toBe(
-    'The dashboard cannot start: Windows names no user folder (USERPROFILE is empty), so it cannot find .claude/orchestrator.',
+    'The dashboard cannot start: the system names no user folder (USERPROFILE and HOME are empty), so it cannot find .claude/orchestrator.',
   )
   await w.clock.settle()
   expect(w.seen.spawned).toBe(0)
@@ -5869,8 +5875,30 @@ test('a session that had the dashboard on does not start it without a user folde
   expect(w.seen.spawned).toBe(0)
   expect(w.seen.gh).toBe(0)
   expect(w.seen.status.at(-1)).toBe(
-    'The dashboard cannot start: Windows names no user folder (USERPROFILE is empty), so it cannot find .claude/orchestrator.',
+    'The dashboard cannot start: the system names no user folder (USERPROFILE and HOME are empty), so it cannot find .claude/orchestrator.',
   )
+})
+
+test('on Linux the user folder comes from HOME, and the dashboard starts', async ($, on) => {
+  const counted = JSON.stringify({ version: 1, updatedAt: 0, buckets: [] })
+  const w = await started($, on, { ...ACTIVE, counted, userProfile: '', home: '/u/alex' })
+
+  expect(w.seen.spawned).toBe(1)
+  expect(w.seen.counts[0]?.slice(2, 8)).toEqual([
+    '--plan',
+    '/u/alex/.claude/orchestrator/plan.json',
+    '--transcripts',
+    '/u/alex/.claude/projects',
+    '--out',
+    '/u/alex/.claude/orchestrator/projects',
+  ])
+})
+
+test('where both name a user folder, the one Windows names wins', async ($, on) => {
+  const counted = JSON.stringify({ version: 1, updatedAt: 0, buckets: [] })
+  const w = await started($, on, { ...ACTIVE, counted, home: '/u/alex' })
+
+  expect(w.seen.counts[0]?.[3]).toBe('C:/Users/alex/.claude/orchestrator/plan.json')
 })
 
 test('a command that fails inside the dashboard answers in plain words', async ($, on) => {
