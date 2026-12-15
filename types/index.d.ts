@@ -346,24 +346,18 @@ export type AppSession = {
 // started: it is from before that start and may no longer be true.
 export type SessionsReport = { at: number; sessions: AppSession[]; wasRestored?: true }
 
-// How the last alert went. `push` and `desktop` are null when that way took
-// it, and say why not otherwise; the desktop way is only tried when the push
-// did not go out, so it is also null when it was not needed.
+// How the last alert went. Alerts go to the phone only: `push` is null when
+// the app confirmed the push, and says why not otherwise.
 export type AlertState = {
   at: number
   title: string
-  way: 'push' | 'desktop' | 'none'
+  way: 'push' | 'none'
   push: string | null
-  desktop: string | null
   // What the app's push tool answered, on one line of at most 100
   // characters, so nobody has to guess; absent when it answered nothing.
   answer?: string
   // Set on a test alert from the page, whose foot then shows `answer`.
   isTest?: true
-  // When the push went out but the app showed nothing on this PC (it can
-  // push to the phone only): "shown" when the desktop banner was raised as
-  // well, else why not. Absent when it was not needed.
-  here?: string
 }
 
 // A question only the user can answer, shown on the page with buttons.

@@ -183,13 +183,6 @@ const LEAN_TEXTS: readonly string[] = [
 const SUMMARY_MAX = 6000
 const QUIET_TEXT = 'Wake-ups are off: the dashboard will not wake this session by itself.'
 const WAKE_TEXT = 'Wake-ups are on.'
-// Why the app did not raise a notification, in plain words.
-const ALERT_REASONS: Record<string, string> = {
-  disabled: 'notifications are switched off in Claude',
-  'no-channel': 'Claude has no notification channel set',
-  'no-surface': 'this session has no window that can show notifications',
-  refused: 'a notification hook refused it',
-}
 // Why the app's push tool sent nothing, by its record's `disabledReason`.
 const PUSH_REASONS: Record<string, string> = {
   user_present: 'you were at the app',
@@ -321,6 +314,9 @@ type Live = {
   listEnds: ListEnd[]
   chainCounter: number
   lastStepClickAt: number | null
+  // The lists the start opened, and when, until the first refresh that reads
+  // the plan writes their history and alerts the user; null when none waits.
+  openedAtStart: { at: number; opened: { list: Checklist }[] } | null
   // Steps whose command the session was asked to type, as "checklist:step":
   // when the user clicked, and when the session said it starts typing (null
   // until then). A step in here takes no second Run click.
@@ -437,6 +433,7 @@ const idle = (): Live => ({
   listEnds: [],
   chainCounter: 0,
   lastStepClickAt: null,
+  openedAtStart: null,
   running: {},
   lateRuns: {},
   savedTexts: {},
@@ -583,51 +580,31 @@ const pushedWords = (pushed: ToolCallResult): string => {
   }
 }
 
-// Null when the push went out, else why not. The engine's types give the
-// tool's record as `{ pushSent, localSent, disabledReason }`, and only a
-// true there is taken for sent: an answer that merely lacked "not sent" once
-// passed for sent, and the desktop way never ran (2026-11-25).
+// Null when the push reached the phone, else why not. The engine's types
+// give the tool's record as `{ pushSent, localSent, disabledReason }`, and
+// only `pushSent: true` is taken for sent: an answer that merely lacked "not
+// sent" once passed for sent (2026-11-25), and `localSent` alone is a
+// notification on this PC, not on the phone.
 const pushReason = (pushed: ToolCallResult): string | null => {
   if (pushed.deny !== undefined) return 'the app refused it'
   if (pushed.isError === true) return 'the push tool failed'
 
   const record: { pushSent?: unknown; localSent?: unknown; disabledReason?: unknown } =
     typeof pushed.result === 'object' && pushed.result !== null ? pushed.result : {}
-  if (record.pushSent === true || record.localSent === true) return null
+  if (record.pushSent === true) return null
   const known = typeof record.disabledReason === 'string' ? PUSH_REASONS[record.disabledReason] : undefined
   if (known !== undefined) return known
+  if (record.localSent === true) return 'the app showed it on this PC only'
 
   // A build that answers in words alone still says this one plainly.
   return /terminal is active/i.test(pushed.text ?? '') ? 'you were at the app' : 'the app did not confirm it'
 }
 
-// True when the app says it showed the alert on this PC. The desktop app can
-// push to the phone alone ("Mobile push requested.", localSent false), and
-// then the PC needs its own banner (2026-11-25).
-const isShownHere = (pushed: ToolCallResult): boolean =>
-  typeof pushed.result === 'object' && pushed.result !== null && (pushed.result as { localSent?: unknown }).localSent === true
-
-// The app refuses a notification key longer than 64 characters or with
-// hidden characters or spaces, and a ready key of a long repo name with a
-// full commit id outgrows it. Only the banner's key is cut, so the stored
-// key stays whole. A trailing 40-character commit id shrinks to its first 12,
-// which keeps commits apart; anything still too long keeps its first 64.
-export const notifyKey = (key: string): string => {
-  const plain = key.replace(/[\s\p{C}]+/gu, '-')
-  const short = plain.length > 64 ? plain.replace(/([0-9a-f]{12})[0-9a-f]{28}$/, '$1') : plain
-  // A cut through a surrogate pair leaves half of it, a hidden character.
-  const cut = short.slice(0, 64).replace(/[\uD800-\uDBFF]$/, '')
-
-  return cut === '' ? 'alert' : cut
-}
-
-// Tells the user that something waits. The app's own push tool comes first:
-// it reaches the desktop and, while Remote Control is connected, the phone.
-// The push counts as sent only when its record says so (`pushSent` or
-// `localSent`); anything else, the user being at the app included, makes the
-// desktop notification the second way. A push the app did not also show on
-// this PC gets the desktop banner too, so the PC is never left silent. An
-// alert that cannot be raised must never stop the dashboard.
+// Tells the user that something waits, on the phone only: the user wants no
+// alert on the desktop (2026-12-15). The app's push tool reaches the phone
+// while Remote Control is connected. A push the app does not confirm makes
+// the page say that alerts are not arriving, and why. An alert that cannot
+// be sent must never stop the dashboard.
 // `project` is given by an alert that names what waits for a project (a
 // question, hand work, a ready pull request). It is remembered with its
 // time, so that the card turning to "your turn" for that same thing a
@@ -637,14 +614,12 @@ const alert = async (
   mine: Live,
   text: string,
   title: string,
-  key: string,
   project?: string,
 ): Promise<void> => {
   const at = await $.clock.now().catch(() => mine.alertState?.at ?? 0)
   if (project !== undefined) mine.alertedFor = { ...mine.alertedFor, [project]: at }
   let push: string | null = 'the app has no push tool in this session'
   let pushSaid = ''
-  let isHere = false
   try {
     const pushed = await $.tool.call({
       tool: 'PushNotification',
@@ -653,40 +628,23 @@ const alert = async (
     } as never)
     pushSaid = answerLine(pushedWords(pushed))
     push = pushReason(pushed)
-    isHere = isShownHere(pushed)
   } catch (caught) {
     // No push tool in this session (the call rejects): the reason above stands.
     pushSaid = answerLine(caught instanceof Error ? caught.message : String(caught))
   }
-  // Null when the banner was raised, else why not; undefined when not tried.
-  let desktop: string | null | undefined
-  if (!isHere) {
-    try {
-      const raised = await $.ui.notify(text, { title, key: notifyKey(key) })
-      desktop = raised.isSent ? null : (ALERT_REASONS[raised.reason] ?? raised.reason)
-    } catch (caught) {
-      desktop = String(caught).slice(0, 120)
-    }
-  }
-  const way = push === null ? 'push' : desktop === null ? 'desktop' : 'none'
-  // After a push to the phone only, the banner here is extra: its outcome is
-  // told beside the push, and never counts as a failure of the alert.
-  const here = push === null && desktop !== undefined ? { here: desktop ?? 'shown' } : {}
-  // Kept for the `queue` tool: the orchestrator cannot see a banner or a
-  // phone, and reads there whether alerts arrive.
+  // Kept for the `queue` tool: the orchestrator cannot see the phone, and
+  // reads there whether alerts arrive.
   mine.alertState = {
     at,
     title,
-    way,
+    way: push === null ? 'push' : 'none',
     push,
-    desktop: push === null ? null : (desktop ?? null),
-    ...here,
     ...(pushSaid === '' ? {} : { answer: pushSaid }),
   }
   // Remembered so the page can say that alerts are not arriving, and why,
   // instead of the user finding out by missing one. The page learns of a
   // change at once, not with the next refresh.
-  const problem = way === 'none' ? `${desktop}; the push was not sent either (${push})` : null
+  const problem = push === null ? null : `the push to your phone was not sent (${push})`
   const hasChanged = problem !== mine.alertProblem
   mine.alertProblem = problem
   if (hasChanged) await publish($, mine).catch(() => {})
@@ -713,7 +671,7 @@ const alertReady = async ($: EngineInterface, mine: Live, board: Dashboard): Pro
       // Kept so that a restart does not announce it again; an alert that
       // cannot be kept is raised all the same.
       await $.store.set('alerted', mine.alerted).catch(() => {})
-      await alert($, mine, `${row.repo} #${pull.pr.number} is ready to merge`, 'Ready to merge', key, row.repo)
+      await alert($, mine, `${row.repo} #${pull.pr.number} is ready to merge`, 'Ready to merge', row.repo)
     }
   }
 }
@@ -1505,6 +1463,8 @@ const refresh = async ($: EngineInterface, mine: Live, isUrgent = false): Promis
     }
     mine.plan = parsed
     mine.planError = null
+    await announceOpenedAtStart($, mine)
+    if (live !== mine) return
     // A priority for a project that left the plan is dropped.
     const kept = Object.fromEntries(
       Object.entries(mine.priorities).filter(([repo]) =>
@@ -1673,8 +1633,8 @@ const holdAllClick = async ($: EngineInterface, mine: Live, isOn: boolean): Prom
   quietly(tellHold($, changed.lines))
 }
 
-// The user asks for a test alert, to see where alerts arrive. It goes the
-// way every alert goes, and the page's foot then says how it went.
+// The user asks for a test alert, to see whether alerts reach the phone. It
+// goes the way every alert goes, and the page's foot then says how it went.
 // A click within the 30 seconds is not taken; the board goes out anyway, so
 // the page learns from it how long the next one waits and claims nothing.
 const testAlertClick = async ($: EngineInterface, mine: Live): Promise<void> => {
@@ -1687,9 +1647,9 @@ const testAlertClick = async ($: EngineInterface, mine: Live): Promise<void> => 
   }
 
   mine.testAlertAt = now
-  await alert($, mine, 'This is a test alert from your dashboard.', 'Test alert', `test-${now}`)
+  await alert($, mine, 'This is a test alert from your dashboard.', 'Test alert')
   // Marked so the page's foot shows what the app answered: the user clicked
-  // to find out where alerts land.
+  // to find out whether alerts arrive.
   if (mine.alertState !== null) mine.alertState = { ...mine.alertState, isTest: true }
   await publish($, mine).catch(() => {})
 }
@@ -1884,8 +1844,23 @@ const alertOpened = async (
   if (mine.lastStepClickAt !== null && now - mine.lastStepClickAt < OWN_CLICK_MS) return
 
   for (const { list } of opened) {
-    await alert($, mine, `${list.project}: ${list.title}`, 'Your steps', `steps-${list.id}`, list.project)
+    await alert($, mine, `${list.project}: ${list.title}`, 'Your steps', list.project)
   }
+}
+// The lists the start opened get what a list opened during a run gets, once
+// the plan is read. The lists are saved after the history line, so a stop in
+// between writes the line again at the next start rather than never.
+const announceOpenedAtStart = async ($: EngineInterface, mine: Live): Promise<void> => {
+  const started = mine.openedAtStart
+  if (started === null) return
+
+  mine.openedAtStart = null
+  // A list closed since the start is not announced.
+  const opened = started.opened.filter(({ list }) => mine.checklists.some(one => one.id === list.id))
+  await rememberOpened($, mine, opened, started.at)
+  await saveLists($, mine)
+  await publish($, mine).catch(() => {})
+  await alertOpened($, mine, opened, await $.clock.now())
 }
 const stepCount = (list: Checklist): string => `${list.steps.length} step${list.steps.length === 1 ? '' : 's'}`
 
@@ -2270,7 +2245,7 @@ const postChainCall = async (
   await afterChange()
   const head = posted.lists[0]
   if (head !== undefined) {
-    await alert($, mine, `${head.project}: ${head.title}`, 'Your steps', `steps-${head.id}`, head.project)
+    await alert($, mine, `${head.project}: ${head.title}`, 'Your steps', head.project)
   }
   const ids = posted.lists.map(one => one.id)
   const gates = posted.lists.flatMap((one, index) => {
@@ -3555,9 +3530,13 @@ const start = async ($: EngineInterface, isAppStart = false): Promise<void> => {
   // asked for before the app stopped is not waited for again.
   const restored = restoreChecklists(lists, null, listCounter)
   // A list whose list before it was finished while the app stopped opens now.
-  const moved = advance(restored.held, restoreEnds(ends), await $.clock.now())
+  // Its history line needs the plan, which the first refresh reads: that
+  // refresh writes the line, saves the lists and alerts the user.
+  const startedAt = await $.clock.now()
+  const moved = advance(restored.held, restoreEnds(ends), startedAt)
   mine.checklists = moved.held
   mine.listEnds = moved.ends
+  mine.openedAtStart = moved.opened.length === 0 ? null : { at: startedAt, opened: moved.opened }
   mine.checklistCounter = restored.counter
   // The chain counter never falls behind a chain that is still known.
   mine.chainCounter = Math.max(
@@ -3936,7 +3915,7 @@ export const register: Register = on => {
       const lastFor = turnedToUser === null ? undefined : mine.alertedFor[turnedToUser.project]
       const isSaidAlready = lastFor !== undefined && now - lastFor < QUIET_AFTER_ALERT_MS
       if (turnedToUser !== null && !isSaidAlready) {
-        await alert($, mine, `${turnedToUser.project}: ${turnedToUser.text}`, 'Your turn', `you-${turnedToUser.project}-${now}`)
+        await alert($, mine, `${turnedToUser.project}: ${turnedToUser.text}`, 'Your turn')
       }
 
       return { result: done.answer }
@@ -4182,7 +4161,7 @@ export const register: Register = on => {
       }
       await remember($, mine, list.project, 'note', `Steps for you: "${list.title}" (${count})`, now)
       await afterChange()
-      await alert($, mine, `${list.project}: ${list.title}`, 'Your steps', `steps-${list.id}`, list.project)
+      await alert($, mine, `${list.project}: ${list.title}`, 'Your steps', list.project)
 
       return { result: `Checklist ${list.id} is on the dashboard: "${list.title}", ${count}.` }
     }).catch(($, e, next) => (next.called ? next(e) : { deny: FAILED_CALL }))
@@ -4227,7 +4206,6 @@ export const register: Register = on => {
           mine,
           'Every working session has saved or stopped.',
           'Safe to restart now',
-          `restart-${marked.held.askedAt}`,
         )
       }
 
@@ -4425,7 +4403,6 @@ export const register: Register = on => {
         mine,
         `${opened.decision.project === NO_PROJECT ? 'Dashboard' : opened.decision.project}: ${opened.decision.question}`,
         'Decision needed',
-        opened.decision.id,
         opened.decision.project === NO_PROJECT ? undefined : opened.decision.project,
       )
 

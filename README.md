@@ -53,7 +53,7 @@ Every button that changes something:
   hand a text to the managing session as a prompt.
 - **Take it** tells the managing session to carry out an idea a project offered;
   **Not now** sets it aside.
-- **Send a test alert** sends an alert, to see where alerts arrive.
+- **Send a test alert** sends an alert to your phone, to see whether alerts arrive there.
 
 ## Install
 

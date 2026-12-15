@@ -166,7 +166,7 @@ const world = (
     // How long GitHub takes to answer the minute read from now on.
     ghDelayMs: undefined as number | undefined,
     // How the app's push tool answers.
-    push: 'active' as 'active' | 'sent' | 'phone' | 'none' | 'denied' | 'unconfirmed' | 'rambling',
+    push: 'active' as 'active' | 'sent' | 'phone' | 'local' | 'none' | 'denied' | 'unconfirmed' | 'rambling',
     // What plan.json holds from now on, in place of the next text of `plans`.
     plan: undefined as string | undefined,
   }
@@ -270,6 +270,10 @@ const world = (
     // with nothing shown on this PC.
     if (knobs.push === 'phone') {
       return { result: { message, pushSent: true, localSent: false }, text: 'Mobile push requested.' } as never
+    }
+    // A notification shown on this PC alone, with no push to the phone.
+    if (knobs.push === 'local') {
+      return { result: { message, pushSent: false, localSent: true }, text: 'Notification shown.' } as never
     }
     if (knobs.push === 'unconfirmed' || knobs.push === 'rambling') {
       const said = knobs.push === 'unconfirmed' ? 'Mobile push requested.' : `Queued\n\nfor   later. ${'x'.repeat(200)}`
@@ -3809,7 +3813,7 @@ test('an alert goes out as a push the app confirms, and never as a desktop banne
 test('no alert raises a desktop banner, whatever the push tool answers', async ($, on) => {
   const w = await started($, on)
 
-  for (const answer of ['active', 'sent', 'phone', 'none', 'denied', 'unconfirmed', 'rambling'] as const) {
+  for (const answer of ['active', 'sent', 'phone', 'local', 'none', 'denied', 'unconfirmed', 'rambling'] as const) {
     w.pushSays(answer)
     await tool($, w, 'decide', { ...decision, question: `Approve it (${answer})?` })
     await w.clock.settle()
@@ -3818,7 +3822,7 @@ test('no alert raises a desktop banner, whatever the push tool answers', async (
   await w.click({ type: 'testAlert' })
   await w.clock.settle()
 
-  expect(w.seen.alerts.map(one => one.title)).toEqual([...Array(7).fill('Decision needed'), 'Your steps', 'Test alert'])
+  expect(w.seen.alerts.map(one => one.title)).toEqual([...Array(8).fill('Decision needed'), 'Your steps', 'Test alert'])
   expect(w.seen.notices).toEqual([])
 })
 
@@ -3870,6 +3874,17 @@ test('a push the app does not confirm counts as not sent', async ($, on) => {
 
   expect(await alertsLine($, w)).toBe(
     'Alerts: the last one ("Decision needed", now) was not sent: no push (the app did not confirm it). The app answered: "Mobile push requested."',
+  )
+})
+
+test('a notification the app shows on this PC only is no push to the phone', async ($, on) => {
+  const w = await started($, on)
+  w.pushSays('local')
+
+  await tool($, w, 'decide', decision)
+
+  expect(await alertsLine($, w)).toBe(
+    'Alerts: the last one ("Decision needed", now) was not sent: no push (the app showed it on this PC only). The app answered: "Notification shown."',
   )
 })
 
