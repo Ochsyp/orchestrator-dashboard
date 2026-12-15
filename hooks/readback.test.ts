@@ -61,7 +61,7 @@ test('a chain reads back in order: each list with its state, the kept list with 
     '    The user\'s answer: "disk-one"',
     '  Step 2, done: "List it."',
     '    Command: "ls -l"',
-    '    Run, typed into the Terminal panel, 6 min ago, last 3 of 4 lines: ["a","b","c"]',
+    '    Run, typed into the Terminal panel, 6 min ago, last 3 lines: ["a","b","c"]',
     '  Step 3, skipped: "Label it."',
     '    The user wrote under "Did not work": "No label left."',
     '    Your note: "Any label will do."',
@@ -143,8 +143,25 @@ test('one step reads back in full: its text, answer, notes and every kept line o
     '  "List it."',
     '    Command: "ls -l"',
     '    Your note: "Look at line 20."',
-    `    Run, exit code 2, 2 min ago, last 20 of 20 lines: ${JSON.stringify(tail)}`,
+    `    Run, exit code 2, 2 min ago, last 20 lines: ${JSON.stringify(tail)}`,
   ])
+})
+
+test('an answer shows only on a done step: a step set back waits for a new one', () => {
+  const steps: HandStep[] = [{ ...KEPT_STEPS[0] as HandStep, state: 'current' }]
+  const text = textOf(read({ id: 'c2', step: 1 }, [WAITING], [OLD, { ...KEPT, steps }]))
+
+  expect(text).not.toContain('disk-one')
+  expect(textOf(read({ id: 'q1' }, [WAITING], [OLD, { ...KEPT, steps }]))).not.toContain('disk-one')
+})
+
+test('run lines are quoted with every character that could break a line or turn it around escaped', () => {
+  const tail = ['a\u0085b', 'c\u202ed', 'e\u2028f']
+  const steps: HandStep[] = [{ ...KEPT_STEPS[1] as HandStep, result: { exitCode: 0, tail, at: NOW } }]
+  const text = textOf(read({ id: 'c2', step: 1 }, [WAITING], [OLD, { ...KEPT, steps }]))
+
+  expect(text).not.toMatch(/[\u0085\u202e\u2028]/)
+  expect(text).toContain('["a\\u0085b","c\\u202ed","e\\u2028f"]')
 })
 
 test('one list reads back alone: an open or waiting one with its steps, an ended one as kept', () => {

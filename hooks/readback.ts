@@ -20,10 +20,14 @@ const STATE_WORDS: Record<HandStep['state'], string> = {
 }
 const MORE = 'Read one step in full with id, step and read true.'
 
-// JSON keeps a line break as \n; the two Unicode line separators it lets
-// through are escaped too, since some readers break the line at them.
+// JSON keeps a line break as \n. What it lets through that some readers
+// break a line at, or that turns the reading order around, is escaped too:
+// run lines are kept as the terminal printed them.
 const escapeSeparators = (json: string): string =>
-  json.replace(/[\u2028\u2029]/g, char => `\\u${char.charCodeAt(0).toString(16)}`)
+  json.replace(
+    /[\u0085\u2028\u2029\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g,
+    char => `\\u${char.charCodeAt(0).toString(16).padStart(4, '0')}`,
+  )
 const quote = (text: string): string => escapeSeparators(JSON.stringify(text))
 
 const shortQuote = (text: string, where: string | null): string => {
@@ -37,7 +41,7 @@ const runWords = (result: NonNullable<HandStep['result']>, nowMs: number, isShor
   const how = result.exitCode === null ? 'typed into the Terminal panel' : `exit code ${result.exitCode}`
   const lines = isShort ? result.tail.slice(-SHORT_TAIL) : result.tail
 
-  return `Run, ${how}, ${age(result.at, nowMs)}, last ${lines.length} of ${result.tail.length} lines: ${escapeSeparators(JSON.stringify(lines))}`
+  return `Run, ${how}, ${age(result.at, nowMs)}, last ${lines.length} line${lines.length === 1 ? '' : 's'}: ${escapeSeparators(JSON.stringify(lines))}`
 }
 
 // One step, its text first and under it what was answered and noted.
@@ -50,7 +54,8 @@ const stepLines = (step: HandStep, number: number, nowMs: number, where: string 
     ...(step.command === undefined
       ? []
       : [`  Command${step.where === undefined ? '' : ` (${step.where})`}: ${quote(step.command)}`]),
-    ...(step.answer === undefined ? [] : [`  The user's answer: ${shortQuote(step.answer, where)}`]),
+    // A step set back keeps its old answer in the store; it waits for a new one.
+    ...(step.answer === undefined || step.state !== 'done' ? [] : [`  The user's answer: ${shortQuote(step.answer, where)}`]),
     ...(step.userNote === undefined ? [] : [`  The user wrote under "Did not work": ${shortQuote(step.userNote, where)}`]),
     ...(step.note === undefined ? [] : [`  Your note: ${quote(step.note)}`]),
     ...(step.result === undefined ? [] : [`  ${runWords(step.result, nowMs, isShort)}`]),
