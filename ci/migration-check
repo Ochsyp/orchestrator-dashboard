@@ -1,13 +1,13 @@
 #!/bin/bash
 # Checks that the Migration entry of the release that waits to be published fits what changed
-# since the newest tag (CONTRIBUTING.md, Checks). The app reads hooks/, server/, types/,
-# tsconfig.json and .claude-plugin/ only when it starts, so a change there needs a restart; a
-# change of server/page.html needs a page reload, and only such a change does.
+# since the newest tag (CONTRIBUTING.md, Checks). The app reads hooks/, server/ apart from
+# page.html, types/, tsconfig.json and .claude-plugin/ only when it starts, so a change there
+# needs a restart; a change of server/page.html needs a page reload, and only such a change does.
 # The entry asks for a restart when it says "restart" and not "no restart", and for a reload
 # when it says "reload" and not "no reload", in any case and across line breaks.
 # Exit 0 when the entry fits or no release waits (stdout says which; a restart named without
 # need is a warning on stderr); 1 when it does not fit (stderr names the rule and the first file);
-# 2 when it cannot run: no git repository, release-meta refuses, or no earlier tag.
+# 2 when it cannot run: no git repository, release-meta refuses, no earlier tag, or no jq.
 set -uo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.." || exit 2
@@ -19,8 +19,9 @@ cannot() {
 if ! tags=$(git tag --list 'v*'); then
     cannot 'cannot read the tags: is this a git repository?'
 fi
-# Only the state is wanted here, so release-meta's notices are dropped. With --event pull_request, entries under [Unreleased] while a
-# release waits are a notice, not a refusal; release-meta's own rules are the standard's check.
+# Only the state is wanted, so release-meta's notices are dropped. With --event pull_request,
+# entries under [Unreleased] while a release waits are a notice, not a refusal: release-meta's
+# own rules are the standard's check, not this one.
 if ! meta=$(env -u BASE bash .github/standard/bin/release-meta check --event pull_request \
     <<< "$tags" 2>&1); then
     printf '%s\n' "$meta" >&2
@@ -36,14 +37,16 @@ fi
 [[ -n $since ]] || cannot "$version waits, but there is no earlier tag to compare it with"
 
 # Both trees, not the history between them, so a shallow clone with its tags is enough.
-# --no-renames lists a moved file under its old name too.
-if ! changed=$(git diff --no-renames --name-only "$since" HEAD --); then
+# --no-renames lists a moved file under its old name too; quotePath off keeps a name with
+# non-ASCII bytes unquoted, so the patterns below still match it.
+if ! changed=$(git -c core.quotePath=false diff --no-renames --name-only "$since" HEAD --); then
     cannot "git cannot compare $since with HEAD"
 fi
 
-# plugin.json less its version line, which release-prepare raises in every release.
+# plugin.json without its top-level version, which release-prepare raises in every release.
+# Fails when the file is missing or no JSON, which then counts as a change.
 plugin_sans_version() {
-    git show "$1:.claude-plugin/plugin.json" 2> /dev/null | grep -v '^[[:space:]]*"version"[[:space:]]*:'
+    git show "$1:.claude-plugin/plugin.json" 2> /dev/null | jq -S 'del(.version)' 2> /dev/null
 }
 
 loaded='' page=''
@@ -52,8 +55,11 @@ while IFS= read -r file; do
         '' | *.test.*) ;;
         server/page.html) page=$file ;;
         .claude-plugin/plugin.json)
-            [[ $(plugin_sans_version "$since") == "$(plugin_sans_version HEAD)" ]] ||
+            command -v jq > /dev/null || cannot 'no jq program on PATH to compare plugin.json'
+            if ! before=$(plugin_sans_version "$since") || ! after=$(plugin_sans_version HEAD) ||
+                [[ $before != "$after" ]]; then
                 loaded=${loaded:-$file}
+            fi
             ;;
         hooks/* | server/* | types/* | tsconfig.json | .claude-plugin/*) loaded=${loaded:-$file} ;;
     esac
@@ -76,17 +82,19 @@ fail() {
 }
 entry="the Migration entry of $version"
 if [[ -n $loaded ]] && ((!restart)); then
-    fail "a restart is missing: $loaded changed since $since, and the app reads it only when it starts, but $entry names no restart"
+    fail "a restart is missing: $loaded changed since $since, and the app reads it only when it \
+starts, but $entry names no restart"
 fi
 if [[ -n $page ]] && ((!reload)); then
     fail "a reload is missing: $page changed since $since, but $entry asks for no page reload"
 fi
 if [[ -z $page ]] && ((reload)); then
-    fail "a reload is not needed: server/page.html did not change since $since, but $entry asks for a page reload"
+    fail "a reload is not needed: server/page.html did not change since $since, but $entry asks \
+for a page reload"
 fi
 if [[ -z $loaded ]] && ((restart)); then
-    printf 'migration-check: warning: %s names a restart, but no file the app reads at its start changed since %s\n' \
-        "$entry" "$since" >&2
+    printf 'migration-check: warning: %s names a restart, but no file the app reads at its start \
+changed since %s\n' "$entry" "$since" >&2
 fi
 ((status)) || printf 'migration-check: %s fits what changed since %s\n' "$entry" "$since"
 exit "$status"
