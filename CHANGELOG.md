@@ -10,9 +10,9 @@ All notable changes to this project are listed here. The format follows
 
 ### Migration
 
-- After installing, restart the Claude app: it reads the mod's folder only when it starts. Then
-  reload the dashboard page, because the page itself changed. Nothing in `.claude/orchestrator`
-  changes, and no setting needs to be set again.
+- After installing, restart the Claude app: it reads the mod's folder only when it starts. The page
+  itself did not change, so it needs no reload. Nothing in `.claude/orchestrator` changes, and no
+  setting needs to be set again.
 
 ### Added
 
