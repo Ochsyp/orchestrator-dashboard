@@ -2,7 +2,6 @@ import { expect, mock, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 
 import { portFor } from './pc'
-import { notifyKey } from './register'
 import type { View } from './view'
 
 type On = Parameters<typeof mock.clock>[0]
@@ -166,9 +165,10 @@ const world = (
     publish: options.publish,
     // How long GitHub takes to answer the minute read from now on.
     ghDelayMs: undefined as number | undefined,
-    // How the app's push tool and its desktop notification answer.
-    push: 'active' as 'active' | 'sent' | 'phone' | 'none' | 'denied' | 'unconfirmed' | 'rambling',
-    notify: 'sent' as 'sent' | 'no-surface',
+    // How the app's push tool answers.
+    push: 'active' as 'active' | 'sent' | 'phone' | 'local' | 'none' | 'denied' | 'unconfirmed' | 'rambling',
+    // What plan.json holds from now on, in place of the next text of `plans`.
+    plan: undefined as string | undefined,
   }
   const seen = {
     name: '',
@@ -184,6 +184,8 @@ const world = (
     merges: [] as (readonly string[])[],
     publishes: [] as (readonly string[])[],
     pushes: [] as string[],
+    // Each alert, as the push tool was asked to send it.
+    alerts: [] as { title: string; text: string }[],
     counts: [] as (readonly string[])[],
     countLimits: [] as (number | undefined)[],
     views: [] as (readonly string[])[],
@@ -192,6 +194,7 @@ const world = (
     posts: [] as { url: string; token: string | undefined; view: View }[],
     status: [] as (string | undefined)[],
     prompts: [] as string[],
+    // Desktop banners. Alerts go to the phone only, so none is ever raised.
     notices: [] as { text: string; title: string | undefined; key: string | undefined }[],
   }
   const held: Record<string, unknown> = { ...options.store }
@@ -246,11 +249,7 @@ const world = (
   on('ui.notify', (_, e) => {
     seen.notices.push({ text: e.text, title: e.title, key: e.key })
 
-    return {
-      value: (knobs.notify === 'sent'
-        ? { isSent: true, channel: 'client' }
-        : { isSent: false, reason: knobs.notify }) as never,
-    }
+    return { value: { isSent: true, channel: 'client' } as never }
   })
   // The app's own push tool, answering with the record the engine's types
   // give it (`pushSent`, `localSent`, `disabledReason`). By default it
@@ -260,6 +259,8 @@ const world = (
   on('tool.call', { tool: /^PushNotification$/ }, (_, e) => {
     const message = String((e as { message?: unknown }).message)
     seen.pushes.push(message)
+    const cut = message.indexOf(': ')
+    seen.alerts.push({ title: message.slice(0, cut), text: message.slice(cut + 2) })
     if (knobs.push === 'none') throw new Error('No such tool: PushNotification')
     if (knobs.push === 'denied') return { deny: 'A plugin may not call PushNotification.' }
     if (knobs.push === 'sent') {
@@ -269,6 +270,10 @@ const world = (
     // with nothing shown on this PC.
     if (knobs.push === 'phone') {
       return { result: { message, pushSent: true, localSent: false }, text: 'Mobile push requested.' } as never
+    }
+    // A notification shown on this PC alone, with no push to the phone.
+    if (knobs.push === 'local') {
+      return { result: { message, pushSent: false, localSent: true }, text: 'Notification shown.' } as never
     }
     if (knobs.push === 'unconfirmed' || knobs.push === 'rambling') {
       const said = knobs.push === 'unconfirmed' ? 'Mobile push requested.' : `Queued\n\nfor   later. ${'x'.repeat(200)}`
@@ -343,7 +348,7 @@ const world = (
     }
     seen.reads += 1
     // Each read takes the next plan text; the last one repeats.
-    const answer = { value: plans[Math.min(seen.reads, plans.length) - 1] ?? plan() }
+    const answer = { value: knobs.plan ?? plans[Math.min(seen.reads, plans.length) - 1] ?? plan() }
     if (options.holdFirstRead !== true || seen.reads > 1) return answer
 
     return new Promise<typeof answer>(resolve => {
@@ -541,12 +546,13 @@ const world = (
     publishSays: (answer: NonNullable<typeof options.publish> | undefined) => {
       knobs.publish = answer
     },
-    // How the push tool and the desktop notification answer from now on.
+    // How the push tool answers from now on.
     pushSays: (answer: typeof knobs.push) => {
       knobs.push = answer
     },
-    notifySays: (answer: typeof knobs.notify) => {
-      knobs.notify = answer
+    // What plan.json holds from now on.
+    planSays: (text: string) => {
+      knobs.plan = text
     },
     // Several clicks that the helper prints in one go.
     clicks: async (actions: Record<string, unknown>[]) => {
@@ -1507,7 +1513,7 @@ test('when gh prints nothing usable from the start the card says so and nothing 
   expect(w.card()?.status).toBe('GitHub did not answer')
   expect(await queued()).toContain('1. alpha: steps not read yet (unread)')
   expect(w.seen.prompts).toEqual([])
-  expect(w.seen.notices).toEqual([])
+  expect(w.seen.alerts).toEqual([])
   expect(w.card()?.merge).toBe(null)
   expect(w.lastView()?.footer.text).toBe('GitHub checked never · stale')
 })
@@ -1551,9 +1557,8 @@ test('a port that another helper holds is reported, and nothing is sent', async 
   )
 })
 
-// The test kit answers `$.ui.notify` itself and shows a test nothing of it,
-// so the alerts are checked by what the mod remembers having announced. That
-// a notification really appears is checked by hand in the running app.
+// Alerts are checked by what the mod asked the push tool to send. That a
+// push really arrives on the phone is checked by hand.
 test('the decide tool opens a decision and shows it on the page', async ($, on) => {
   const w = await started($, on)
 
@@ -2213,7 +2218,7 @@ test('a pull request with conflicts raises no ready alert and gets no button, wh
 
   expect(w.card()?.merge).toBe(null)
   expect(w.held.alerted).toBe(undefined)
-  expect(w.seen.notices).toEqual([])
+  expect(w.seen.alerts).toEqual([])
 })
 
 test('a new commit that becomes ready is announced again', async ($, on) => {
@@ -2229,37 +2234,12 @@ test('a new commit that becomes ready is announced again', async ($, on) => {
   await w.clock.settle()
 
   expect(w.held.alerted).toEqual(['ready-alpha-1', 'ready-alpha-1-old9999', 'ready-alpha-1-abc123'])
-  expect(w.seen.notices).toHaveLength(1)
+  expect(w.seen.alerts).toHaveLength(1)
 })
 
-// The cause of a ready alert that showed no banner (2026-11-26): a long repo
-// name and a full commit id made a key of 67 characters, which the app
-// refuses. The test kit neither passes the key to a hook nor checks it, so
-// the key the banner gets is checked on `notifyKey` itself.
 const LONG_HEAD = '0123456789abcdef0123456789abcdef01234567'
 
-test('a notification key is cut to what the app takes, the commit id first', () => {
-  const ready = `ready-sample-app-runner-12-${LONG_HEAD}`
-  expect(ready.length).toBe(67)
-  expect(notifyKey(ready)).toBe('ready-sample-app-runner-12-0123456789ab')
-
-  // A key that fits stays as it is.
-  expect(notifyKey('ready-alpha-1-abc123')).toBe('ready-alpha-1-abc123')
-  expect(notifyKey(`ready-alpha-1-${LONG_HEAD}`)).toBe(`ready-alpha-1-${LONG_HEAD}`)
-
-  // Without a commit id at the end, the first 64 characters stay.
-  const you = `you-${'a'.repeat(70)}-1000000`
-  expect(notifyKey(you)).toBe(you.slice(0, 64))
-
-  // Spaces and hidden characters become dashes; nothing becomes "alert".
-  expect(notifyKey('d 1\u200b\t2')).toBe('d-1-2')
-  expect(notifyKey('')).toBe('alert')
-
-  // A cut through a surrogate pair drops its half.
-  expect(notifyKey(`${'a'.repeat(63)}\u{1F600}`)).toBe('a'.repeat(63))
-})
-
-test('a ready pull request of a long-named repo at a full commit id still raises its banner', async ($, on) => {
+test('a ready pull request of a long-named repo at a full commit id is pushed, and its stored key stays whole', async ($, on) => {
   const HEAD = LONG_HEAD
   const long = JSON.stringify({
     owner: 'o',
@@ -2267,15 +2247,16 @@ test('a ready pull request of a long-named repo at a full commit id still raises
     projects: [{ repo: 'sample-app-runner', steps: [{ name: 'Phase 1: hooks', branch: 'phase/1-' }] }],
   })
   const w = await started($, on, { ...ACTIVE, plans: [long], ghStdout: githubAnswer({ headRefOid: HEAD }) })
+  w.pushSays('phone')
 
   await tool($, w, 'report', { project: 'sample-app-runner', pr: 1, commit: HEAD, review: 'clean', privacy: 'clean' })
   await w.clock.settle()
 
-  // The stored key stays whole, so what was alerted before is still known.
   expect(w.held.alerted).toEqual([`ready-sample-app-runner-1-${HEAD}`])
-  expect(w.seen.notices.map(one => one.title)).toEqual(['Ready to merge'])
+  expect(w.seen.alerts.map(one => one.title)).toEqual(['Ready to merge'])
+  expect(w.seen.notices).toEqual([])
   expect(
-    (await alertsLine($, w))?.startsWith('Alerts: the last one ("Ready to merge", now) showed on the desktop only;'),
+    (await alertsLine($, w))?.startsWith('Alerts: the last one ("Ready to merge", now) went out as a push, confirmed by the app.'),
   ).toBe(true)
 })
 
@@ -2306,7 +2287,7 @@ test('a reported clean review and privacy check make the pull request ready, ann
   expect(w.held.alerted).toEqual(['ready-alpha-1-abc123'])
   // Once, though the board was built several times since. (The test kit does
   // not pass the notification's key on, so the text stands for it.)
-  expect(w.seen.notices.map(one => `${one.title}: ${one.text}`)).toEqual([
+  expect(w.seen.alerts.map(one => `${one.title}: ${one.text}`)).toEqual([
     'Ready to merge: alpha #1 is ready to merge',
   ])
 })
@@ -2356,7 +2337,7 @@ test('a pull request announced before a restart is not announced again', async (
   await w.clock.advance(60_000)
 
   expect(w.held.alerted).toEqual(['ready-alpha-1-abc123'])
-  expect(w.seen.notices).toEqual([])
+  expect(w.seen.alerts).toEqual([])
 })
 
 test('the changelog is looked up once per pull request and commit, not once a minute', async ($, on) => {
@@ -3089,7 +3070,7 @@ test('the steps tool posts a checklist: the page shows it and the user is alerte
   ])
   expect(stepsOn(w)[0]?.steps[1]?.command).toBe('Get-ChildItem E:\\')
   expect(w.tile('Waiting on you')?.value).toBe('1')
-  expect(w.seen.notices.at(-1)).toMatchObject({ title: 'Your steps', text: 'alpha: Check the stick' })
+  expect(w.seen.alerts.at(-1)).toMatchObject({ title: 'Your steps', text: 'alpha: Check the stick' })
   expect((w.held.checklists as unknown[]).length).toBe(1)
   // A checklist that breaks a rule is refused whole.
   expect((await tool($, w, 'steps', { ...HAND, steps: [{ text: 'x', command: 'a\nb' }] })).deny).toBe(
@@ -3326,8 +3307,8 @@ test('a second open pull request has its own block on the page: its result, its 
     mergeNote: null,
   })
   expect(w.card()?.detail.morePulls[0]?.ready.map(line => line.state)).toEqual(['ok', 'ok', 'ok', 'ok'])
-  expect(w.seen.notices.filter(one => one.text === 'alpha #2 is ready to merge').length).toBe(1)
-  expect(w.seen.notices.some(one => one.text === 'alpha #1 is ready to merge')).toBe(false)
+  expect(w.seen.alerts.filter(one => one.text === 'alpha #2 is ready to merge').length).toBe(1)
+  expect(w.seen.alerts.some(one => one.text === 'alpha #1 is ready to merge')).toBe(false)
   // Since when it has been ready is kept for it too.
   expect(typeof (w.held.prFacts as Record<string, { readyAt: number | null }>)['alpha#2']?.readyAt).toBe('number')
 
@@ -3814,7 +3795,7 @@ const alertsLine = async ($: Engine, w: World) =>
 const AT_THE_APP =
   'Not sent — this terminal is active, so your output here already reaches the user; a separate notifi…'
 
-test('an alert goes out as a push the app confirms, and then needs no second banner', async ($, on) => {
+test('an alert goes out as a push the app confirms, and never as a desktop banner', async ($, on) => {
   const w = await started($, on)
   w.pushSays('sent')
 
@@ -3825,82 +3806,136 @@ test('an alert goes out as a push the app confirms, and then needs no second ban
   expect(await alertsLine($, w)).toBe(
     'Alerts: the last one ("Decision needed", now) went out as a push, confirmed by the app. The app answered: "Notification sent."',
   )
-  expect(w.lastView()?.sections.some(one => one.items.some(text => text.startsWith('Alerts are not reaching you')))).toBe(false)
 })
 
-test('a push that reaches the phone only still raises the banner on this PC', async ($, on) => {
+// The user wants alerts on the phone only (2026-12-15): whatever the push
+// tool answers, nothing shows on the desktop.
+test('no alert raises a desktop banner, whatever the push tool answers', async ($, on) => {
+  const w = await started($, on)
+
+  for (const answer of ['active', 'sent', 'phone', 'local', 'none', 'denied', 'unconfirmed', 'rambling'] as const) {
+    w.pushSays(answer)
+    await tool($, w, 'decide', { ...decision, question: `Approve it (${answer})?` })
+    await w.clock.settle()
+  }
+  await tool($, w, 'steps', HAND)
+  await w.click({ type: 'testAlert' })
+  await w.clock.settle()
+
+  expect(w.seen.alerts.map(one => one.title)).toEqual([...Array(8).fill('Decision needed'), 'Your steps', 'Test alert'])
+  expect(w.seen.notices).toEqual([])
+})
+
+test('a push to the phone only counts as sent, and the page has no warning', async ($, on) => {
   const w = await started($, on)
   w.pushSays('phone')
 
   await tool($, w, 'decide', decision)
 
   expect(w.seen.pushes).toEqual(['Decision needed: alpha: Approve the plan for phase 2?'])
-  expect(w.seen.notices.map(one => one.title)).toEqual(['Decision needed'])
   expect(await alertsLine($, w)).toBe(
-    'Alerts: the last one ("Decision needed", now) went out as a push, confirmed by the app. This PC: shown too. The app answered: "Mobile push requested."',
-  )
-
-  // When this PC cannot show it, the line says so, and the push still counts.
-  w.notifySays('no-surface')
-  await tool($, w, 'steps', HAND)
-  await w.clock.settle()
-
-  expect(await alertsLine($, w)).toBe(
-    'Alerts: the last one ("Your steps", now) went out as a push, confirmed by the app. This PC: this session has no window that can show notifications. The app answered: "Mobile push requested."',
+    'Alerts: the last one ("Decision needed", now) went out as a push, confirmed by the app. The app answered: "Mobile push requested."',
   )
   expect(w.lastView()?.sections.some(one => one.items.some(text => text.startsWith('Alerts are not reaching you')))).toBe(false)
 })
 
-test('while the user is at the app the push is skipped, and the alert shows on the desktop instead', async ($, on) => {
+test('while the user is at the app the push is skipped, which is no warning: the lines say it plainly', async ($, on) => {
   const w = await started($, on)
+  const unreached = (): string[] =>
+    (w.lastView()?.sections ?? []).flatMap(one => one.items).filter(text => text.startsWith('Alerts are not reaching you'))
 
   await tool($, w, 'decide', decision)
 
   expect(w.seen.pushes.length).toBe(1)
-  expect(w.seen.notices.map(one => one.title)).toEqual(['Decision needed'])
   expect(await alertsLine($, w)).toBe(
-    `Alerts: the last one ("Decision needed", now) showed on the desktop only; no push: you were at the app. The app answered: "${AT_THE_APP}"`,
+    `Alerts: the last one ("Decision needed", now) was not pushed: you were at the app. The app answered: "${AT_THE_APP}"`,
   )
+  expect(unreached()).toEqual([])
+  expect(w.lastView()?.alerts).toMatchObject({
+    text: 'Last alert: "Decision needed", now, not pushed: you were at the app.',
+    tone: 'dim',
+  })
 })
 
-test('a session without the push tool still alerts on the desktop', async ($, on) => {
+test('a push skipped at the app neither raises nor clears the warning of a push that failed', async ($, on) => {
+  const w = await started($, on)
+  const unreached = (): string[] =>
+    (w.lastView()?.sections ?? []).flatMap(one => one.items).filter(text => text.startsWith('Alerts are not reaching you'))
+  w.pushSays('none')
+  await tool($, w, 'decide', decision)
+  await alertsLine($, w)
+  expect(unreached()).toHaveLength(1)
+
+  // The phone is still not known to be reachable.
+  w.pushSays('active')
+  await tool($, w, 'decide', { ...decision, question: 'Approve the plan for phase 3?' })
+  await alertsLine($, w)
+  expect(unreached()).toHaveLength(1)
+
+  w.pushSays('phone')
+  await tool($, w, 'decide', { ...decision, question: 'Approve the plan for phase 4?' })
+  await alertsLine($, w)
+  expect(unreached()).toEqual([])
+})
+
+test('a test alert sent while the user is at the app says that the app sends no push then, and how to test the phone', async ($, on) => {
+  const w = await started($, on)
+
+  await w.click({ type: 'testAlert' })
+
+  expect(w.lastView()?.alerts).toEqual({
+    text: `Last alert: "Test alert", now, not pushed: the app sends no push while you are at it. To test your phone, ask the orchestrator for a test push while you are away from the app. The app answered: "${AT_THE_APP}"`,
+    tone: 'dim',
+    testWaitMs: 30_000,
+  })
+})
+
+test('a session without the push tool sends no alert, and says why', async ($, on) => {
   const w = await started($, on)
   w.pushSays('none')
 
   await tool($, w, 'decide', decision)
 
-  expect(w.seen.notices.map(one => one.title)).toEqual(['Decision needed'])
   // The rejection's own words come last; the test kit puts its own in.
   expect(
     (await alertsLine($, w))?.startsWith(
-      'Alerts: the last one ("Decision needed", now) showed on the desktop only; no push: the app has no push tool in this session. The app answered: "',
+      'Alerts: the last one ("Decision needed", now) was not sent: no push (the app has no push tool in this session). The app answered: "',
     ),
   ).toBe(true)
 })
 
 // The cause of alerts that never arrived (2026-11-25): an answer that did
-// not say "not sent" was taken for sent, so the desktop never showed one.
-test('a push the app does not confirm counts as not sent, and the alert shows on the desktop', async ($, on) => {
+// not say "not sent" was taken for sent.
+test('a push the app does not confirm counts as not sent', async ($, on) => {
   const w = await started($, on)
   w.pushSays('unconfirmed')
 
   await tool($, w, 'decide', decision)
 
-  expect(w.seen.notices.map(one => one.title)).toEqual(['Decision needed'])
   expect(await alertsLine($, w)).toBe(
-    'Alerts: the last one ("Decision needed", now) showed on the desktop only; no push: the app did not confirm it. The app answered: "Mobile push requested."',
+    'Alerts: the last one ("Decision needed", now) was not sent: no push (the app did not confirm it). The app answered: "Mobile push requested."',
   )
 })
 
-test('a push the app refuses shows on the desktop, with the refusal as the answer', async ($, on) => {
+test('a notification the app shows on this PC only is no push to the phone', async ($, on) => {
+  const w = await started($, on)
+  w.pushSays('local')
+
+  await tool($, w, 'decide', decision)
+
+  expect(await alertsLine($, w)).toBe(
+    'Alerts: the last one ("Decision needed", now) was not sent: no push (the app showed it on this PC only). The app answered: "Notification shown."',
+  )
+})
+
+test('a push the app refuses is not sent, with the refusal as the answer', async ($, on) => {
   const w = await started($, on)
   w.pushSays('denied')
 
   await tool($, w, 'decide', decision)
 
-  expect(w.seen.notices.map(one => one.title)).toEqual(['Decision needed'])
   expect(await alertsLine($, w)).toBe(
-    'Alerts: the last one ("Decision needed", now) showed on the desktop only; no push: the app refused it. The app answered: "A plugin may not call PushNotification."',
+    'Alerts: the last one ("Decision needed", now) was not sent: no push (the app refused it). The app answered: "A plugin may not call PushNotification."',
   )
 })
 
@@ -3913,26 +3948,24 @@ test('the answer of the push tool is shown on one line and never longer than 100
   const answered = /The app answered: "(.*)"$/.exec((await alertsLine($, w)) ?? '')?.[1]
   expect(answered).toBe(`Queued for later. ${'x'.repeat(81)}…`)
   expect(answered).toHaveLength(100)
-  expect(w.seen.notices.map(one => one.title)).toEqual(['Decision needed'])
+  expect(w.seen.alerts.map(one => one.title)).toEqual(['Decision needed'])
 })
 
-test('an alert that reached nobody is said on the page and in the queue, and the next good one clears it', async ($, on) => {
+test('an alert whose push was not sent is said on the page and in the queue, and the next good one clears it', async ($, on) => {
   const w = await started($, on)
-  w.notifySays('no-surface')
+  w.pushSays('none')
   const unreached = (): string[] =>
     (w.lastView()?.sections ?? []).flatMap(one => one.items).filter(text => text.startsWith('Alerts are not reaching you'))
 
   await tool($, w, 'decide', decision)
 
-  expect(await alertsLine($, w)).toBe(
-    `Alerts: the last one ("Decision needed", now) reached nobody. Desktop: this session has no window that can show notifications. Push: you were at the app. The app answered: "${AT_THE_APP}"`,
-  )
-  // The page says so with its next board (the queue call above built one).
+  // The page says so with its next board (the queue call builds one).
+  expect((await alertsLine($, w))?.startsWith('Alerts: the last one ("Decision needed", now) was not sent:')).toBe(true)
   expect(unreached()).toEqual([
-    'Alerts are not reaching you: this session has no window that can show notifications; the push was not sent either (you were at the app). New decisions still show on this page.',
+    'Alerts are not reaching you: the push to your phone was not sent (the app has no push tool in this session). New decisions still show on this page.',
   ])
 
-  w.pushSays('sent')
+  w.pushSays('phone')
   await tool($, w, 'steps', HAND)
   await w.clock.settle()
 
@@ -3942,7 +3975,7 @@ test('an alert that reached nobody is said on the page and in the queue, and the
 
 test('a card that turns to your turn raises one alert; the same report again raises none', async ($, on) => {
   const w = await started($, on)
-  const yours = () => w.seen.notices.filter(one => one.title === 'Your turn').map(one => one.text)
+  const yours = () => w.seen.alerts.filter(one => one.title === 'Your turn').map(one => one.text)
 
   await tool($, w, 'report', { project: 'alpha', state: 'working', text: 'building phase 1' })
   expect(yours()).toEqual([])
@@ -3971,7 +4004,7 @@ test('a card that turns to your turn raises one alert; the same report again rai
 
 test('a question or hand work and the card turning to your turn right after raise one alert, not two', async ($, on) => {
   const w = await started($, on)
-  const titles = () => w.seen.notices.map(one => one.title)
+  const titles = () => w.seen.alerts.map(one => one.title)
 
   // The question is the news; the card saying "your turn" for it a moment
   // later tells the user nothing new.
@@ -3997,7 +4030,7 @@ test('a question about the setup itself does not silence a project card that tur
   await tool($, w, 'decide', { ...decision, project: undefined })
   await tool($, w, 'report', { project: 'alpha', state: 'you', text: 'the plan waits for your answer' })
 
-  expect(w.seen.notices.map(one => one.title)).toEqual(['Decision needed', 'Your turn'])
+  expect(w.seen.alerts.map(one => one.title)).toEqual(['Decision needed', 'Your turn'])
 })
 
 test('a pull request that became ready and its card turning to your turn raise one alert', async ($, on) => {
@@ -4007,7 +4040,7 @@ test('a pull request that became ready and its card turning to your turn raise o
   await tool($, w, 'report', CLEAN)
   await tool($, w, 'report', { project: 'alpha', state: 'you', text: 'ready to merge #1' })
 
-  expect(w.seen.notices.map(one => one.title)).toEqual(['Ready to merge'])
+  expect(w.seen.alerts.map(one => one.title)).toEqual(['Ready to merge'])
 })
 
 const APP_SESSIONS = {
@@ -4230,7 +4263,7 @@ const finishOnPage = async (w: World, id: string) => {
 
 test('a chain posts its lists in order: only the first can be worked and alerts, the rest wait greyed', async ($, on) => {
   const w = await started($, on, { ...ACTIVE, plans: [TWO] })
-  const before = w.seen.notices.length
+  const before = w.seen.alerts.length
 
   const answered = await tool($, w, 'steps', CHAIN)
   await w.clock.settle()
@@ -4240,7 +4273,7 @@ test('a chain posts its lists in order: only the first can be worked and alerts,
   )
   expect(stepsOn(w).map(one => one.id)).toEqual(['c1'])
   expect(queuedOn(w).map(one => one.id)).toEqual(['c2', 'c3'])
-  expect(w.seen.notices.slice(before).map(one => one.text)).toEqual(['beta: Disk ready'])
+  expect(w.seen.alerts.slice(before).map(one => one.text)).toEqual(['beta: Disk ready'])
   expect(w.tile('Waiting on you')?.value).toBe('1')
   // A click on a list that waits, from a stale page, changes nothing.
   await w.click({ type: 'step', checklist: 'c2', step: 1, action: 'done' })
@@ -4255,14 +4288,14 @@ test('a chain posts its lists in order: only the first can be worked and alerts,
 test('finishing a list opens the next one: the session is told, and the user, who clicked, gets no alert', async ($, on) => {
   const w = await started($, on, { ...ACTIVE, plans: [TWO] })
   await tool($, w, 'steps', CHAIN)
-  const before = w.seen.notices.length
+  const before = w.seen.alerts.length
 
   await finishOnPage(w, 'c1')
 
   expect(lastPrompt(w)).toContain('The checklist is finished. Next: c2 of alpha is open now.')
   expect(stepsOn(w).map(one => one.id)).toEqual(['c2'])
   expect(queuedOn(w).map(one => one.id)).toEqual(['c3'])
-  expect(w.seen.notices.length).toBe(before)
+  expect(w.seen.alerts.length).toBe(before)
 
   // c2 has a gate: c3 waits for the orchestrator's check.
   await finishOnPage(w, 'c2')
@@ -4277,7 +4310,7 @@ test('finishing a list opens the next one: the session is told, and the user, wh
   expect((await tool($, w, 'steps', { id: 'c3', go: true })).result).toBe('Checklist c3 is open now: "Shares".')
   await w.clock.settle()
   expect(stepsOn(w).map(one => one.id)).toEqual(['c3'])
-  expect(w.seen.notices.length).toBe(before)
+  expect(w.seen.alerts.length).toBe(before)
 })
 
 test('the history names the list that opened after the click that opened it', async ($, on) => {
@@ -4300,12 +4333,12 @@ test('go long after the last click alerts the user, and go on a list that does n
   )
   await finishOnPage(w, 'c1')
   await w.clock.advance(3 * 60_000)
-  const before = w.seen.notices.length
+  const before = w.seen.alerts.length
 
   await tool($, w, 'steps', { id: 'c2', go: true })
   await w.clock.settle()
 
-  expect(w.seen.notices.slice(before).map(one => [one.title, one.text])).toEqual([['Your steps', 'alpha: Second']])
+  expect(w.seen.alerts.slice(before).map(one => [one.title, one.text])).toEqual([['Your steps', 'alpha: Second']])
   expect((await tool($, w, 'steps', { id: 'c2', go: true })).deny).toBe('Checklist c2 does not wait.')
 })
 
@@ -4341,7 +4374,7 @@ test('after puts one list behind an open one of another project, and the orchest
     '"after" names an open checklist, such as c1; there is no open checklist "c9".',
   )
   await w.clock.advance(3 * 60_000)
-  const before = w.seen.notices.length
+  const before = w.seen.alerts.length
 
   await tool($, w, 'steps', { id: 'c1', step: 1, state: 'done' })
   const last = await tool($, w, 'steps', { id: 'c1', step: 2, state: 'done' })
@@ -4349,7 +4382,7 @@ test('after puts one list behind an open one of another project, and the orchest
 
   expect(last.result).toBe('Recorded: step 2 of "Disk ready" is done. The checklist is finished. Next: c2 of alpha is open now.')
   expect(stepsOn(w).map(one => one.id)).toEqual(['c2'])
-  expect(w.seen.notices.slice(before).map(one => one.text)).toEqual(['alpha: Folders'])
+  expect(w.seen.alerts.slice(before).map(one => one.text)).toEqual(['alpha: Folders'])
 })
 
 test('lists that wait and how lists ended survive a restart of the dashboard', async ($, on) => {
@@ -4367,6 +4400,121 @@ test('lists that wait and how lists ended survive a restart of the dashboard', a
   expect((await tool($, w, 'steps', { chain: 'Again', lists: [LIST('One'), LIST('Two')] })).result).toMatch(/^Chain q2 /)
 })
 
+// The store as a start finds it when list 1 of a chain was finished while
+// the dashboard was off: list 1's end is kept, and list 2 still waits for it.
+const firstEndedWhileOff = async ($: Engine, w: World) => {
+  await tool($, w, 'steps', { chain: 'Two lists', lists: [LIST('First'), LIST('Second')] })
+  await finishOnPage(w, 'c1')
+  await w.clock.settle()
+  await run($, w, 'off')
+  w.held.checklists = (w.held.checklists as Record<string, unknown>[]).map(one => {
+    if (one.id !== 'c2') return one
+    const { openedAt: _opened, ...waiting } = one
+
+    return { ...waiting, after: 'c1' }
+  })
+  await w.clock.advance(10 * 60_000)
+}
+const openedLines = (w: World) => historyOf(w).filter(line => line.text === 'Steps for you: "Second" (2 steps)').length
+const storedOpenedAt = (w: World) =>
+  (w.held.checklists as { id: string; after?: string; openedAt?: number }[]).find(one => one.id === 'c2')
+
+test('a list whose list before was finished while the dashboard was off opens at the start with its history line and one alert', async ($, on) => {
+  const w = await started($, on, { ...ACTIVE, plans: [TWO] })
+  await firstEndedWhileOff($, w)
+  const lines = openedLines(w)
+  const alerts = w.seen.alerts.length
+
+  await run($, w, '')
+  await w.clock.settle()
+
+  expect(openedLines(w)).toBe(lines + 1)
+  expect(w.seen.alerts.slice(alerts)).toEqual([{ title: 'Your steps', text: 'alpha: Second' }])
+  expect(stepsOn(w).map(one => one.id)).toEqual(['c2'])
+  // Saved open, so the next start does not open it again.
+  expect(typeof storedOpenedAt(w)?.openedAt).toBe('number')
+  expect(storedOpenedAt(w)?.after).toBe(undefined)
+})
+
+test('a list opened at a start is not opened, written or alerted again at the next start', async ($, on) => {
+  const w = await started($, on, { ...ACTIVE, plans: [TWO] })
+  await firstEndedWhileOff($, w)
+  await run($, w, '')
+  await w.clock.settle()
+  const lines = openedLines(w)
+  const alerts = w.seen.alerts.length
+  const openedAt = storedOpenedAt(w)?.openedAt
+  expect(openedAt).toEqual(expect.any(Number))
+
+  await run($, w, 'off')
+  await w.clock.advance(10 * 60_000)
+  await run($, w, '')
+  await w.clock.settle()
+  await w.clock.advance(60_000)
+
+  expect(openedLines(w)).toBe(lines)
+  expect(w.seen.alerts.length).toBe(alerts)
+  expect(storedOpenedAt(w)?.openedAt).toBe(openedAt)
+})
+
+test('a list opened at a start whose plan cannot be read gets its line and alert with the next good read, once', async ($, on) => {
+  const w = await started($, on, { ...ACTIVE, plans: [TWO] })
+  await firstEndedWhileOff($, w)
+  const lines = openedLines(w)
+  const alerts = w.seen.alerts.length
+  w.planSays('{')
+
+  await run($, w, '')
+  await w.clock.settle()
+
+  expect(w.lastView()?.error).toBe('plan.json is not valid JSON')
+  expect(openedLines(w)).toBe(lines)
+  expect(w.seen.alerts.length).toBe(alerts)
+
+  w.planSays(TWO)
+  await w.clock.advance(60_000)
+  await w.clock.advance(60_000)
+
+  expect(openedLines(w)).toBe(lines + 1)
+  expect(w.seen.alerts.slice(alerts)).toEqual([{ title: 'Your steps', text: 'alpha: Second' }])
+  expect(storedOpenedAt(w)?.after).toBe(undefined)
+})
+
+test('a list opened at a start and closed before the plan could be read is not announced', async ($, on) => {
+  const w = await started($, on, { ...ACTIVE, plans: [TWO] })
+  await firstEndedWhileOff($, w)
+  const lines = openedLines(w)
+  const alerts = w.seen.alerts.length
+  w.planSays('{')
+  await run($, w, '')
+  await w.clock.settle()
+
+  await tool($, w, 'steps', { id: 'c2', close: true })
+  w.planSays(TWO)
+  await w.clock.advance(60_000)
+  await w.clock.advance(60_000)
+
+  expect(openedLines(w)).toBe(lines)
+  expect(w.seen.alerts.length).toBe(alerts)
+})
+
+test('a start with no list to open writes and alerts nothing', async ($, on) => {
+  const w = await started($, on, { ...ACTIVE, plans: [TWO] })
+  await tool($, w, 'steps', { chain: 'Two lists', lists: [LIST('First'), LIST('Second')] })
+  await w.clock.settle()
+  await run($, w, 'off')
+  const lines = historyOf(w).length
+  const alerts = w.seen.alerts.length
+
+  await run($, w, '')
+  await w.clock.settle()
+  await w.clock.advance(60_000)
+
+  expect(historyOf(w).length).toBe(lines)
+  expect(w.seen.alerts.length).toBe(alerts)
+  expect(queuedOn(w).map(one => one.id)).toEqual(['c2'])
+})
+
 const heldOn = (w: World) =>
   ((w.lastView() as unknown as { held?: { text: string; open: unknown }[] })?.held ?? []).map(one => [one.text, one.open])
 
@@ -4376,7 +4524,7 @@ test('a chain held at a gate shows one grey line, not counted and with no alert,
   await finishOnPage(w, 'c1')
   expect(heldOn(w)).toEqual([])
   await w.clock.advance(3 * 60_000)
-  const before = w.seen.notices.length
+  const before = w.seen.alerts.length
 
   await finishOnPage(w, 'c2')
   await w.clock.advance(5 * 60_000)
@@ -4386,7 +4534,7 @@ test('a chain held at a gate shows one grey line, not counted and with no alert,
     ['Server setup: list 3 waits for the orchestrator to check list 2', { project: 'alpha', at: 'chain:q1' }],
   ])
   expect(w.tile('Waiting on you')?.value).toBe('0')
-  expect(w.seen.notices.length).toBe(before)
+  expect(w.seen.alerts.length).toBe(before)
 
   await tool($, w, 'steps', { id: 'c3', go: true })
   await w.clock.settle()
@@ -4454,7 +4602,7 @@ test('the list before the one in front is kept read-only: a stale click on it ch
   await w.clock.settle()
   expect(beforeOn(w)).toEqual([['c2', 'c1']])
   const prompts = w.seen.prompts.length
-  const notices = w.seen.notices.length
+  const notices = w.seen.alerts.length
   const history = historyOf(w).length
 
   for (const action of ['done', 'skip', 'failed']) {
@@ -4464,7 +4612,7 @@ test('the list before the one in front is kept read-only: a stale click on it ch
   await w.clock.settle()
 
   expect(w.seen.prompts.length).toBe(prompts)
-  expect(w.seen.notices.length).toBe(notices)
+  expect(w.seen.alerts.length).toBe(notices)
   expect(historyOf(w).length).toBe(history)
   expect(beforeOn(w)).toEqual([['c2', 'c1']])
   // The orchestrator cannot change it either: it is not open.
@@ -4514,7 +4662,7 @@ test('the page reads safe when every project is marked, and the user is alerted'
 
   expect(answered.result).toBe('Recorded: alpha has saved. All have answered: the page says it is safe to restart.')
   expect(w.lastView()?.restart).toMatchObject({ title: 'Safe to restart now', isSafe: true })
-  expect(w.seen.notices.at(-1)).toMatchObject({ title: 'Safe to restart now' })
+  expect(w.seen.alerts.at(-1)).toMatchObject({ title: 'Safe to restart now' })
 })
 
 test('without a restart request the restart tool has nothing to mark or close', async ($, on) => {
@@ -4697,7 +4845,7 @@ test('the orchestrator offers ideas with the ideas tool, lists them and can take
   ])
   expect(w.held.ideaCounter).toBe(2)
   // An offer is not a question: nobody is alerted, and the session is not told.
-  expect(w.seen.notices).toEqual([])
+  expect(w.seen.alerts).toEqual([])
   expect(w.seen.prompts).toEqual([])
 
   expect((await tool($, w, 'ideas', {})).result).toBe('Open ideas:\ni1 alpha: "A dry run"\ni2 alpha: "Colour in the log"')
@@ -5062,7 +5210,7 @@ test('a question can be asked about a project that was asked for, or about no pr
   )
   expect(w.lastView()?.decisions.map(one => one.project)).toEqual(['photo-sorter', '*'])
   // The alert names the dashboard, not the mark it is stored under.
-  expect(w.seen.notices.at(-1)?.text).toBe('Dashboard: Approve the plan for phase 2?')
+  expect(w.seen.alerts.at(-1)?.text).toBe('Dashboard: Approve the plan for phase 2?')
   expect((await tool($, w, 'decide', { ...general, project: 'gamma' })).deny).toBe(
     'Unknown project "gamma". Known projects: alpha, photo-sorter.',
   )
@@ -5455,7 +5603,7 @@ test('a drafted release whose checks GitHub never started says so, and nothing e
   // No publish row, no wake, no alert.
   expect(w.lastView()?.needs.filter(one => one.kind === 'publish')).toEqual([])
   expect(w.seen.prompts).toEqual([])
-  expect(w.seen.notices).toEqual([])
+  expect(w.seen.alerts).toEqual([])
 
   // "Not started" is asked for again after five minutes, as for a pull request.
   await w.clock.advance(4 * 60_000)
@@ -5857,23 +6005,26 @@ test('a test alert goes out the way every alert goes, once in thirty seconds, an
   expect(tests().length).toBe(2)
 })
 
-test('a test alert the app does not confirm shows on the desktop, and the foot says what the app answered', async ($, on) => {
+test('a test alert tests the phone push alone: the app does not confirm it, and the foot says what the app answered', async ($, on) => {
   const w = await started($, on)
   w.pushSays('unconfirmed')
 
   await w.click({ type: 'testAlert' })
 
-  expect(w.seen.notices.map(one => one.title)).toEqual(['Test alert'])
-  expect(w.lastView()?.alerts.text).toBe(
-    'Last alert: "Test alert", now, shown on this PC only (no push: the app did not confirm it). The app answered: "Mobile push requested."',
-  )
+  expect(w.seen.alerts.map(one => one.title)).toEqual(['Test alert'])
+  expect(w.seen.notices).toEqual([])
+  expect(w.lastView()?.alerts).toEqual({
+    text: 'Last alert: "Test alert", now, not sent to your phone: the app did not confirm it. The app answered: "Mobile push requested."',
+    tone: 'warn',
+    testWaitMs: 30_000,
+  })
 
   // Any other alert keeps the foot short: the queue tool still has the answer
   // (and its call builds the board the page gets next).
   await tool($, w, 'decide', decision)
   expect((await alertsLine($, w))?.endsWith('The app answered: "Mobile push requested."')).toBe(true)
   expect(w.lastView()?.alerts.text).toBe(
-    'Last alert: "Decision needed", now, shown on this PC only (no push: the app did not confirm it).',
+    'Last alert: "Decision needed", now, not sent to your phone: the app did not confirm it.',
   )
 })
 
@@ -6078,7 +6229,7 @@ test('nothing is alerted, woken for or looked up on data of a missed read', asyn
   expect(w.seen.starts.length).toBe(before.starts)
   expect(w.seen.views.length).toBe(before.views)
   expect(w.seen.prompts.length).toBe(before.prompts)
-  expect(w.seen.notices).toEqual([])
+  expect(w.seen.alerts).toEqual([])
 })
 
 test('a look that comes back after GitHub went silent makes nothing ready until a good read', async ($, on) => {
@@ -6095,12 +6246,12 @@ test('a look that comes back after GitHub went silent makes nothing ready until 
   for (let minute = 0; minute < 6; minute += 1) await w.clock.advance(60_000)
 
   expect(w.card()?.ready.map(line => line.state)).toEqual(['ok', 'ok', 'ok', 'ok'])
-  expect(w.seen.notices).toEqual([])
+  expect(w.seen.alerts).toEqual([])
   expect((w.held.prFacts as Record<string, { readyAt: number | null }> | undefined)?.['alpha#1']?.readyAt ?? null).toBe(null)
 
   w.githubSays(githubAnswer())
   await w.clock.advance(60_000)
-  expect(w.seen.notices.map(one => one.text)).toEqual(['alpha #1 is ready to merge'])
+  expect(w.seen.alerts.map(one => one.text)).toEqual(['alpha #1 is ready to merge'])
 })
 
 test('a result reported while the last read failed is refused', async ($, on) => {
@@ -6111,7 +6262,7 @@ test('a result reported while the last read failed is refused', async ($, on) =>
       waits: { 'alpha#1': { pr: 1, reason: 'the stick check', at: 5 } },
     },
   })
-  expect(w.seen.notices).toEqual([])
+  expect(w.seen.alerts).toEqual([])
 
   w.githubSays('')
   await w.clock.advance(60_000)
@@ -6119,7 +6270,7 @@ test('a result reported while the last read failed is refused', async ($, on) =>
   expect((await tool($, w, 'report', { project: 'alpha', pr: 1, waitOver: true })).deny).toBe(
     'alpha has no open pull request on the dashboard.',
   )
-  expect(w.seen.notices).toEqual([])
+  expect(w.seen.alerts).toEqual([])
 })
 
 test('a refusal for old data goes with the first good read that started after it', async ($, on) => {
@@ -6153,7 +6304,7 @@ test('a ready alert is raised even when the store cannot keep that it was', asyn
   await tool($, w, 'report', CLEAN)
   await w.clock.settle()
 
-  expect(w.seen.notices.map(one => one.text)).toEqual(['alpha #1 is ready to merge'])
+  expect(w.seen.alerts.map(one => one.text)).toEqual(['alpha #1 is ready to merge'])
 })
 
 test('"ready to merge" while the last read failed is refused for that reason', async ($, on) => {

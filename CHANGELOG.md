@@ -11,6 +11,19 @@ All notable changes to this project are listed here. The format follows
 - CI checks that a pull request's text gives the three lines of `ci/test-counts` for its latest
   commit, each once and with no failed test (`ci/pr-counts`). Dependabot's are not checked.
 
+### Changed
+
+- Alerts go to the phone only: no alert shows a banner on this PC any more. A push the app does
+  not confirm makes the page say that alerts are not reaching you, and why; a push the app skips
+  while you are at it is said plainly, not as a warning. Send a test alert tests the push to the
+  phone.
+
+### Fixed
+
+- A list whose list before it was finished while the dashboard was off now gets its history line
+  and its "Your steps" alert once the dashboard has started and read the plan. It is saved as
+  open, so a later start does not open it again.
+
 ## [1.1.0] - 2026-12-15
 
 ### Migration

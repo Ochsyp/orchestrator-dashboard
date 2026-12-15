@@ -1655,8 +1655,8 @@ const section = (title: string, items: string[], tone: Tone = 'plain'): Section[
 
 // What the orchestrator reads before it starts or resumes a session: the
 // same order, slots and load the page shows, as plain lines.
-// How the last alert went, in one line. The orchestrator cannot see a
-// banner or a phone, so this is how it learns whether alerts arrive.
+// How the last alert went, in one line. The orchestrator cannot see the
+// phone, so this is how it learns whether alerts arrive.
 // An answer of the app on one line, never longer than 100 characters; a
 // cut one ends in "…" so it is not read as all the app said.
 export const answerLine = (text: string): string => {
@@ -1669,21 +1669,14 @@ export const answerLine = (text: string): string => {
 const answered = (state: AlertState): string =>
   state.answer === undefined || state.answer === '' ? '' : ` The app answered: "${answerLine(state.answer)}"`
 
-// How the extra banner on this PC went after a push to the phone only.
-const hereWords = (state: AlertState): string =>
-  state.here === undefined ? '' : state.here === 'shown' ? ' This PC: shown too.' : ` This PC: ${state.here}.`
-
 export const alertWords = (state: AlertState, nowMs: number): string => {
   const which = `Alerts: the last one (${JSON.stringify(state.title)}, ${age(state.at, nowMs)})`
 
-  // Only what the app confirmed is claimed: where a push lands (this PC, the
-  // phone) is its answer to say, not ours to guess.
-  if (state.way === 'push') return `${which} went out as a push, confirmed by the app.${hereWords(state)}${answered(state)}`
-  if (state.way === 'desktop') {
-    return `${which} showed on the desktop only; no push: ${state.push ?? 'not said why'}.${answered(state)}`
-  }
+  // Only what the app confirmed is claimed.
+  if (state.way === 'push') return `${which} went out as a push, confirmed by the app.${answered(state)}`
+  if (state.way === 'present') return `${which} was not pushed: you were at the app.${answered(state)}`
 
-  return `${which} reached nobody. Desktop: ${state.desktop ?? 'not said why'}. Push: ${state.push ?? 'not said why'}.${answered(state)}`
+  return `${which} was not sent: no push (${state.push ?? 'not said why'}).${answered(state)}`
 }
 
 // The same for the user, in the page's foot: alerts that do not arrive are
@@ -1693,21 +1686,23 @@ export const alertsLine = (state: AlertState | null, nowMs: number): { text: str
 
   const which = `Last alert: ${JSON.stringify(state.title)}, ${age(state.at, nowMs)}`
   const why = (reason: string | null): string => reason ?? 'not said why'
-  // A test alert is clicked to see where alerts land, so its answer is worth
+  // A test alert is clicked to see whether alerts arrive, so its answer is worth
   // the room; any other keeps the foot short (the queue tool has it).
   const said = state.isTest === true ? answered(state) : ''
 
-  if (state.way === 'push') {
-    return { text: `${which}, sent as a push; the app confirmed it.${hereWords(state)}${said}`, tone: 'dim' }
-  }
-  if (state.way === 'desktop') {
-    return { text: `${which}, shown on this PC only (no push: ${why(state.push)}).${said}`, tone: 'dim' }
+  if (state.way === 'push') return { text: `${which}, sent as a push; the app confirmed it.${said}`, tone: 'dim' }
+  // The test button is clicked at the app, so its push is skipped: the foot
+  // says how to test the phone instead.
+  if (state.way === 'present') {
+    const how =
+      state.isTest === true
+        ? 'the app sends no push while you are at it. To test your phone, ask the orchestrator for a test push while you are away from the app.'
+        : 'you were at the app.'
+
+    return { text: `${which}, not pushed: ${how}${said}`, tone: 'dim' }
   }
 
-  return {
-    text: `${which}, reached nobody. This PC: ${why(state.desktop)}. Push: ${why(state.push)}.${said}`,
-    tone: 'warn',
-  }
+  return { text: `${which}, not sent to your phone: ${why(state.push)}.${said}`, tone: 'warn' }
 }
 
 // The page goes by this, not by its own clicks: a click the dashboard did

@@ -191,7 +191,6 @@ test('the queue says how the last alert went, so the orchestrator knows whether 
     title: 'Decision needed',
     way: 'push',
     push: null,
-    desktop: null,
     ...part,
   })
 
@@ -201,16 +200,18 @@ test('the queue says how the last alert went, so the orchestrator knows whether 
   expect(alertWords(state({ answer: 'Notification sent.' }), NOW)).toBe(
     'Alerts: the last one ("Decision needed", 3 min ago) went out as a push, confirmed by the app. The app answered: "Notification sent."',
   )
-  expect(alertWords(state({ way: 'desktop', push: 'you were at the app' }), NOW)).toBe(
-    'Alerts: the last one ("Decision needed", 3 min ago) showed on the desktop only; no push: you were at the app.',
+  expect(alertWords(state({ way: 'none', push: 'the app refused it' }), NOW)).toBe(
+    'Alerts: the last one ("Decision needed", 3 min ago) was not sent: no push (the app refused it).',
   )
-  expect(
-    alertWords(state({ way: 'none', push: 'you were at the app', desktop: 'this session has no window that can show notifications' }), NOW),
-  ).toBe(
-    'Alerts: the last one ("Decision needed", 3 min ago) reached nobody. Desktop: this session has no window that can show notifications. Push: you were at the app.',
+  // Skipped on purpose while the user is at the app: said plainly, as no fault.
+  expect(alertWords(state({ way: 'present', push: 'you were at the app' }), NOW)).toBe(
+    'Alerts: the last one ("Decision needed", 3 min ago) was not pushed: you were at the app.',
+  )
+  expect(alertWords(state({ way: 'none', push: null }), NOW)).toBe(
+    'Alerts: the last one ("Decision needed", 3 min ago) was not sent: no push (not said why).',
   )
   // An answer kept from before the cut is still shown on one line of 100.
-  const long = alertWords(state({ way: 'desktop', push: 'the app did not confirm it', answer: `a\nb ${'y'.repeat(300)}` }), NOW)
+  const long = alertWords(state({ way: 'none', push: 'the app did not confirm it', answer: `a\nb ${'y'.repeat(300)}` }), NOW)
   expect(long.endsWith(`The app answered: "a b ${'y'.repeat(95)}…"`)).toBe(true)
 
   // It stands before the wake-up line, and not at all before the first alert.
@@ -1936,7 +1937,6 @@ const alertAt = (part: Partial<AlertState> = {}): AlertState => ({
   title: 'Decision needed',
   way: 'push',
   push: null,
-  desktop: null,
   ...part,
 })
 
@@ -1959,50 +1959,50 @@ test('the alerts line names the last alert, its age and that the app confirmed t
 
 test('for a test alert the foot also says what the app answered, and for any other alert it does not', () => {
   const answer = 'Mobile push requested.'
-  const test = alertAt({ title: 'Test alert', way: 'desktop', push: 'the app did not confirm it', answer, isTest: true })
+  const test = alertAt({ title: 'Test alert', way: 'none', push: 'the app did not confirm it', answer, isTest: true })
 
   expect(boardView(board({ alert: test }), NOW).alerts.text).toBe(
-    'Last alert: "Test alert", 4 min ago, shown on this PC only (no push: the app did not confirm it). The app answered: "Mobile push requested."',
+    'Last alert: "Test alert", 4 min ago, not sent to your phone: the app did not confirm it. The app answered: "Mobile push requested."',
   )
-  expect(boardView(board({ alert: { ...test, way: 'none', desktop: 'notifications are off' } }), NOW).alerts.text).toBe(
-    'Last alert: "Test alert", 4 min ago, reached nobody. This PC: notifications are off. Push: the app did not confirm it. The app answered: "Mobile push requested."',
+  expect(boardView(board({ alert: { ...test, way: 'push', push: null } }), NOW).alerts.text).toBe(
+    'Last alert: "Test alert", 4 min ago, sent as a push; the app confirmed it. The app answered: "Mobile push requested."',
   )
-  const other = alertAt({ title: 'Test alert', way: 'desktop', push: 'the app did not confirm it', answer })
+  const other = alertAt({ title: 'Test alert', way: 'none', push: 'the app did not confirm it', answer })
   expect(boardView(board({ alert: other }), NOW).alerts.text).toBe(
-    'Last alert: "Test alert", 4 min ago, shown on this PC only (no push: the app did not confirm it).',
+    'Last alert: "Test alert", 4 min ago, not sent to your phone: the app did not confirm it.',
   )
 })
 
-test('an alert that only showed on the desktop says why no push went out', () => {
-  const state = alertAt({ way: 'desktop', push: 'you were at the app', title: 'Your steps' })
+test('an alert whose push was not sent is a warning that says why', () => {
+  const state = alertAt({ way: 'none', push: 'the app showed it on this PC only', title: 'Your steps' })
 
   expect(boardView(board({ alert: state }), NOW).alerts).toEqual({
-    text: 'Last alert: "Your steps", 4 min ago, shown on this PC only (no push: you were at the app).',
-    tone: 'dim',
-  })
-})
-
-test('an alert that reached nobody is a warning with both reasons', () => {
-  const state = alertAt({
-    way: 'none',
-    push: 'the app has no push tool in this session',
-    desktop: 'notifications are off',
-  })
-
-  expect(boardView(board({ alert: state }), NOW).alerts).toEqual({
-    text: 'Last alert: "Decision needed", 4 min ago, reached nobody. This PC: notifications are off. Push: the app has no push tool in this session.',
+    text: 'Last alert: "Your steps", 4 min ago, not sent to your phone: the app showed it on this PC only.',
     tone: 'warn',
   })
 })
 
+// The user watches the page inside the app, so this is the usual case and
+// must not look like a fault.
+test('an alert the app did not push because the user was at it is said plainly, in the dim tone', () => {
+  const state = alertAt({ way: 'present', push: 'you were at the app', title: 'Your steps' })
+
+  expect(boardView(board({ alert: state }), NOW).alerts).toEqual({
+    text: 'Last alert: "Your steps", 4 min ago, not pushed: you were at the app.',
+    tone: 'dim',
+  })
+  const test = alertAt({ way: 'present', push: 'you were at the app', title: 'Test alert', isTest: true })
+  expect(boardView(board({ alert: test }), NOW).alerts).toEqual({
+    text: 'Last alert: "Test alert", 4 min ago, not pushed: the app sends no push while you are at it. To test your phone, ask the orchestrator for a test push while you are away from the app.',
+    tone: 'dim',
+  })
+})
+
 test('a missing reason is said as such, never left blank', () => {
-  const state = alertAt({ way: 'none', push: null, desktop: null })
+  const state = alertAt({ way: 'none', push: null })
 
   expect(boardView(board({ alert: state }), NOW).alerts.text).toBe(
-    'Last alert: "Decision needed", 4 min ago, reached nobody. This PC: not said why. Push: not said why.',
-  )
-  expect(boardView(board({ alert: alertAt({ way: 'desktop', push: null }) }), NOW).alerts.text).toBe(
-    'Last alert: "Decision needed", 4 min ago, shown on this PC only (no push: not said why).',
+    'Last alert: "Decision needed", 4 min ago, not sent to your phone: not said why.',
   )
 })
 
