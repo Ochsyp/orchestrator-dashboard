@@ -6,6 +6,11 @@ All notable changes to this project are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- CI checks that a pull request's text gives the three lines of `ci/test-counts` for its latest
+  commit, each once and with no failed test (`ci/pr-counts`). Dependabot's are not checked.
+
 ## [1.1.0] - 2026-12-15
 
 ### Migration

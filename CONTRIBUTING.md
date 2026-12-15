@@ -105,7 +105,11 @@ claude plugin validate .
 one after the other, with `claude` from `CLAUDE_BIN` or else from `PATH`. It fails when a test
 fails or is skipped. Paste its last three lines, its only output on stdout, into the pull
 request's text. When a review fix adds a commit, run it again and give the lines for the final
-commit.
+commit. CI's `test` stage checks the lines with `ci/pr-counts`: each is there once, no test
+failed, and they name the pull request's latest commit. So after a review fix: commit, run
+`ci/test-counts`, edit the text, then push. A push before the edit gives one red run until the
+edit's run replaces it. A browser "Re-run" reads the old text, so only an edit or a push clears
+a red check.
 
 CI's `test` stage (`ci/test`, the one stage in `CI_STAGES`) runs the helper's tests and the bats
 tests again. CI also runs the standard's checks, the privacy rules and the secret scan; run the
