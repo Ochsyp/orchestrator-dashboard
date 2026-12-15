@@ -472,3 +472,23 @@ STUB
     refute_called gh
     refute_called pr-text
 }
+
+@test "--pr: a text with CRLF ends after its first line gets the section with CRLF ends" {
+    printf 'A made-up change.\nMore made-up text.\r\n' > "$PR/body"
+    run_counts --pr 12
+    [ "$status" -eq 0 ]
+    {
+        printf 'A made-up change.\nMore made-up text.\r\n\r\n## Test counts for the final commit\r\n\r\n```\r\n'
+        new_lines $'\r'
+        printf '```\r\n'
+    } > "$BATS_TEST_TMPDIR/want"
+    cmp "$PR/edited" "$BATS_TEST_TMPDIR/want"
+}
+
+@test "--pr without ci/count-lines.bash stops with exit 2 before any suite" {
+    rm "$WORK/ci/count-lines.bash"
+    run_counts --pr 12
+    [ "$status" -eq 2 ]
+    [[ $stderr == *"test-counts: cannot read ci/count-lines.bash"* ]]
+    [ ! -s "$STUB_LOG" ]
+}
