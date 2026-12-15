@@ -115,8 +115,9 @@ Once the pull request exists, `ci/test-counts --pr N`, with N its number, does t
 green run it checks the new text with `pr-text` and writes the lines into it with `gh`, in place
 of the old lines or in a section of their own above the "Generated with" line. Then push. It
 edits nothing and exits 3, saying why, when the run had uncommitted changes, the pull request is
-not open or not on the branch checked out here, or the text gives a line twice or only some of
-them; paste the printed lines by hand then.
+not open or not on the branch checked out here, the text gives a line twice or only some of them,
+`gh` is missing or cannot read the pull request, or `pr-text` refuses the new text; paste the
+printed lines by hand then.
 
 CI's `test` stage (`ci/test`, the one stage in `CI_STAGES`) runs the helper's tests and the bats
 tests again. CI also runs the standard's checks, the privacy rules and the secret scan; run the

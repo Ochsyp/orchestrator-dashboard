@@ -39,6 +39,13 @@ for tool in node bats git; do
     fi
 done
 
+# The line patterns for --pr, read before the suites so that a broken checkout fails at once.
+# shellcheck source=ci/count-lines.bash
+if [[ -n $pr ]] && ! . ci/count-lines.bash 2> /dev/null; then
+    echo 'test-counts: cannot read ci/count-lines.bash, which --pr needs' >&2
+    exit 2
+fi
+
 # The commit the suites run on, read before they start: a commit made during the run is not theirs.
 if ! commit=$(git rev-parse --short HEAD 2> /dev/null); then
     echo 'test-counts: no git commit to name: run it in a clone of the repository' >&2
@@ -119,9 +126,6 @@ printf 'Release tests: %s pass, %s fail\n' "$r_pass" "$r_fail" >> "$dir/lines"
 cat "$dir/lines"
 [[ $status == 0 && -n $pr ]] || exit "$status"
 
-# shellcheck source=ci/count-lines.bash
-. ci/count-lines.bash || exit 2
-
 refuse() {
     printf 'test-counts: pull request %s not edited: %s\n' "$pr" "$1" >&2
     exit 3
@@ -138,7 +142,9 @@ put_lines() {
     mapfile -t new < "$dir/lines"
     # A text whose last line has no line end keeps it that way.
     [[ ! -s $1 || -z $(tail -c 1 "$1") ]] || end=''
-    [[ ${text[0]:-} != *$'\r' ]] || cr=$'\r'
+    for line in "${text[@]}"; do
+        [[ $line != *$'\r' ]] || { cr=$'\r'; break; }
+    done
     for i in "${!text[@]}"; do
         line=${text[i]}
         lead=${line%%[![:space:]]*}
