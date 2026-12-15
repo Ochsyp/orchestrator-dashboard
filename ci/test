@@ -16,4 +16,6 @@ bats --tap tests/ | tee "$dir/tests.tap" || status=1
 .github/standard/bin/no-skips "$dir/server.tap" "$dir/tests.tap" || status=1
 # A pull request's text must give the test counts of its latest commit (CONTRIBUTING.md, Checks).
 [[ ${GITHUB_EVENT_NAME:-} != pull_request ]] || ci/pr-counts || status=1
+# A release that waits must name the app restart and the page reload it needs, and no more.
+ci/migration-check || status=1
 exit "$status"

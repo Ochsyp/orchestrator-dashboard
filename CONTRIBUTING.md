@@ -141,6 +141,18 @@ any branch, into a folder that does not exist yet:
 bash .github/standard/bin/release-build --dry-run --out FOLDER
 ```
 
+While a release waits to be published, the `test` stage also runs `ci/migration-check`. It
+fails when the release's Migration entry names no app restart although a file the app reads at
+its start changed since the last tag (`hooks/`, `server/` apart from `page.html`, `types/`,
+`tsconfig.json`, `.claude-plugin/` beyond the version; test files aside), or when it asks for a
+page reload without `server/page.html` having changed, or the other way round. It reads only the
+words "restart" and "reload", each turned down by "no" right before it ("needs no reload"), so
+write those words and no other wording for them. Run it before the release pull request:
+
+```sh
+ci/migration-check
+```
+
 ## Test data
 
 The tests use made-up values only: the user `alex`, paths in that user's Windows user folder,
