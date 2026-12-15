@@ -51,6 +51,10 @@ All notable changes to this project are listed here. The format follows
 
 ### Changed
 
+- `ci/test-counts` runs the plugin, helper and release tests one after the other and ends with
+  three lines for a pull request's text, such as "Plugin tests: 942 pass, 0 fail (commit
+  abc1234; no CI job runs them)". It fails when a test fails or is skipped. CONTRIBUTING.md,
+  Checks, asks for these lines in every pull request, again for the final commit.
 - "Needs you" and the project window's row name a list by its title and "step 2 of 4", without
   the step's text, which stands once, on the card.
 - In a chain, an open list's title shows once in its row: the chain line marks it, and the step

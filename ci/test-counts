@@ -1,0 +1,99 @@
+#!/bin/bash
+# Runs the mod's three test suites from the repository root, one after the other, and prints
+# last, alone on stdout, the three lines a pull request's text gives (CONTRIBUTING.md, Checks).
+# The runners' own output goes to stderr. claude comes from CLAUDE_BIN, or else from PATH.
+# Exit 0 when every suite ran and nothing failed or was skipped; 1 when a suite failed, skipped
+# a test or printed no counts (stderr names the suite); 2 when a runner is missing.
+set -uo pipefail
+cd "${BASH_SOURCE[0]%/*}/.." || exit 2
+
+claude=${CLAUDE_BIN:-}
+if [[ -n $claude ]]; then
+    if [[ ! -f $claude || ! -x $claude ]]; then
+        printf 'test-counts: CLAUDE_BIN names no program: %s\n' "$claude" >&2
+        exit 2
+    fi
+elif ! claude=$(command -v claude); then
+    echo 'test-counts: no claude program: put it on PATH or set CLAUDE_BIN to its path' >&2
+    exit 2
+fi
+for tool in node bats git; do
+    if ! command -v "$tool" > /dev/null; then
+        printf 'test-counts: no %s program on PATH\n' "$tool" >&2
+        exit 2
+    fi
+done
+
+dir=$(mktemp -d) || exit 2
+trap 'rm -rf "$dir"' EXIT
+status=0
+
+fail() {
+    printf 'test-counts: %s\n' "$1" >&2
+    status=1
+}
+
+# The last count before the word $2 in the file $1, on a line "N WORD" or "# WORD N"; colours
+# removed. Prints nothing when no line has one.
+count() {
+    sed 's/\x1b\[[0-9;]*m//g' "$1" | awk -v word="$2" '
+        NF == 2 && $2 == word && $1 ~ /^[0-9]+$/ { n = $1 }
+        NF == 3 && $1 == "#" && $2 == word && $3 ~ /^[0-9]+$/ { n = $3 }
+        END { print n }'
+}
+
+# A summary that is missing, shows a failure or a skip, or follows a failed run fails the suite.
+# Returns 1 then.
+check() {
+    local suite=$1 rc=$2 pass=$3 failed=$4 skipped=$5
+    if [[ -z $pass || -z $failed ]]; then
+        fail "$suite tests: the runner printed no pass and fail counts"
+    elif ((failed > 0 || pass == 0)); then
+        fail "$suite tests: $pass pass, $failed fail"
+    elif ((skipped > 0)); then
+        fail "$suite tests: $skipped skipped"
+    elif ((rc != 0)); then
+        fail "$suite tests: the runner exited with $rc"
+    else
+        return 0
+    fi
+    return 1
+}
+
+# no-skips catches what the counts cannot show, such as a TAP run cut short of its plan. It
+# prints the file name as given, so it runs in the scratch folder.
+complete() {
+    local out
+    out=$(cd "$dir" && "$root/.github/standard/bin/no-skips" "$2" 2>&1) || fail "$1 tests: $out"
+}
+
+root=$PWD
+"$claude" plugin test . 2>&1 | tee "$dir/plugin.out" >&2
+rc=${PIPESTATUS[0]}
+p_pass=$(count "$dir/plugin.out" pass) p_fail=$(count "$dir/plugin.out" fail)
+skips=$(count "$dir/plugin.out" skip) todos=$(count "$dir/plugin.out" todo)
+check plugin "$rc" "$p_pass" "$p_fail" $((${skips:-0} + ${todos:-0}))
+
+# The file names, not the folder: Node 24 takes a folder given to --test for a module to load.
+node --test --test-reporter=tap server/*.test.mjs 2>&1 | tee "$dir/helper.tap" >&2
+rc=${PIPESTATUS[0]}
+h_pass=$(count "$dir/helper.tap" pass) h_fail=$(count "$dir/helper.tap" fail)
+skips=$(count "$dir/helper.tap" skipped) todos=$(count "$dir/helper.tap" todo)
+check helper "$rc" "$h_pass" "$h_fail" $((${skips:-0} + ${todos:-0})) && complete helper helper.tap
+
+bats --tap tests/ 2>&1 | tee "$dir/release.tap" >&2
+rc=${PIPESTATUS[0]}
+# bats prints no summary: a test is a line "ok N" or "not ok N", a skip an "ok" with "# skip".
+read -r r_pass r_fail skips < <(awk '
+    /^not ok [0-9]+/ { f++; next }
+    /^ok [0-9]+/ { if ($0 ~ /# [Ss][Kk][Ii][Pp]([ \t]|$)/) s++; else p++ }
+    END { print p + 0, f + 0, s + 0 }' "$dir/release.tap")
+check release "$rc" "$r_pass" "$r_fail" "$skips" && complete release release.tap
+
+commit=$(git rev-parse --short HEAD) || exit 2
+[[ -z $(git status --porcelain) ]] || commit+=' plus uncommitted changes'
+printf 'Plugin tests: %s pass, %s fail (commit %s; no CI job runs them)\n' \
+    "${p_pass:-?}" "${p_fail:-?}" "$commit"
+printf 'Helper tests: %s pass, %s fail\n' "${h_pass:-?}" "${h_fail:-?}"
+printf 'Release tests: %s pass, %s fail\n' "$r_pass" "$r_fail"
+exit "$status"
