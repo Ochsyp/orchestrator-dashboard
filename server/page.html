@@ -99,6 +99,8 @@ li{margin:2px 0;font-size:14px;overflow-wrap:anywhere;break-inside:avoid}
    projects can do nothing else until it is done. */
 .nrow .a{display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:baseline;gap:0 12px;font-size:12px;color:var(--muted);white-space:nowrap;text-align:right}
 .nrow .a .h{color:var(--yink)}
+/* A chain that waits for the orchestrator: below the user's rows, in quieter words. */
+.nrow.held .x{font-size:13px;font-weight:400;color:var(--ink2)}
 @media (max-width:760px){
   .nrow{grid-template-columns:minmax(0,1fr) auto;padding:10px 0}
   .nrow .w{display:flex;flex-wrap:wrap;gap:0 10px;grid-column:1;grid-row:1}
@@ -1967,7 +1969,7 @@ const winSubject = () => {
   }
 }
 
-const openWin = (repo, questionId, tab) => {
+const openWin = (repo, questionId, tab, at) => {
   if (!openRepo) winOpener = document.activeElement
   openRepo = repo
   if (questionId) showing = questionId
@@ -1976,10 +1978,10 @@ const openWin = (repo, questionId, tab) => {
   nextNote = null
   const subject = winSubject()
   const views = subject ? subject.views : null
-  // What is open from the start: the question asked for, or the one thing
-  // that waits; and the step of the plan in work.
+  // What is open from the start: the question asked for, the row `at`
+  // names, or the one thing that waits; and the step of the plan in work.
   if (views && views.now) {
-    const first = questionId ? 'question:' + questionId : views.now.openFirst
+    const first = questionId ? 'question:' + questionId : at || views.now.openFirst
     if (first) winOpen.add(first)
   }
   if (views && views.plan && views.plan.openFirst) winOpen.add('plan:' + views.plan.openFirst)
@@ -2989,6 +2991,20 @@ const markKeys = () => {
   }
 }
 
+// A chain that waits for the orchestrator: a grey line under the user's
+// rows, never counted. A click opens the project's window at the chain.
+const heldRow = (one, open) => {
+  const row = el('button', 'nrow held')
+  row.type = 'button'
+  const who = el('span', 'w')
+  who.append(el('span', 'k', one.label), el('span', 'p', projectLabel(one.project)))
+  const when = el('span', 'a')
+  if (one.age) when.append(el('span', '', one.age))
+  row.append(who, el('span', 'x', one.text), when)
+  row.onclick = () => open(one.open.project, null, 'now', one.open.at)
+  return row
+}
+
 // The column lists what waits for an answer. A click opens the question in
 // the window of the project that asks, which is the one place to answer.
 // Nothing here rebuilds a panel, so what was picked or typed stays.
@@ -3023,6 +3039,7 @@ const drawNeeds = () => {
       open: { project: one.project, decision: one.id },
     })),
   ]
+  const held = view && view.held ? view.held : []
   document.getElementById('needs').classList.toggle('open', rows.length > 0)
   document.getElementById('needs-title').textContent = 'Needs you'
   document.getElementById('needs-count').textContent = rows.length > 0 ? String(rows.length) : ''
@@ -3034,11 +3051,11 @@ const drawNeeds = () => {
     : isReachable
       ? 'Loading what waits for you…'
       : 'The dashboard is not running, so nothing can be listed.'
-  const sig = JSON.stringify([rows, rows.length === 0 ? empty : '', [...sent]])
+  const sig = JSON.stringify([rows, held, rows.length === 0 ? empty : '', [...sent]])
   if (slot.dataset.sig !== sig) {
     slot.dataset.sig = sig
     if (rows.length === 0) {
-      slot.replaceChildren(el('p', 'none', empty))
+      slot.replaceChildren(el('p', 'none', empty), ...held.map(one => heldRow(one, openWin)))
     } else {
       slot.replaceChildren(...rows.map(one => {
         const row = el('button', 'nrow')
@@ -3057,7 +3074,7 @@ const drawNeeds = () => {
         row.append(who, what, when)
         row.onclick = () => openWin(one.open.project, one.open.decision)
         return row
-      }))
+      }), ...held.map(one => heldRow(one, openWin)))
     }
   }
   drawWin()

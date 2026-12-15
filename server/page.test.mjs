@@ -546,3 +546,41 @@ test('a button that goes off when its card is drawn again hands the focus to the
   fillIn(card(false), 'b', () => [])
   assert.deepEqual(log, ['sline', 'done'])
 })
+
+test('a held chain is a grey line under "Needs you": who must act, the project, why and since when; a click opens the window at the chain', () => {
+  const heldRow = new Function('el', 'projectLabel', `${source('heldRow')}\nreturn heldRow`)(fakeEl, project => project)
+  const opened = []
+  const one = {
+    key: 'held:q1',
+    label: 'Orchestrator',
+    project: 'alpha',
+    text: 'Server setup: list 3 waits for the orchestrator to check list 2',
+    age: 'finished 5 min ago',
+    open: { project: 'alpha', at: 'chain:q1' },
+  }
+  const row = heldRow(one, (...args) => opened.push(args))
+
+  assert.equal(row.tag, 'button')
+  assert.equal(row.className, 'nrow held')
+  assert.deepEqual(tree(row).filter(node => node.text !== undefined).map(node => node.text), [
+    'Orchestrator',
+    'alpha',
+    'Server setup: list 3 waits for the orchestrator to check list 2',
+    'finished 5 min ago',
+  ])
+  row.onclick()
+  assert.deepEqual(opened, [['alpha', null, 'now', 'chain:q1']])
+  // Without a time the line has no age.
+  assert.equal(tree(heldRow({ ...one, age: null }, () => {})).some(node => node.text === null), false)
+})
+
+test('the grey lines stand under the rows of "Needs you", are not counted, and the window opens at the row they name', () => {
+  const draw = source('drawNeeds')
+  assert.match(draw, /const held = view && view\.held \? view\.held : \[\]/)
+  assert.match(draw, /\.\.\.held\.map\(one => heldRow\(one, openWin\)\)/)
+  // The count and the large heading go by the user's own rows alone.
+  assert.match(draw, /classList\.toggle\('open', rows\.length > 0\)/)
+  assert.match(draw, /textContent = rows\.length > 0 \? String\(rows\.length\) : ''/)
+  assert.match(source('openWin'), /const openWin = \(repo, questionId, tab, at\) =>/)
+  assert.match(source('openWin'), /questionId \? 'question:' \+ questionId : at \|\| views\.now\.openFirst/)
+})

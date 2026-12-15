@@ -36,6 +36,18 @@ All notable changes to this project are listed here. The format follows
   finished or closed list of each chain, one per chain, until the chain has no open list left; a
   damaged one is dropped on restart without the rest. When the board is too large for the page,
   these kept lists are left out first, together with the texts of the pull requests.
+- A chain that only the orchestrator can let go on (after a gate, after a list closed before it
+  was finished, or after a list the dashboard no longer knows) shows as a grey line under the
+  rows of "Needs you", such as "Server setup: list 3 waits for the orchestrator to check list 2".
+  It is not counted and raises no alert. A click opens the project's window at the chain; the
+  line goes once the orchestrator opens the next list or closes the chain.
+- The steps tool reads back a chain (`id` such as `q1`) or one list (`id` such as `c3`) with
+  `read`: each list's place, project, title and state, and for an open list and the newest ended
+  list each step with its state, the user's answer, the "Did not work" text, the orchestrator's
+  note and the last lines of a run. What the user or a run typed is quoted, so none of it can
+  pass for a line of the dashboard's own; a text over 300 characters is cut, and `read` with
+  `step` gives that step in full. For this the kept list of a chain also keeps the last 5 lines
+  of each run. At a gate, the tool's answer and the queue say to read the chain back first.
 
 ### Changed
 

@@ -85,6 +85,7 @@ import {
   restoreIdeas,
   trimIdeas,
 } from './ideas'
+import { readBack } from './readback'
 import {
   addMessage,
   addProposal,
@@ -3276,7 +3277,12 @@ const STEPS_SCHEMA = {
       description:
         'With id: open this waiting list after the list before it had a gate, was closed before it was finished, or is no longer known.',
     },
-    id: { type: 'string', description: 'The checklist to change, report on, open with go, or close.' },
+    read: {
+      type: 'boolean',
+      description:
+        'With id: read back a chain (such as q1) or a checklist (such as c3), as the dashboard keeps it: each list with its state, and the steps of open lists and of the newest ended list, with the user\'s answers quoted. With step as well: that step of the checklist in full. Read a chain back before you give your go at a gate. Changes nothing.',
+    },
+    id: { type: 'string', description: 'The checklist to change, report on, open with go, close or read back; with read also a chain.' },
     step: { type: 'number', description: 'With id: the number of the step, from 1.' },
     state: {
       type: 'string',
@@ -3618,7 +3624,7 @@ const start = async ($: EngineInterface, isAppStart = false): Promise<void> => {
   await $.tool.register({
     name: 'steps',
     description:
-      'Give the user hand work on the dashboard, one step at a time: post a checklist (project, title, steps), post a saved one again (project, fromSaved), post lists that must be done in order (chain and lists, or one list with after), open a waiting list (id, go), change a step (id, step, state or note), report what a Run click left (id, step, ran or notRun), or close a checklist (id, close). A step with a command gets a Run button; the command is shown and typed exactly as given. Lists that wait show greyed and cannot be worked.',
+      'Give the user hand work on the dashboard, one step at a time: post a checklist (project, title, steps), post a saved one again (project, fromSaved), post lists that must be done in order (chain and lists, or one list with after), open a waiting list (id, go), read back a chain or a list with what the user answered (id, read), change a step (id, step, state or note), report what a Run click left (id, step, ran or notRun), or close a checklist (id, close). A step with a command gets a Run button; the command is shown and typed exactly as given. Lists that wait show greyed and cannot be worked.',
     inputSchema: STEPS_SCHEMA,
     isDeferred: false,
   })
@@ -3967,6 +3973,18 @@ export const register: Register = on => {
         await alertOpened($, mine, moved.opened, now)
 
         return moved
+      }
+
+      if (input.read !== undefined) {
+        const others = Object.keys(STEPS_SCHEMA.properties).filter(
+          key => !['id', 'step', 'read'].includes(key) && input[key] !== undefined,
+        )
+        if (input.read !== true || others.length > 0) {
+          return { deny: 'read goes with id, and step to read one step; it changes nothing, so it takes nothing else.' }
+        }
+        const read = readBack(input, mine.checklists, mine.listEnds, now)
+
+        return 'error' in read ? { deny: read.error } : { result: read.text }
       }
 
       if (input.close === true) {

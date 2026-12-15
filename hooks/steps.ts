@@ -32,6 +32,8 @@ const MAX_ENDS = 50
 const MIN_CHAIN_TITLE = 3
 const MAX_CHAIN_TITLE = 80
 const TAIL_LINES = 20
+// Of a list that ended, a run keeps fewer lines: it is only read back.
+const KEPT_TAIL_LINES = 5
 const TAIL_CHARS = 300
 // Printable ASCII only: no line break, no control character, nothing that
 // could look like one character and be another.
@@ -436,12 +438,12 @@ export const waitWords = (list: Checklist, wait: ListWait | null, byProject = fa
   }
 }
 
-// A step kept to be read back: what it said and what was answered, without
-// what a run left behind.
+// A step kept to be read back: what it said and what was answered, with
+// the last lines of its run, which can be the answer itself.
 const keptStep = (step: HandStep): HandStep => {
-  const { result: _result, keepAsks: _keep, ...rest } = step
+  const { result, keepAsks: _keep, ...rest } = step
 
-  return rest
+  return result === undefined ? rest : { ...rest, result: { ...result, tail: result.tail.slice(-KEPT_TAIL_LINES) } }
 }
 const withoutSteps = (end: ListEnd): ListEnd => {
   const { steps: _steps, ...rest } = end
@@ -547,7 +549,9 @@ export const nextWords = (
   if (waiting === undefined) return ''
   const why = waitOf(waiting, held, ends)?.why
   if (why === 'gate') {
-    return `Next: ${waiting.id} of ${waiting.project} waits for your check: call the steps tool with id ${waiting.id} and go true once you have judged the answers.`
+    const back = waiting.chain === undefined ? `${id} back with the steps tool (id ${id}` : `chain ${waiting.chain.id} back with the steps tool (id ${waiting.chain.id}`
+
+    return `Next: ${waiting.id} of ${waiting.project} waits for your check: read ${back}, read true), then call it with id ${waiting.id} and go true once you have judged the answers.`
   }
 
   return why === 'closed'
