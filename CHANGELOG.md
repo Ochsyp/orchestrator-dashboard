@@ -60,6 +60,9 @@ All notable changes to this project are listed here. The format follows
 
 - The dashboard starts on Linux and macOS: where Windows names no user folder (`USERPROFILE`),
   it takes the one `HOME` names. Where both are set, `USERPROFILE` still wins.
+- The plugin tests pass on Linux too. Their made-up user folder is a Windows drive path, which
+  Linux does not take for an absolute one; the tests' file system now finds the files below it
+  there as well. On Windows nothing changes.
 - A checklist kept with `saveAs` keeps the step field `where`, so a command for another machine
   posted again from the saved list gets no Run button.
 - After the last Done of a list in a chain whose row was open, the next list's row opens by itself

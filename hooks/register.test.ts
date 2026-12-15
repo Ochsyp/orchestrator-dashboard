@@ -298,9 +298,11 @@ const world = (
   })
   // Every file but plan.json: the per-project files, held in memory.
   // The engine hands paths over in the form of the system it runs on; the
-  // tests name them with forward slashes.
+  // tests name them with forward slashes. Off Windows the made-up user's
+  // folder (a drive path) is not absolute, so the engine puts the folder it
+  // runs in before it: that part is dropped again.
   const files: Record<string, string> = { ...options.files }
-  const named = (path: string) => path.replace(/\\/g, '/')
+  const named = (path: string) => path.replace(/\\/g, '/').replace(/^.*\/(?=[A-Za-z]:\/)/, '')
   on('fs.exists', (_, e) => ({ value: files[named(e.path)] !== undefined }))
   on('fs.list', (_, e) => {
     const inside = Object.keys(files)
