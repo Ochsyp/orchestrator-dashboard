@@ -6,6 +6,8 @@ All notable changes to this project are listed here. The format follows
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-15
+
 ### Migration
 
 - The page changed: reload it after the app restart.
@@ -283,7 +285,8 @@ steps. This version holds all of it; the lines under Added follow the phases in 
   once.
 - A ready alert of a project with a long name was not shown.
 
-[Unreleased]: https://github.com/Ochsyp/orchestrator-dashboard/compare/v1.0.3...HEAD
+[Unreleased]: https://github.com/Ochsyp/orchestrator-dashboard/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/Ochsyp/orchestrator-dashboard/compare/v1.0.3...v1.1.0
 [1.0.3]: https://github.com/Ochsyp/orchestrator-dashboard/compare/v1.0.2...v1.0.3
 [1.0.2]: https://github.com/Ochsyp/orchestrator-dashboard/compare/v1.0.1...v1.0.2
 [1.0.1]: https://github.com/Ochsyp/orchestrator-dashboard/compare/v1.0.0...v1.0.1
