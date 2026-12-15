@@ -6,6 +6,7 @@ load helpers
 
 setup() {
     isolate_home
+    need command jq
     # release-meta reads these in CI; the made-up repository is not the one CI checks out.
     unset GITHUB_REPOSITORY GITHUB_ACTIONS GITHUB_EVENT_NAME BASE
     WORK="$BATS_TEST_TMPDIR/work"
@@ -32,10 +33,13 @@ setup() {
     git -C "$WORK" tag v1.0.0
 }
 
-# Write .claude-plugin/plugin.json with version $1 and the description in DESCRIPTION.
+# Write .claude-plugin/plugin.json with version $1, the description in DESCRIPTION and, when
+# ENGINE is set, an engines object whose own version is ENGINE.
 plugin_json() {
-    printf '{\n  "name": "made-up",\n  "version": "%s",\n  "description": "%s"\n}\n' \
-        "$1" "${DESCRIPTION:-A made-up mod.}" > "$WORK/.claude-plugin/plugin.json"
+    local engines=''
+    [[ -z ${ENGINE:-} ]] || engines=$(printf ',\n  "engines": {\n    "version": "%s"\n  }' "$ENGINE")
+    printf '{\n  "name": "made-up",\n  "version": "%s",\n  "description": "%s"%s\n}\n' \
+        "$1" "${DESCRIPTION:-A made-up mod.}" "$engines" > "$WORK/.claude-plugin/plugin.json"
 }
 
 # Write CHANGELOG.md with the sections from $1 down to 1.0.0 (1.0.1 or 1.0.0). $2 is the
@@ -193,6 +197,26 @@ RELOAD_ONLY='- The page changed: reload it in the browser. The app needs no rest
     run_check
     [ "$status" -eq 1 ]
     [[ $stderr == *".claude-plugin/plugin.json"* ]]
+}
+
+@test "a nested version in plugin.json is more than its version" {
+    ENGINE=1
+    plugin_json 1.0.0
+    git -C "$WORK" commit -q -am "feat: an engines object"
+    git -C "$WORK" tag -f v1.0.0 > /dev/null
+    ENGINE=2
+    release none
+    run_check
+    [ "$status" -eq 1 ]
+    [[ $stderr == *".claude-plugin/plugin.json"* ]]
+}
+
+@test "a hook whose name git would quote still counts as loaded" {
+    printf 'export {}\n' > "$WORK/$(printf 'hooks/gr\303\266\303\237e.ts')"
+    release none
+    run_check
+    [ "$status" -eq 1 ]
+    [[ $stderr == *"restart is missing"*"hooks/gr"* ]]
 }
 
 @test "a file that moved out of hooks/ counts as a change of hooks/" {
