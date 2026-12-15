@@ -4440,6 +4440,24 @@ test('a list opened at a start whose plan cannot be read gets its line and alert
   expect(storedOpenedAt(w)?.after).toBe(undefined)
 })
 
+test('a list opened at a start and closed before the plan could be read is not announced', async ($, on) => {
+  const w = await started($, on, { ...ACTIVE, plans: [TWO] })
+  await firstEndedWhileOff($, w)
+  const lines = openedLines(w)
+  const alerts = w.seen.alerts.length
+  w.planSays('{')
+  await run($, w, '')
+  await w.clock.settle()
+
+  await tool($, w, 'steps', { id: 'c2', close: true })
+  w.planSays(TWO)
+  await w.clock.advance(60_000)
+  await w.clock.advance(60_000)
+
+  expect(openedLines(w)).toBe(lines)
+  expect(w.seen.alerts.length).toBe(alerts)
+})
+
 test('a start with no list to open writes and alerts nothing', async ($, on) => {
   const w = await started($, on, { ...ACTIVE, plans: [TWO] })
   await tool($, w, 'steps', { chain: 'Two lists', lists: [LIST('First'), LIST('Second')] })
