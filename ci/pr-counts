@@ -2,7 +2,7 @@
 # Checks in CI that a pull request's text gives the three lines of ci/test-counts for its latest
 # commit, with no failed test (CONTRIBUTING.md, Checks). It reads the text from the event file
 # GitHub gives every job, as the test job has no token to ask the API. Lines may be indented or
-# in a fenced block; other lines are ignored.
+# in a fenced block; other lines, a list item or a quote among them, are ignored.
 # Exit 0 when the lines are right or there is nothing to check (stdout says which); 1 when a line
 # is missing, given twice, shows a failure or names another commit (stderr says which); 2 without
 # jq or a readable event file.
@@ -65,17 +65,20 @@ while IFS= read -r line; do
             [[ -z ${BASH_REMATCH[4]} ]] ||
                 fail 'the lines were made with uncommitted changes: commit, then run ci/test-counts'
         fi
+        # 10#: a count with a leading zero is decimal, not octal. No pass means no test ran.
         if [[ ${BASH_REMATCH[1]} == '?' || ${BASH_REMATCH[2]} == '?' ]]; then
             fail "$suite tests: no counts (?): the suite printed none"
-        elif ((BASH_REMATCH[2] > 0)); then
+        elif ((10#${BASH_REMATCH[2]} > 0)); then
             fail "$suite tests: ${BASH_REMATCH[2]} fail"
+        elif ((10#${BASH_REMATCH[1]} == 0)); then
+            fail "$suite tests: 0 pass: the suite ran no test"
         fi
     done
 done <<< "$body"
 
 for suite in Plugin Helper Release; do
     if [[ -z ${seen[$suite]:-} ]]; then
-        fail "no $suite tests line: paste the three lines of ci/test-counts into the text"
+        fail "no $suite tests line: paste it as ci/test-counts prints it, alone on its line"
     elif ((seen[$suite] > 1)); then
         fail "the $suite tests line is there ${seen[$suite]} times: keep only the last commit's"
     fi

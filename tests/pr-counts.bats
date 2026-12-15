@@ -111,6 +111,27 @@ run_check() {
     [[ $stderr == *"Helper tests"*"1 fail"* ]]
 }
 
+@test "a fail count with a leading zero counts as decimal and fails" {
+    event "${GOOD/Helper tests: 66 pass, 0 fail/Helper tests: 60 pass, 08 fail}"
+    run_check
+    [ "$status" -eq 1 ]
+    [[ $stderr == *"Helper tests: 08 fail"* ]]
+}
+
+@test "a suite with no pass fails: it ran no test" {
+    event "${GOOD/Plugin tests: 942 pass/Plugin tests: 0 pass}"
+    run_check
+    [ "$status" -eq 1 ]
+    [[ $stderr == *"Plugin tests: 0 pass"* ]]
+}
+
+@test "a line in a list item is not taken, and the message says how it must stand" {
+    event "${GOOD/Release tests/- Release tests}"
+    run_check
+    [ "$status" -eq 1 ]
+    [[ $stderr == *"no Release tests line"*"alone on its line"* ]]
+}
+
 @test "a count of ? fails and names its suite" {
     event "${GOOD/Plugin tests: 942 pass, 0 fail/Plugin tests: ? pass, ? fail}"
     run_check
