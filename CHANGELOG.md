@@ -6,6 +6,11 @@ All notable changes to this project are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `ci/test-counts --pr N` writes its three lines into pull request N's text after a green run,
+  in place of the old lines or as a section of their own, so they need no paste by hand.
+
 ## [1.1.1] - 2026-12-15
 
 ### Migration

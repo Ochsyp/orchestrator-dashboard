@@ -111,6 +111,13 @@ failed, and they name the pull request's latest commit. So after a review fix: c
 edit's run replaces it. A browser "Re-run" reads the old text, so only an edit or a push clears
 a red check.
 
+Once the pull request exists, `ci/test-counts --pr N`, with N its number, does the edit: after a
+green run it checks the new text with `pr-text` and writes the lines into it with `gh`, in place
+of the old lines or in a section of their own above the "Generated with" line. Then push. It
+edits nothing and exits 3, saying why, when the run had uncommitted changes, the pull request is
+not open or not on the branch checked out here, or the text gives a line twice or only some of
+them; paste the printed lines by hand then.
+
 CI's `test` stage (`ci/test`, the one stage in `CI_STAGES`) runs the helper's tests and the bats
 tests again. CI also runs the standard's checks, the privacy rules and the secret scan; run the
 standard's checks here too, so that a problem shows before the push:

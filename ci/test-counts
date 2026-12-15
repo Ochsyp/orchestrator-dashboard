@@ -2,10 +2,22 @@
 # Runs the mod's three test suites from the repository root, one after the other, and prints
 # last, alone on stdout, the three lines a pull request's text gives (CONTRIBUTING.md, Checks).
 # The runners' own output goes to stderr. claude comes from CLAUDE_BIN, or else from PATH.
+#   ci/test-counts [--pr N]
+# With --pr, a green run also puts the lines into pull request N's text with gh: in place of the
+# old lines, or in a section of their own. The text goes through pr-text first.
 # Exit 0 when every suite ran and nothing failed or was skipped; 1 when a suite failed, skipped
-# a test or printed no counts (stderr names the suite); 2 when a runner is missing or the
-# repository cannot be read.
+# a test or printed no counts (stderr names the suite); 2 for a bad argument, a missing runner or
+# a repository that cannot be read; 3 when the suites passed but the text was not edited (stderr
+# says why), so the lines must be pasted by hand.
 set -uo pipefail
+
+pr=
+if (($# == 2)) && [[ $1 == --pr && $2 =~ ^[1-9][0-9]*$ ]]; then
+    pr=$2
+elif (($# != 0)); then
+    echo 'usage: ci/test-counts [--pr N]' >&2
+    exit 2
+fi
 
 # claude is found before the cd, so that a relative CLAUDE_BIN means the caller's folder.
 claude=${CLAUDE_BIN:-}
@@ -101,7 +113,89 @@ read -r r_pass r_fail skips < <(awk '
 check release "$rc" "$r_pass" "$r_fail" "$skips" && complete release release.tap
 
 printf 'Plugin tests: %s pass, %s fail (commit %s; no CI job runs them)\n' \
-    "${p_pass:-?}" "${p_fail:-?}" "$commit"
-printf 'Helper tests: %s pass, %s fail\n' "${h_pass:-?}" "${h_fail:-?}"
-printf 'Release tests: %s pass, %s fail\n' "$r_pass" "$r_fail"
-exit "$status"
+    "${p_pass:-?}" "${p_fail:-?}" "$commit" > "$dir/lines"
+printf 'Helper tests: %s pass, %s fail\n' "${h_pass:-?}" "${h_fail:-?}" >> "$dir/lines"
+printf 'Release tests: %s pass, %s fail\n' "$r_pass" "$r_fail" >> "$dir/lines"
+cat "$dir/lines"
+[[ $status == 0 && -n $pr ]] || exit "$status"
+
+# shellcheck source=ci/count-lines.bash
+. ci/count-lines.bash || exit 2
+
+refuse() {
+    printf 'test-counts: pull request %s not edited: %s\n' "$pr" "$1" >&2
+    exit 3
+}
+
+# Writes the text in the file $1, with the lines of $dir/lines in it, to stdout: in place of the
+# old lines, keeping each one's indent and line end, or else in a section of their own above the
+# "Generated with" line, or at the end. Exit 3 when the text gives a line twice or only some.
+put_lines() {
+    local -a text new section=()
+    local -A seen=()
+    local i s line lead core cr='' end=$'\n' sep='' gen=-1
+    mapfile -t text < "$1"
+    mapfile -t new < "$dir/lines"
+    # A text whose last line has no line end keeps it that way.
+    [[ ! -s $1 || -z $(tail -c 1 "$1") ]] || end=''
+    [[ ${text[0]:-} != *$'\r' ]] || cr=$'\r'
+    for i in "${!text[@]}"; do
+        line=${text[i]}
+        lead=${line%%[![:space:]]*}
+        core=${line#"$lead"}
+        core=${core%"${core##*[![:space:]]}"}
+        # The robot emoji as UTF-8 bytes: $'\U...' gives no emoji in the C locale.
+        [[ $core != $'\xf0\x9f\xa4\x96 Generated with'* ]] || gen=$i
+        for s in "${!count_suites[@]}"; do
+            [[ $core =~ ${count_form[${count_suites[s]}]} ]] || continue
+            [[ -z ${seen[$s]:-} ]] ||
+                refuse "the ${count_suites[s]} tests line is there more than once: keep one, then run it again"
+            seen[$s]=1
+            # Only the line itself changes; its indent and what follows it stay.
+            text[i]=$lead${new[s]}${line#"$lead$core"}
+        done
+    done
+    if ((${#seen[@]} == 0)); then
+        section=("## Test counts for the final commit$cr" "$cr" "\`\`\`$cr")
+        for line in "${new[@]}"; do section+=("$line$cr"); done
+        section+=("\`\`\`$cr")
+        if ((gen >= 0)); then
+            ((gen == 0)) || [[ -z ${text[gen - 1]//[[:space:]]/} ]] || section=("$cr" "${section[@]}")
+            text=("${text[@]:0:gen}" "${section[@]}" "$cr" "${text[@]:gen}")
+        else
+            ((${#text[@]} == 0)) || [[ -z ${text[-1]//[[:space:]]/} ]] || section=("$cr" "${section[@]}")
+            text+=("${section[@]}")
+            end=$'\n'
+        fi
+    elif ((${#seen[@]} < ${#count_suites[@]})); then
+        refuse 'the text gives only some of the three lines: give all three or none, then run it again'
+    fi
+    for line in "${text[@]}"; do
+        printf '%s%s' "$sep" "$line"
+        sep=$'\n'
+    done
+    printf '%s' "$end"
+}
+
+# CI fails lines made with uncommitted changes, and lines for another branch would land on the
+# wrong pull request.
+[[ $commit != *' plus uncommitted changes' ]] ||
+    refuse 'the suites ran with uncommitted changes: commit, then run it again'
+command -v gh > /dev/null || refuse 'no gh program on PATH: paste the lines by hand'
+# One read for all four fields; the body comes last, as it may hold any line.
+gh pr view "$pr" --json state,headRefName,title,body \
+    --template $'{{.state}}\n{{.headRefName}}\n{{.title}}\n{{.body}}' > "$dir/pr" ||
+    refuse 'gh cannot read it: is gh signed in, and is it a pull request of this repository?'
+{ IFS= read -r state; IFS= read -r head; IFS= read -r title; } < "$dir/pr"
+[[ $state == OPEN ]] || refuse "it is not open (${state,,})"
+branch=$(git branch --show-current)
+[[ $head == "$branch" ]] ||
+    refuse "its branch is $head, the branch checked out here is ${branch:-none}"
+tail -n +4 "$dir/pr" > "$dir/body"
+put_lines "$dir/body" > "$dir/new-body" || exit 3
+.github/standard/bin/pr-text "$title" "$dir/new-body" ||
+    refuse 'pr-text refused the new text; run it on the text to see which check failed'
+gh pr edit "$pr" --body-file "$dir/new-body" > /dev/null || refuse 'gh pr edit failed'
+# CI reads the text against the pushed head, so the push comes after the edit.
+printf 'test-counts: the text of pull request %s gives the lines for commit %s; push now\n' \
+    "$pr" "$commit" >&2

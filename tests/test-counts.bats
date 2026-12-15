@@ -135,7 +135,8 @@ new_lines() {
 }
 # Lines of an older run, with a failure and a suite that printed no counts.
 OLD_LINES=$'Plugin tests: 940 pass, 2 fail (commit 1234567; no CI job runs them)\nHelper tests: 66 pass, 0 fail\nRelease tests: ? pass, ? fail\n'
-GENERATED=$'\U1F916 Generated with [a made-up tool](https://example.invalid)'
+# The robot emoji as UTF-8 bytes, which mean the same in every locale.
+GENERATED=$'\xf0\x9f\xa4\x96 Generated with [a made-up tool](https://example.invalid)'
 
 # No stub call in the log starts with $1.
 refute_called() {
@@ -295,11 +296,12 @@ EOF2
 }
 
 @test "--pr: the old lines are replaced in place and nothing else in the text changes" {
-    printf '## What and why\n\nA made-up change.\n\n%s\n%s\n' "$OLD_LINES" "$GENERATED" > "$PR/body"
+    printf '## What and why\n\nA made-up change.\n\n%s\n\n%s\n' "${OLD_LINES%$'\n'}" "$GENERATED" \
+        > "$PR/body"
     run_counts --pr 12
     [ "$status" -eq 0 ]
     [ "$output" = "$(new_lines)" ]
-    printf '## What and why\n\nA made-up change.\n\n%s\n%s\n' "$(new_lines)" "$GENERATED" \
+    printf '## What and why\n\nA made-up change.\n\n%s\n\n%s\n' "$(new_lines)" "$GENERATED" \
         > "$BATS_TEST_TMPDIR/want"
     cmp "$PR/edited" "$BATS_TEST_TMPDIR/want"
     [[ $stderr == *"test-counts: the text of pull request 12 gives the lines for commit $COMMIT; push now" ]]
@@ -319,7 +321,7 @@ EOF2
 
 @test "--pr: a text without the lines gets a section above the Generated with line" {
     printf '## What and why\n\nA made-up change.\n%s\n' "$GENERATED" > "$PR/body"
-    run_counts --pr 12
+    LC_ALL=C run_counts --pr 12
     [ "$status" -eq 0 ]
     {
         printf '## What and why\n\nA made-up change.\n\n## Test counts for the final commit\n\n```\n'
