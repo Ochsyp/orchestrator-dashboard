@@ -58,6 +58,8 @@ All notable changes to this project are listed here. The format follows
 
 ### Fixed
 
+- The dashboard starts on Linux and macOS: where Windows names no user folder (`USERPROFILE`),
+  it takes the one `HOME` names. Where both are set, `USERPROFILE` still wins.
 - A checklist kept with `saveAs` keeps the step field `where`, so a command for another machine
   posted again from the saved list gets no Run button.
 - After the last Done of a list in a chain whose row was open, the next list's row opens by itself

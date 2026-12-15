@@ -140,7 +140,7 @@ import { checkWakes, keepWakes, silenceWakes } from './wake'
 
 const OFF_TEXT = 'Dashboard is off for this session.'
 const NO_HOME_TEXT =
-  'The dashboard cannot start: Windows names no user folder (USERPROFILE is empty), so it cannot find .claude/orchestrator.'
+  'The dashboard cannot start: the system names no user folder (USERPROFILE and HOME are empty), so it cannot find .claude/orchestrator.'
 // What a call or a command gets when its hook fails inside (it threw or ran
 // out of time), in place of the app's own error. Part of the call may have
 // been taken before it failed (a decision opened, a step recorded), so the
@@ -877,11 +877,15 @@ const publish = async (
   await publish($, mine, false, true)
 }
 
-// The user folder Windows names, or null when it names none. Without it
+// The user folder: the one Windows names (USERPROFILE), else the one Linux
+// and macOS name (HOME), or null when neither names one. Windows comes first,
+// so a HOME that a Windows shell sets does not move the folder. Without it
 // every path would start at the top of the drive, so the dashboard does not
 // start (NO_HOME_TEXT) and no path is built from an empty one.
 const homeFolder = async ($: EngineInterface): Promise<string | null> => {
-  const home = ((await $.env.get('USERPROFILE')) ?? '').trim()
+  const windows = ((await $.env.get('USERPROFILE')) ?? '').trim()
+  if (windows !== '') return windows
+  const home = ((await $.env.get('HOME')) ?? '').trim()
 
   return home === '' ? null : home
 }
