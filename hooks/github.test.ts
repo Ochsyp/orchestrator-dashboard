@@ -975,16 +975,26 @@ test('the query asks whether the default branch holds a workflow, in a way that 
   expect(buildQuery('o', ['a'])).toContain('workflows: object(expression: "HEAD:.github/workflows")')
 })
 
-test('an open pull request carries whether its repository has a workflow, as far as GitHub said', () => {
+test('the query asks for the default branch, its latest checks and the base of each open pull request', () => {
+  const query = buildQuery('o', ['a'])
+  const open = query.slice(query.indexOf('openPulls:'), query.indexOf('refs(refPrefix'))
+
+  expect(query).toContain('defaultBranchRef { name target { ... on Commit { statusCheckRollup { state } } } }')
+  expect(open).toContain('baseRefName')
+})
+
+test('an open pull request carries whether its repository has anything that runs checks, as far as GitHub said', () => {
   const commits = { nodes: [{ commit: { statusCheckRollup: null } }] }
   const node = { number: 3, title: 't', state: 'OPEN', headRefName: 'b', headRefOid: 'new' }
-  const read = (workflows?: unknown) =>
+  const branch = (rollup: unknown = null, name = 'main') => ({ name, target: { statusCheckRollup: rollup } })
+  const read = (workflows?: unknown, defaultBranchRef: unknown = branch(), baseRefName: unknown = 'main') =>
     parseRepos(
       {
         data: {
           r0: {
             pullRequests: { nodes: [node, { ...node, number: 2 }] },
-            openPulls: { nodes: [{ ...node, commits }] },
+            openPulls: { nodes: [{ ...node, commits, baseRefName }] },
+            defaultBranchRef,
             ...(workflows === undefined ? {} : { workflows }),
           },
         },
@@ -992,19 +1002,28 @@ test('an open pull request carries whether its repository has a workflow, as far
       ['a'],
     ).a?.prs ?? []
   const tree = (...entries: [string, string][]) => ({ entries: entries.map(([name, type]) => ({ name, type })) })
+  const isUnknown = (prs: { hasChecks?: boolean }[], at = 0) => !('hasChecks' in (prs[at] ?? {}))
 
-  expect(read(null)[0]?.hasWorkflows).toBe(false)
-  expect(read(tree(['ci.yml', 'blob']))[0]?.hasWorkflows).toBe(true)
-  expect(read(tree(['README.md', 'blob'], ['old', 'tree'], ['test.yaml', 'blob']))[0]?.hasWorkflows).toBe(true)
+  expect(read(null)[0]?.hasChecks).toBe(false)
+  expect(read(tree(['ci.yml', 'blob']))[0]?.hasChecks).toBe(true)
+  expect(read(tree(['README.md', 'blob'], ['old', 'tree'], ['test.yaml', 'blob']))[0]?.hasChecks).toBe(true)
   // GitHub runs only .yml and .yaml files straight in the folder.
-  expect(read(tree(['README.md', 'blob'], ['old.yml', 'tree']))[0]?.hasWorkflows).toBe(false)
-  expect(read(tree())[0]?.hasWorkflows).toBe(false)
+  expect(read(tree(['README.md', 'blob'], ['old.yml', 'tree']))[0]?.hasChecks).toBe(false)
+  expect(read(tree())[0]?.hasChecks).toBe(false)
+  // Checks on the default branch come from somewhere else (another CI, an app).
+  expect(read(null, branch({ state: 'SUCCESS' }))[0]?.hasChecks).toBe(true)
   // Not asked, or an answer of the wrong shape: not known.
-  expect('hasWorkflows' in (read()[0] ?? {})).toBe(false)
-  expect('hasWorkflows' in (read({ entries: 7 })[0] ?? {})).toBe(false)
-  expect('hasWorkflows' in (read('x')[0] ?? {})).toBe(false)
+  expect(isUnknown(read())).toBe(true)
+  expect(isUnknown(read({ entries: 7 }))).toBe(true)
+  expect(isUnknown(read('x'))).toBe(true)
+  expect(isUnknown(read(null, null))).toBe(true)
+  expect(isUnknown(read(null, { name: 'main' }))).toBe(true)
+  // The workflows read are the default branch's: for another base, or none named, a no is not known.
+  expect(isUnknown(read(null, branch(), 'release'))).toBe(true)
+  expect(isUnknown(read(null, branch(), undefined))).toBe(true)
+  expect(read(tree(['ci.yml', 'blob']), branch(), 'release')[0]?.hasChecks).toBe(true)
   // Past the list that carries the checks nothing is known of them.
-  expect('hasWorkflows' in (read(null)[1] ?? {})).toBe(false)
+  expect(isUnknown(read(null), 1)).toBe(true)
 })
 
 test('a pull request touches workflows when it changes a file in .github/workflows', () => {

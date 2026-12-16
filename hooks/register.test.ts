@@ -6327,7 +6327,14 @@ const uncheckedAnswer = (workflows: unknown) => {
   const repo = answer.data.r0
 
   return JSON.stringify({
-    data: { r0: { ...repo, openPulls: { nodes: repo.pullRequests.nodes }, workflows } },
+    data: {
+      r0: {
+        ...repo,
+        openPulls: { nodes: repo.pullRequests.nodes.map((pr: object) => ({ ...pr, baseRefName: 'main' })) },
+        defaultBranchRef: { name: 'main', target: { statusCheckRollup: null } },
+        workflows,
+      },
+    },
   })
 }
 const WITH_WORKFLOW = { entries: [{ name: 'ci.yml', type: 'blob' }] }

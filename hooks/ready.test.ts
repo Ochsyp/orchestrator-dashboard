@@ -205,7 +205,7 @@ test('"ready to merge" is recognised in a status, and its opposite is not', () =
 // A repository without any workflow: GitHub lists no checks for its pull
 // requests, and never will. The lookup of the pull request's files says
 // whether it adds a workflow of its own.
-const bare = (checks: Checks = null, author = 'alex') => ({ ...pr(checks, author), hasWorkflows: false })
+const bare = (checks: Checks = null, author = 'alex') => ({ ...pr(checks, author), hasChecks: false })
 const touches = (touchesWorkflows: boolean, part: Partial<Changelog> = {}) =>
   changelog({ touchesWorkflows, ...part })
 
@@ -229,7 +229,7 @@ test('a repository without workflows does not make the other parts hold', () => 
 })
 
 test('where the repository has workflows, or whether it has is not known, no checks stay "none ran"', () => {
-  for (const one of [pr(null), { ...pr(null), hasWorkflows: true }]) {
+  for (const one of [pr(null), { ...pr(null), hasChecks: true }]) {
     const ready = readyOf(one, report(), touches(false))
 
     expect(ready.parts[0]).toEqual({ name: 'Checks', state: 'missing', text: 'none ran' })
