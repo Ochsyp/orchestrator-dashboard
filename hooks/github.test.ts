@@ -1020,7 +1020,7 @@ test('an open pull request carries whether its repository has anything that runs
   expect(isUnknown(read(null, { name: 'main' }))).toBe(true)
   // The workflows read are the default branch's: for another base, or none named, a no is not known.
   expect(isUnknown(read(null, branch(), 'release'))).toBe(true)
-  expect(isUnknown(read(null, branch(), undefined))).toBe(true)
+  expect(isUnknown(read(null, branch(), null))).toBe(true)
   expect(read(tree(['ci.yml', 'blob']), branch(), 'release')[0]?.hasChecks).toBe(true)
   // Past the list that carries the checks nothing is known of them.
   expect(isUnknown(read(null), 1)).toBe(true)

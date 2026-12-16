@@ -38,9 +38,11 @@ export type Pr = {
   // True for a pull request from someone else's fork.
   isCrossRepository: boolean
   author: string
-  // Whether the default branch has a workflow file, read with the checks.
-  // Absent when not known; a pull request without checks is then not ready.
-  hasWorkflows?: boolean
+  // Whether anything runs checks for the pull request: a workflow file on
+  // the default branch it merges into, or checks on that branch's latest
+  // commit. Absent when not known; a pull request without checks is then
+  // not ready.
+  hasChecks?: boolean
 }
 export type MergeMethod = 'MERGE' | 'SQUASH' | 'REBASE'
 export type Release = { tagName: string; publishedAt: string | null; isLatest: boolean }

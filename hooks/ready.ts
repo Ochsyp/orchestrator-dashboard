@@ -33,7 +33,7 @@ export const entryFor = <Entry extends { pr: number }>(
   return old !== undefined && old.pr === pr ? old : undefined
 }
 
-type Shown = Pick<Pr, 'number' | 'headOid' | 'checks' | 'author' | 'hasWorkflows'>
+type Shown = Pick<Pr, 'number' | 'headOid' | 'checks' | 'author' | 'hasChecks'>
 
 const NOT_STARTED = 'not started by GitHub'
 
@@ -65,13 +65,13 @@ const isUnstarted = (pr: Shown, start: CheckStart | undefined): boolean =>
 export const areChecksRunning = (pr: Shown, start: CheckStart | undefined): boolean =>
   (pr.checks === 'PENDING' || pr.checks === 'EXPECTED') && !isUnstarted(pr, start)
 
-// True when GitHub lists no checks for the pull request and never will: the
-// repository has no workflow, and the files looked up at this commit add
-// none. Anything not known keeps it false, since checks that have not
+// True when GitHub lists no checks for the pull request and never will:
+// nothing in the repository runs checks, and the files looked up at this
+// commit add no workflow. Anything not known keeps it false, since checks that have not
 // started yet look just the same.
 const hasNoChecksToRun = (pr: Shown, found: Changelog | undefined): boolean =>
   pr.checks === null &&
-  pr.hasWorkflows === false &&
+  pr.hasChecks === false &&
   found !== undefined &&
   found.pr === pr.number &&
   found.headOid === pr.headOid &&
