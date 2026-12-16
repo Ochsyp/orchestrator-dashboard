@@ -6318,3 +6318,65 @@ test('"ready to merge" while the last read failed is refused for that reason', a
     'Nothing was recorded: GitHub did not answer for alpha at the last read, so whether a pull request is ready to merge is not known. Report it again after a read that GitHub answers.',
   )
 })
+
+// GitHub's answer for a repository whose open pull request lists no checks,
+// read from the list of open ones as GitHub gives it, with what the default
+// branch holds in .github/workflows (null: no such folder).
+const uncheckedAnswer = (workflows: unknown) => {
+  const answer = JSON.parse(githubAnswer({ commits: { nodes: [{ commit: { statusCheckRollup: null } }] } }))
+  const repo = answer.data.r0
+
+  return JSON.stringify({
+    data: { r0: { ...repo, openPulls: { nodes: repo.pullRequests.nodes }, workflows } },
+  })
+}
+const WITH_WORKFLOW = { entries: [{ name: 'ci.yml', type: 'blob' }] }
+
+test('in a repository without workflows a clean pull request is ready everywhere, with no checks', async ($, on) => {
+  const w = await started($, on, { ...ACTIVE, ghStdout: uncheckedAnswer(null) })
+
+  await tool($, w, 'report', CLEAN)
+  await w.clock.settle()
+  await w.clock.advance(60_000)
+
+  expect(w.card()?.ready[0]).toEqual({ state: 'ok', text: 'Checks: this repository has none' })
+  expect(w.card()?.ready.every(line => line.state === 'ok')).toBe(true)
+  expect(w.card()?.merge?.label).toBe('Merge')
+  expect(w.card()?.badge.label).toBe('Your turn')
+  expect(w.lastView()?.needs.filter(one => one.kind === 'merge')).toHaveLength(1)
+  expect(w.held.alerted).toEqual(['ready-alpha-1-abc123'])
+  expect((await tool($, w, 'report', { project: 'alpha', state: 'you', text: 'ready to merge #1' })).deny).toBe(
+    undefined,
+  )
+})
+
+test('where the repository has a workflow, a pull request without checks stays not ready everywhere', async ($, on) => {
+  const w = await started($, on, { ...ACTIVE, ghStdout: uncheckedAnswer(WITH_WORKFLOW) })
+
+  await tool($, w, 'report', CLEAN)
+  await w.clock.settle()
+  await w.clock.advance(60_000)
+
+  expect(w.card()?.ready[0]).toEqual({ state: 'missing', text: 'Checks: none ran' })
+  expect(w.card()?.merge?.label).toBe('Merge anyway')
+  expect(w.lastView()?.needs.filter(one => one.kind === 'merge')).toEqual([])
+  expect(w.held.alerted).toBe(undefined)
+  expect((await tool($, w, 'report', { project: 'alpha', state: 'you', text: 'ready to merge #1' })).deny).toContain(
+    'Nothing was recorded',
+  )
+})
+
+test('a pull request that adds the first workflow is not ready while it has no checks', async ($, on) => {
+  const w = await started($, on, {
+    ...ACTIVE,
+    ghStdout: uncheckedAnswer(null),
+    filesStdout: '{"files":[{"path":"CHANGELOG.md"},{"path":".github/workflows/ci.yml"}]}',
+  })
+
+  await tool($, w, 'report', CLEAN)
+  await w.clock.settle()
+
+  expect(w.card()?.ready[0]).toEqual({ state: 'missing', text: 'Checks: none ran' })
+  expect(w.card()?.merge?.label).toBe('Merge anyway')
+  expect(w.held.alerted).toBe(undefined)
+})

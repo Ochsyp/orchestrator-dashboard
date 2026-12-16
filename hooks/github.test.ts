@@ -10,6 +10,7 @@ import {
   parseLook,
   parseRepos,
   parseStart,
+  parseTouchesWorkflows,
   publishArgv,
   startArgv,
   worktreeBranches,
@@ -966,4 +967,56 @@ test('a pull request that is not open in the full list never turns open by the l
   }
 
   expect(parseRepos(answer, ['a']).a?.prs[0]).toMatchObject({ state: 'MERGED', checks: null })
+})
+
+test('the query asks whether the default branch holds a workflow, in a way that cannot fail the read', () => {
+  // `object(expression:)` answers null for a missing folder; `file(path:)`
+  // would make GitHub fail the whole answer.
+  expect(buildQuery('o', ['a'])).toContain('workflows: object(expression: "HEAD:.github/workflows")')
+})
+
+test('an open pull request carries whether its repository has a workflow, as far as GitHub said', () => {
+  const commits = { nodes: [{ commit: { statusCheckRollup: null } }] }
+  const node = { number: 3, title: 't', state: 'OPEN', headRefName: 'b', headRefOid: 'new' }
+  const read = (workflows?: unknown) =>
+    parseRepos(
+      {
+        data: {
+          r0: {
+            pullRequests: { nodes: [node, { ...node, number: 2 }] },
+            openPulls: { nodes: [{ ...node, commits }] },
+            ...(workflows === undefined ? {} : { workflows }),
+          },
+        },
+      },
+      ['a'],
+    ).a?.prs ?? []
+  const tree = (...entries: [string, string][]) => ({ entries: entries.map(([name, type]) => ({ name, type })) })
+
+  expect(read(null)[0]?.hasWorkflows).toBe(false)
+  expect(read(tree(['ci.yml', 'blob']))[0]?.hasWorkflows).toBe(true)
+  expect(read(tree(['README.md', 'blob'], ['old', 'tree'], ['test.yaml', 'blob']))[0]?.hasWorkflows).toBe(true)
+  // GitHub runs only .yml and .yaml files straight in the folder.
+  expect(read(tree(['README.md', 'blob'], ['old.yml', 'tree']))[0]?.hasWorkflows).toBe(false)
+  expect(read(tree())[0]?.hasWorkflows).toBe(false)
+  // Not asked, or an answer of the wrong shape: not known.
+  expect('hasWorkflows' in (read()[0] ?? {})).toBe(false)
+  expect('hasWorkflows' in (read({ entries: 7 })[0] ?? {})).toBe(false)
+  expect('hasWorkflows' in (read('x')[0] ?? {})).toBe(false)
+  // Past the list that carries the checks nothing is known of them.
+  expect('hasWorkflows' in (read(null)[1] ?? {})).toBe(false)
+})
+
+test('a pull request touches workflows when it changes a file in .github/workflows', () => {
+  const files = (paths: string[], changedFiles = paths.length) =>
+    JSON.stringify({ files: paths.map(path => ({ path })), changedFiles })
+
+  expect(parseTouchesWorkflows(files(['src/a.py', '.github/workflows/ci.yml']))).toBe(true)
+  expect(parseTouchesWorkflows(files(['.github/workflows/scripts/x.sh']))).toBe(true)
+  expect(parseTouchesWorkflows(files(['src/a.py', '.github/dependabot.yml', 'workflows/ci.yml']))).toBe(false)
+  expect(parseTouchesWorkflows(files([]))).toBe(false)
+  // GitHub lists at most 100 files: with more, the rest may hold one.
+  expect(parseTouchesWorkflows(files(['src/a.py'], 101))).toBe(true)
+  expect(parseTouchesWorkflows('not json')).toBeNull()
+  expect(parseTouchesWorkflows('{"files":7}')).toBeNull()
 })
