@@ -7,7 +7,7 @@ usage. From the page you can answer decisions, merge and publish, and hand work
 to the managing session (see Buttons below).
 
 It is made for one way of working: one Claude Code session, the managing
-session, steers one session per repository and keeps the plan and the project
+session, steers one session per repository. It keeps the plan and the project
 notes as files in `.claude/orchestrator` in your user folder. The mod reads
 those files and writes the history, the answers, the requests, the checklists
 and the usage counts there. Without that folder the page has nothing to show.
