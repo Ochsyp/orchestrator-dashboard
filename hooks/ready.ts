@@ -1,9 +1,10 @@
-// Is a pull request ready to merge? Four parts must hold: its checks pass,
-// its review found nothing blocking, it changes CHANGELOG.md, and its privacy
-// check is clean. Review and privacy are reported by the orchestrator for one
-// commit; a result for any other commit counts as missing, because the code
-// it judged is no longer what would be merged. While the orchestrator says
-// it waits for something else, that is a fifth part that does not hold.
+// Is a pull request ready to merge? Four parts must hold: its checks pass
+// (or the repository has none to run), its review found nothing blocking, it
+// changes CHANGELOG.md, and its privacy check is clean. Review and privacy
+// are reported by the orchestrator for one commit; a result for any other
+// commit counts as missing, because the code it judged is no longer what
+// would be merged. While the orchestrator says it waits for something else,
+// that is a fifth part that does not hold.
 
 import type { Changelog, CheckStart, Pr, PrWait, Ready, ReadyPart, ReadyReport } from '../types'
 
@@ -32,7 +33,7 @@ export const entryFor = <Entry extends { pr: number }>(
   return old !== undefined && old.pr === pr ? old : undefined
 }
 
-type Shown = Pick<Pr, 'number' | 'headOid' | 'checks' | 'author'>
+type Shown = Pick<Pr, 'number' | 'headOid' | 'checks' | 'author' | 'hasChecks'>
 
 const NOT_STARTED = 'not started by GitHub'
 
@@ -64,8 +65,21 @@ const isUnstarted = (pr: Shown, start: CheckStart | undefined): boolean =>
 export const areChecksRunning = (pr: Shown, start: CheckStart | undefined): boolean =>
   (pr.checks === 'PENDING' || pr.checks === 'EXPECTED') && !isUnstarted(pr, start)
 
-const checksPart = (pr: Shown, start: CheckStart | undefined): ReadyPart => {
+// True when GitHub lists no checks for the pull request and never will:
+// nothing in the repository runs checks, and the files looked up at this
+// commit add no workflow. Anything not known keeps it false, since checks that have not
+// started yet look just the same.
+const hasNoChecksToRun = (pr: Shown, found: Changelog | undefined): boolean =>
+  pr.checks === null &&
+  pr.hasChecks === false &&
+  found !== undefined &&
+  found.pr === pr.number &&
+  found.headOid === pr.headOid &&
+  found.touchesWorkflows === false
+
+const checksPart = (pr: Shown, start: CheckStart | undefined, found: Changelog | undefined): ReadyPart => {
   if (pr.checks === 'SUCCESS') return { name: 'Checks', state: 'ok', text: 'pass' }
+  if (hasNoChecksToRun(pr, found)) return { name: 'Checks', state: 'ok', text: 'this repository has none' }
   if (isUnstarted(pr, start)) return { name: 'Checks', state: 'missing', text: NOT_STARTED }
   if (pr.checks === 'FAILURE' || pr.checks === 'ERROR') {
     return { name: 'Checks', state: 'failed', text: 'failing' }
@@ -127,7 +141,7 @@ export const readyOf = (
     wait !== undefined && wait.pr === pr.number
       ? [{ name: WAITS_FOR, state: 'missing', text: wait.reason }]
       : []
-  const parts = [checksPart(pr, start), review, changelogPart(pr, changelog), privacy, ...waits]
+  const parts = [checksPart(pr, start, changelog), review, changelogPart(pr, changelog), privacy, ...waits]
 
   return {
     parts,

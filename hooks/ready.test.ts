@@ -201,3 +201,66 @@ test('"ready to merge" is recognised in a status, and its opposite is not', () =
     expect(saysReadyToMerge(text)).toBe(false)
   }
 })
+
+// A repository without any workflow: GitHub lists no checks for its pull
+// requests, and never will. The lookup of the pull request's files says
+// whether it adds a workflow of its own.
+const bare = (checks: Checks = null, author = 'alex') => ({ ...pr(checks, author), hasChecks: false })
+const touches = (touchesWorkflows: boolean, part: Partial<Changelog> = {}) =>
+  changelog({ touchesWorkflows, ...part })
+
+test('in a repository without workflows, no checks is all there is: the pull request can be ready', () => {
+  const ready = readyOf(bare(), report(), touches(false))
+
+  expect(ready.parts[0]).toEqual({ name: 'Checks', state: 'ok', text: 'this repository has none' })
+  expect(ready.isReady).toBe(true)
+  expect('isNotStarted' in ready).toBe(false)
+  expect(isOnlyUnchecked(ready)).toBe(false)
+})
+
+test('a repository without workflows does not make the other parts hold', () => {
+  expect(states(readyOf(bare(), undefined, touches(false)))).toEqual({
+    Checks: 'ok',
+    Review: 'missing',
+    Changelog: 'ok',
+    Privacy: 'missing',
+  })
+  expect(readyOf(bare(), report(), touches(false, { has: false })).isReady).toBe(false)
+})
+
+test('where the repository has workflows, or whether it has is not known, no checks stay "none ran"', () => {
+  for (const one of [pr(null), { ...pr(null), hasChecks: true }]) {
+    const ready = readyOf(one, report(), touches(false))
+
+    expect(ready.parts[0]).toEqual({ name: 'Checks', state: 'missing', text: 'none ran' })
+    expect(ready.isReady).toBe(false)
+  }
+})
+
+test('a pull request that adds a workflow may still get checks: none yet is "none ran"', () => {
+  const ready = readyOf(bare(), report(), touches(true))
+
+  expect(ready.parts[0]).toEqual({ name: 'Checks', state: 'missing', text: 'none ran' })
+  expect(ready.isReady).toBe(false)
+})
+
+test('while the files of the pull request at this commit are not known, no checks stay "none ran"', () => {
+  for (const found of [
+    undefined,
+    changelog(),
+    touches(false, { headOid: 'old999' }),
+    touches(false, { pr: 6 }),
+  ]) {
+    expect(readyOf(bare(), report(), found).parts[0]?.text).toBe('none ran')
+  }
+  // Dependabot needs no changelog entry, but its files are still looked up.
+  expect(readyOf(bare(null, 'dependabot[bot]'), report(), undefined).parts[0]?.text).toBe('none ran')
+  expect(readyOf(bare(null, 'dependabot[bot]'), report(), touches(false)).isReady).toBe(true)
+})
+
+test('checks GitHub does list are read as always, workflows or not', () => {
+  expect(readyOf(bare('SUCCESS'), report(), touches(false)).parts[0]?.text).toBe('pass')
+  expect(readyOf(bare('PENDING'), report(), touches(false)).parts[0]?.text).toBe('still running')
+  expect(readyOf(bare('FAILURE'), report(), touches(false)).parts[0]?.state).toBe('failed')
+  expect(areChecksRunning(bare(), undefined)).toBe(false)
+})

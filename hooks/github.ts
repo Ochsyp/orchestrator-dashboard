@@ -46,10 +46,13 @@ const REPO_FIELDS = `
     openPulls: pullRequests(first: 50, states: OPEN, orderBy: {field: CREATED_AT, direction: DESC}) {
       nodes {
         ${PR_FIELDS}
+        baseRefName
         commits(last: 1) { nodes { commit { ${COMMIT_CHECKS} } } }
       }
     }
     refs(refPrefix: "refs/heads/", first: 100) { nodes { name } }
+    workflows: object(expression: "HEAD:.github/workflows") { ... on Tree { entries { name type } } }
+    defaultBranchRef { name target { ... on Commit { statusCheckRollup { state } } } }
     releases(first: 20, orderBy: {field: CREATED_AT, direction: DESC}) {
       nodes { tagName publishedAt isDraft isLatest tagCommit { oid ${COMMIT_CHECKS} } }
     }`
@@ -126,6 +129,38 @@ const prOf = (node: Loose): Pr => ({
   author: (isObject(node.author) ? text(node.author.login) : '') || 'unknown',
 })
 
+// Whether anything runs checks in a repository: a workflow on the default
+// branch, or checks on its latest commit, which another CI or an app may
+// post. GitHub runs the .yml and .yaml files straight in .github/workflows.
+// A missing folder reads null, a plain no; `object(expression:)` is asked
+// rather than `file(path:)`, which fails the whole answer for it. Anything
+// else is not known (undefined).
+const WORKFLOW_FILE = /\.ya?ml$/
+
+const hasWorkflowFile = (block: Loose): boolean | undefined => {
+  if (!('workflows' in block)) return undefined
+  const tree = block.workflows
+  if (tree === null) return false
+  if (!isObject(tree) || !Array.isArray(tree.entries)) return undefined
+
+  return tree.entries.some(
+    entry => isObject(entry) && entry.type === 'blob' && WORKFLOW_FILE.test(text(entry.name)),
+  )
+}
+
+const hasChecksOf = (block: Loose): { hasChecks: boolean | undefined; branch: string } => {
+  const ref = isObject(block.defaultBranchRef) ? block.defaultBranchRef : null
+  const branch = ref === null ? '' : text(ref.name)
+  const target = ref !== null && isObject(ref.target) ? ref.target : null
+  const hasOther = target === null || !('statusCheckRollup' in target) ? undefined : target.statusCheckRollup !== null
+  const hasFile = hasWorkflowFile(block)
+  if (hasFile === true || hasOther === true) return { hasChecks: true, branch }
+
+  const isKnown = hasFile !== undefined && hasOther !== undefined && branch !== ''
+
+  return { hasChecks: isKnown ? false : undefined, branch }
+}
+
 const methodOf = (value: unknown): MergeMethod =>
   value === 'SQUASH' || value === 'REBASE' ? value : 'MERGE'
 
@@ -159,17 +194,29 @@ const repoOf = (block: unknown): RepoData => {
   const page = isObject(pulls) ? pulls.pageInfo : null
   // An open one is read whole from the list that carries the checks, so its
   // commit and its checks belong together. One missing there has no checks,
-  // and so is not ready.
+  // and so is not ready. Whether the repository has anything that runs checks
+  // goes with them: without checks a pull request may be ready only where
+  // nothing would run them.
   const withChecks = new Map(nodesOf(block.openPulls).map(node => [node.number, node]))
+  const repo = hasChecksOf(block)
+  const openOf = (node: Loose): Pr | undefined => {
+    const found = node.state === 'OPEN' ? withChecks.get(node.number) : undefined
+    if (found === undefined) return undefined
+
+    // What was read is the default branch's. Into another base, a no is
+    // not known: that branch may have workflows of its own.
+    const hasChecks =
+      repo.hasChecks === false && text(found.baseRefName) !== repo.branch ? undefined : repo.hasChecks
+
+    return hasChecks === undefined ? prOf(found) : { ...prOf(found), hasChecks }
+  }
   const releases = nodesOf(block.releases)
     .filter(node => node.isDraft !== true)
     .map(releaseOf)
 
   return {
     error: false,
-    prs: nodesOf(pulls).map(node =>
-      prOf((node.state === 'OPEN' ? withChecks.get(node.number) : undefined) ?? node),
-    ),
+    prs: nodesOf(pulls).map(node => openOf(node) ?? prOf(node)),
     branches: nodesOf(block.refs)
       .map(node => text(node.name))
       .filter(name => name !== '' && name !== 'main'),
@@ -414,6 +461,26 @@ export const parseChangelog = (stdout: string): boolean | null => {
   if (!isObject(value) || !Array.isArray(value.files)) return null
 
   return value.files.some(file => isObject(file) && file.path === 'CHANGELOG.md')
+}
+
+// True when the pull request changes a file in .github/workflows, null when
+// the answer cannot be read. GitHub lists at most 100 files: with more, one
+// of the rest may be a workflow, so that counts as true.
+export const parseTouchesWorkflows = (stdout: string): boolean | null => {
+  let value: unknown
+  try {
+    value = JSON.parse(stdout)
+  } catch {
+    return null
+  }
+  if (!isObject(value) || !Array.isArray(value.files)) return null
+
+  const files = value.files.filter(isObject)
+
+  return (
+    files.some(file => text(file.path).startsWith('.github/workflows/')) ||
+    count(value.changedFiles) > files.length
+  )
 }
 
 // Asks which checks of one commit failed and whether their jobs ran a step.

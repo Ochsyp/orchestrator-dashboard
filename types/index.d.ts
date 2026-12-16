@@ -38,6 +38,11 @@ export type Pr = {
   // True for a pull request from someone else's fork.
   isCrossRepository: boolean
   author: string
+  // Whether anything runs checks for the pull request: a workflow file on
+  // the default branch it merges into, or checks on that branch's latest
+  // commit. Absent when not known; a pull request without checks is then
+  // not ready.
+  hasChecks?: boolean
 }
 export type MergeMethod = 'MERGE' | 'SQUASH' | 'REBASE'
 export type Release = { tagName: string; publishedAt: string | null; isLatest: boolean }
@@ -211,7 +216,9 @@ export type PrLook = {
 }
 // Whether a pull request changes CHANGELOG.md, looked up once per commit.
 // The same answer holds the look into the pull request, when it could be read.
-export type Changelog = { pr: number; headOid: string; has: boolean; look?: PrLook }
+// `touchesWorkflows` says whether the pull request changes a file in
+// .github/workflows; absent when the answer did not say.
+export type Changelog = { pr: number; headOid: string; has: boolean; touchesWorkflows?: boolean; look?: PrLook }
 
 // What the orchestrator hands in through the report tool. `isWaiting` goes
 // with `working`: the session waits for a long run of its own (tests, a

@@ -14,6 +14,16 @@ All notable changes to this project are listed here. The format follows
   since the last tag (`ci/migration-check`): it must name an app restart when a file the app
   reads at its start changed, and ask for a page reload exactly when the page changed.
 
+### Fixed
+
+- A pull request in a repository where nothing runs checks can be ready to merge: its checks read
+  "this repository has none", and with review, changelog and privacy in order it gets the Merge
+  button, its row under "Needs you", the ready alert and the status "ready to merge". Nothing runs
+  checks when the default branch has no GitHub workflow and its latest commit has no checks from
+  another service. Where something does, where the pull request adds a workflow or goes into
+  another branch, or where GitHub's answer is not known, a pull request without checks still reads
+  "none ran" and is not ready.
+
 ## [1.1.1] - 2026-12-15
 
 ### Migration

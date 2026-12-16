@@ -10,6 +10,7 @@ import {
   parseLook,
   parseRepos,
   parseStart,
+  parseTouchesWorkflows,
   publishArgv,
   startArgv,
   worktreeBranches,
@@ -966,4 +967,75 @@ test('a pull request that is not open in the full list never turns open by the l
   }
 
   expect(parseRepos(answer, ['a']).a?.prs[0]).toMatchObject({ state: 'MERGED', checks: null })
+})
+
+test('the query asks whether the default branch holds a workflow, in a way that cannot fail the read', () => {
+  // `object(expression:)` answers null for a missing folder; `file(path:)`
+  // would make GitHub fail the whole answer.
+  expect(buildQuery('o', ['a'])).toContain('workflows: object(expression: "HEAD:.github/workflows")')
+})
+
+test('the query asks for the default branch, its latest checks and the base of each open pull request', () => {
+  const query = buildQuery('o', ['a'])
+  const open = query.slice(query.indexOf('openPulls:'), query.indexOf('refs(refPrefix'))
+
+  expect(query).toContain('defaultBranchRef { name target { ... on Commit { statusCheckRollup { state } } } }')
+  expect(open).toContain('baseRefName')
+})
+
+test('an open pull request carries whether its repository has anything that runs checks, as far as GitHub said', () => {
+  const commits = { nodes: [{ commit: { statusCheckRollup: null } }] }
+  const node = { number: 3, title: 't', state: 'OPEN', headRefName: 'b', headRefOid: 'new' }
+  const branch = (rollup: unknown = null, name = 'main') => ({ name, target: { statusCheckRollup: rollup } })
+  const read = (workflows?: unknown, defaultBranchRef: unknown = branch(), baseRefName: unknown = 'main') =>
+    parseRepos(
+      {
+        data: {
+          r0: {
+            pullRequests: { nodes: [node, { ...node, number: 2 }] },
+            openPulls: { nodes: [{ ...node, commits, baseRefName }] },
+            defaultBranchRef,
+            ...(workflows === undefined ? {} : { workflows }),
+          },
+        },
+      },
+      ['a'],
+    ).a?.prs ?? []
+  const tree = (...entries: [string, string][]) => ({ entries: entries.map(([name, type]) => ({ name, type })) })
+  const isUnknown = (prs: { hasChecks?: boolean }[], at = 0) => !('hasChecks' in (prs[at] ?? {}))
+
+  expect(read(null)[0]?.hasChecks).toBe(false)
+  expect(read(tree(['ci.yml', 'blob']))[0]?.hasChecks).toBe(true)
+  expect(read(tree(['README.md', 'blob'], ['old', 'tree'], ['test.yaml', 'blob']))[0]?.hasChecks).toBe(true)
+  // GitHub runs only .yml and .yaml files straight in the folder.
+  expect(read(tree(['README.md', 'blob'], ['old.yml', 'tree']))[0]?.hasChecks).toBe(false)
+  expect(read(tree())[0]?.hasChecks).toBe(false)
+  // Checks on the default branch come from somewhere else (another CI, an app).
+  expect(read(null, branch({ state: 'SUCCESS' }))[0]?.hasChecks).toBe(true)
+  // Not asked, or an answer of the wrong shape: not known.
+  expect(isUnknown(read())).toBe(true)
+  expect(isUnknown(read({ entries: 7 }))).toBe(true)
+  expect(isUnknown(read('x'))).toBe(true)
+  expect(isUnknown(read(null, null))).toBe(true)
+  expect(isUnknown(read(null, { name: 'main' }))).toBe(true)
+  // The workflows read are the default branch's: for another base, or none named, a no is not known.
+  expect(isUnknown(read(null, branch(), 'release'))).toBe(true)
+  expect(isUnknown(read(null, branch(), null))).toBe(true)
+  expect(read(tree(['ci.yml', 'blob']), branch(), 'release')[0]?.hasChecks).toBe(true)
+  // Past the list that carries the checks nothing is known of them.
+  expect(isUnknown(read(null), 1)).toBe(true)
+})
+
+test('a pull request touches workflows when it changes a file in .github/workflows', () => {
+  const files = (paths: string[], changedFiles = paths.length) =>
+    JSON.stringify({ files: paths.map(path => ({ path })), changedFiles })
+
+  expect(parseTouchesWorkflows(files(['src/a.py', '.github/workflows/ci.yml']))).toBe(true)
+  expect(parseTouchesWorkflows(files(['.github/workflows/scripts/x.sh']))).toBe(true)
+  expect(parseTouchesWorkflows(files(['src/a.py', '.github/dependabot.yml', 'workflows/ci.yml']))).toBe(false)
+  expect(parseTouchesWorkflows(files([]))).toBe(false)
+  // GitHub lists at most 100 files: with more, the rest may hold one.
+  expect(parseTouchesWorkflows(files(['src/a.py'], 101))).toBe(true)
+  expect(parseTouchesWorkflows('not json')).toBeNull()
+  expect(parseTouchesWorkflows('{"files":7}')).toBeNull()
 })
