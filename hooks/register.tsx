@@ -54,6 +54,7 @@ import {
   parseChangelog,
   parseLook,
   parseStart,
+  parseTouchesWorkflows,
   publishArgv,
   startArgv,
   worktreeBranches,
@@ -1144,14 +1145,17 @@ const lookUpChangelogs = async ($: EngineInterface, mine: Live): Promise<void> =
 
       const has = ran.exitCode === 0 ? parseChangelog(ran.stdout) : null
       if (has !== null) {
-        // The same answer fills the look into the pull request.
+        // The same answer fills the look into the pull request, and says
+        // whether it changes a workflow (see ready.ts).
         const look = parseLook(ran.stdout)
+        const touchesWorkflows = parseTouchesWorkflows(ran.stdout)
         mine.changelogs = {
           ...mine.changelogs,
           [prKey(repo, pr.number)]: {
             pr: pr.number,
             headOid: pr.headOid,
             has,
+            ...(touchesWorkflows === null ? {} : { touchesWorkflows }),
             ...(look === null ? {} : { look }),
           },
         }
