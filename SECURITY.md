@@ -1,7 +1,7 @@
 # Security
 
-One maintainer runs this repository. The mod runs inside the Claude desktop app on the
-maintainer's Windows PC.
+One maintainer runs this repository. The mod runs inside the Claude desktop app, on the Windows
+or Linux PC of whoever installs it, and serves its page to that PC alone.
 
 <!-- standard:begin reporting -->
 ## Reporting a vulnerability
@@ -26,7 +26,8 @@ A merge is pinned to the commit the page showed, so GitHub refuses it if the bra
 
 ## Known exposure
 
-Any program on this PC can reach the helper on `127.0.0.1`, whatever user account it runs under.
+Any program on the PC that runs the mod can reach the helper on `127.0.0.1`, whatever user
+account it runs under.
 It can read the board, take the click token from it and send any click the page can send:
 - a merge or a publish, which the mod then runs with the user's `gh` login;
 - Run on a step, which makes the managing session type that step's stored command into the
@@ -87,7 +88,7 @@ Since 2026-12-01 GitHub runs this repository's jobs: the `ci`, `secret-scan` and
 workflows run as described above, `release` for each release from 1.0.2 on. The `test` stage of
 `ci` (`ci/test`) runs the helper's tests and the release hooks' tests; the mod's own tests need the
 Claude app, so they run only on the maintainer's PC ([CONTRIBUTING.md](CONTRIBUTING.md#checks)).
-The `hooks-windows` job runs only in public repositories, so not here. Two findings of the secret
+The `hooks-windows` job runs the hook and privacy-scan tests on Windows. Two findings of the secret
 scan in the history, a made-up test token, are accepted in `.gitleaksignore`. Dependabot only
 watches the versions of the GitHub Actions, with no pull requests (`open-pull-requests-limit: 0`);
 its alerts and security updates are on, though the mod has no package dependencies for them to
