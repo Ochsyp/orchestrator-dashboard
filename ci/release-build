@@ -1,12 +1,14 @@
 #!/bin/bash
 # The build hook of this repository's releases (RELEASE_KIND=zip), which the standard's
 # .github/standard/bin/release-build runs from the top of the repository (the ci/ interface).
-# It packs the mod as the app loads it: .claude-plugin, hooks, server, types and tsconfig.json,
-# and VERSION, which the standard asks of every zip release, as the commit holds them, under the
-# folder NAME-VERSION/, with the release manifest (schema 1: name, version, tag and commit)
-# beside them. That is DIR/assets/NAME-VERSION.zip; release-build
-# then runs ci/release-check and adds SHA256SUMS and the notes. A build writes the same bytes
-# every time: git archive takes each file's time from the commit, and TZ=UTC fixes the zip's.
+# It writes DIR/assets/NAME-VERSION.zip, whose folder NAME-VERSION/ holds:
+#   - the mod as the app loads it, as the commit holds it: .claude-plugin, hooks, server, types
+#     and tsconfig.json;
+#   - VERSION from the commit, which the standard asks of every zip release;
+#   - beside them, the release manifest (schema 1: name, version, tag and commit).
+# release-build then runs ci/release-check and adds SHA256SUMS and the notes. A build writes the
+# same bytes every time: git archive takes each file's time from the commit, and TZ=UTC fixes
+# the zip's.
 #   ci/release-build --version X.Y.Z[-dev] --commit SHA --out DIR [--dry-run]
 # DIR must hold an assets/ folder. --dry-run builds the same archive.
 # Exit 0; 1 a failed build; 64 usage.

@@ -1,135 +1,206 @@
 # dashboard
 
-A mod for the Claude desktop app. It shows a set of repository projects on one
-page: each project's state, its plan, its open pull requests and its checklists
-of work done by hand. It also shows the PC's memory and CPU load and the plan
-usage. From the page you can answer decisions, merge and publish, and hand work
-to the managing session (see Buttons below).
+A mod for the Claude desktop app that shows a set of repository projects on one page, with
+buttons to answer, merge, publish and hand work to a managing session. It is for one way of
+working: one Claude Code session, the managing session, steers one session per repository.
 
-It is made for one way of working: one Claude Code session, the managing
-session, steers one session per repository. It keeps the plan and the project
-notes as files in `.claude/orchestrator` in your user folder. The mod reads
-those files and writes the history, the answers, the requests, the checklists
-and the usage counts there. Without that folder the page has nothing to show.
+The page shows each project's state, its plan, its open pull requests and its checklists of work
+done by hand. It also shows the PC's memory and CPU load and the plan usage.
 
-The page is served on `127.0.0.1` only, so only the PC it runs on can open it.
+The managing session keeps the plan and the project notes as files in `.claude/orchestrator` in
+your user folder. The mod reads those files. It writes there:
 
-## Requirements
+- the history;
+- the answers;
+- the requests;
+- the checklists;
+- the usage counts.
 
-- Windows or Linux, with the Claude desktop app.
-- Node.js, as `node` on the PATH: the page's helper and the usage counter run on it.
-- The GitHub CLI (`gh`), logged in, for pull requests, checks, merges and releases.
-- git, for the local branches of each project.
+Without that folder the page has nothing to show. The page is served on `127.0.0.1` only, so only
+the PC it runs on can open it.
 
-## Use
+## What you need
 
-Type these in a session:
-
-- `/dashboard` (or `/dashboard on`) switches the page on and prints its address.
-- `/dashboard off` switches it off.
-- `/dashboard status` tells what each project is doing and whether wake-ups are on.
-- `/dashboard quiet` stops the dashboard from waking the session by itself, while
-  the page is on.
-- `/dashboard wake` turns those wake-ups on again.
-
-## Buttons
-
-Every button that changes something:
-
-- **Answer** a decision. The answer goes to the managing session as a prompt.
-- **Merge** an open pull request, after a confirm that names what the ready check
-  found. The merge is pinned to the commit the page showed.
-- **Publish** a drafted release, after a confirm.
-- **Auto and Do first** on a card set a project's order. **Hold** holds the
-  project and stops its working session; **Hold all** holds every session at
-  once, or lets them run again.
-- **Done, Skip and Did not work** on a step of hand work, with an answer or a
-  note where the step asks for one. A list that must wait for another list
-  shows greyed and without these buttons until that list is finished. The step
-  card's Previous and Next change nothing: they show the other steps, the list
-  before in a chain and the lists waiting behind, read-only.
-- **Run** asks the managing session to type the step's stored command into the
-  Terminal panel. A command that cannot be undone needs a second yes. While the
-  command runs, the list is out of "Needs you". While a session fixes the step,
-  Run is off. **Copy** puts a command meant for another machine on the
-  clipboard.
-- **Request restart** asks every working session to save before an app restart;
-  **Cancel the request** takes that back. Neither restarts the app. The band
-  reads "Safe to restart now" only when every working session has saved and a
-  session list from after that shows none of them working again. A session
-  seen at work after the request must save again.
-- **New feature request**, **Message to this project** and **Add a project**
-  hand a text to the managing session as a prompt.
-- **Take it** tells the managing session to carry out an idea a project offered;
-  **Not now** sets it aside.
-- **Send a test alert** sends an alert to your phone, to see whether alerts arrive there.
+| What | Why |
+|---|---|
+| Windows or Linux, with the Claude desktop app | the mod runs inside the app |
+| Node.js, as `node` on the PATH | the page's helper and the usage counter run on it |
+| The GitHub CLI (`gh`), logged in | pull requests, checks, merges and releases |
+| git | the local branches of each project |
+| A managing session and its `.claude/orchestrator` folder | the plan and notes the page shows |
 
 ## Install
 
-There is no installer. The mod is the folders `.claude-plugin`, `hooks`, `server`
-and `types` and the file `tsconfig.json`, in a `dashboard` folder in the app's
-mod folder. The app loads it from there when it starts, so restart the app
-after a copy. It writes `.claude-plugin/types/` itself; `tsconfig.json`
-extends that generated folder, so type checking in an editor works once the
-app has loaded the mod.
+There is no installer. The mod is these five parts, in a `dashboard` folder in the app's mod
+folder:
 
-Install a published release, checked before it is copied. Each release from
-1.0.2 on has the asset `orchestrator-dashboard-X.Y.Z.zip` and a
-`SHA256SUMS` for it (1.0.0 and 1.0.1 have no assets, so install those from the
-commit of their tag). `OWNER` stands for the repository's owner. In Git Bash on
-Windows, or in a shell on Linux:
+- the folders `.claude-plugin`, `hooks`, `server` and `types`;
+- the file `tsconfig.json`.
 
-1. In a clone of this repository on an up-to-date `main` (its config and tools
-   know the zip release), check the release, read-only. It must end with
-   `vX.Y.Z is verified`: the release is published, immutable and drafted by
-   GitHub Actions, the checksums match, and the archive's release manifest names
-   the tag's commit.
+The app loads the mod only when it starts. Install from a published release, and check it before
+you copy it:
+
+```mermaid
+flowchart TD
+  A[Verify the release from a clone] --> B{vX.Y.Z is verified?}
+  B -->|no| X[Stop: install nothing]
+  B -->|yes| C[Download and check the copy]
+  C --> D{OK and confirmed?}
+  D -->|no| X
+  D -->|yes| E[Unpack the archive]
+  E --> F[Copy the parts into the dashboard folder]
+  F --> G[Restart the app]
+```
+
+1. Verify the release.
+2. Download it, and check the copy.
+3. Unpack it.
+4. Copy the parts into the `dashboard` folder.
+5. Restart the app.
+
+If a check fails, stop and install nothing.
+
+Releases from 1.0.2 on have two assets: `orchestrator-dashboard-X.Y.Z.zip` and `SHA256SUMS` for
+it. 1.0.0 and 1.0.1 have no assets: install those from the commit of their tag. In the commands,
+`OWNER` stands for the repository's owner, and `FOLDER` for a new, empty folder. Run them in Git
+Bash on Windows, or in a shell on Linux.
+
+1. **Verify the release**, read-only, in a clone of this repository on an up-to-date `main`. Its
+   config and tools know the zip release. It must end with `vX.Y.Z is verified`. That means:
+
+   - the release is published, immutable and drafted by GitHub Actions;
+   - the checksums match;
+   - the archive's release manifest names the tag's commit.
 
    ```sh
    GITHUB_REPOSITORY=OWNER/orchestrator-dashboard GH_REPO=OWNER/orchestrator-dashboard \
      bash .github/standard/bin/release-verify --tag vX.Y.Z
    ```
 
-2. Download it into a new, empty folder and check that copy: `sha256sum` must
-   say `OK`, and `gh release verify-asset` must confirm the archive.
+2. **Download it and check that copy.** `sha256sum` must say `OK`, and
+   `gh release verify-asset` must confirm the archive. The block stops at the first check that
+   fails:
 
    ```sh
-   gh release download vX.Y.Z --repo OWNER/orchestrator-dashboard --dir FOLDER
-   (cd FOLDER && sha256sum --check --strict SHA256SUMS)
-   gh release verify-asset vX.Y.Z FOLDER/orchestrator-dashboard-X.Y.Z.zip \
-     --repo OWNER/orchestrator-dashboard
+   gh release download vX.Y.Z --repo OWNER/orchestrator-dashboard --dir FOLDER &&
+     (cd FOLDER && sha256sum --check --strict SHA256SUMS) &&
+     gh release verify-asset vX.Y.Z FOLDER/orchestrator-dashboard-X.Y.Z.zip \
+       --repo OWNER/orchestrator-dashboard
    ```
 
-3. Unpack the archive. On Linux, with `unzip`:
+3. **Unpack the archive.** On Linux, with `unzip`:
 
    ```sh
    unzip -q FOLDER/orchestrator-dashboard-X.Y.Z.zip -d FOLDER
    ```
 
-   On Windows, with Windows' own `tar.exe`, which every Windows 10 and 11 PC has
-   and which reads zip archives. Git Bash's own `tar` does not, and Git for
-   Windows has no `unzip`, so call it by its full path:
+   On Windows, use Windows' own `tar.exe`, which every Windows 10 and 11 PC has and which reads
+   zip archives. Call it by its full path: Git Bash's own `tar` does not read zip archives, and
+   Git for Windows has no `unzip`.
 
    ```sh
    "$SYSTEMROOT/System32/tar.exe" -xf FOLDER/orchestrator-dashboard-X.Y.Z.zip -C FOLDER
    ```
 
-   Both put the folder `orchestrator-dashboard-X.Y.Z` into `FOLDER`. It holds
-   the five parts of the mod, `VERSION` and `orchestrator-dashboard-release.json`,
-   which names the version, the tag and the commit; `VERSION` and
-   `.claude-plugin/plugin.json` name the same version. Releases up to 1.1.2
-   have no `VERSION`.
+   Both put the folder `orchestrator-dashboard-X.Y.Z` into `FOLDER`. It holds:
 
-4. In the installed `dashboard` folder, replace the folders `hooks`, `server` and
-   `types` whole, so that no file a release removed stays behind, and copy
-   `.claude-plugin/plugin.json` and `tsconfig.json` over the old ones. Leave
-   `.claude-plugin/types/` to the app, and leave `VERSION` and the release
-   manifest out.
+   - the five parts of the mod;
+   - `VERSION`, which names the same version as `.claude-plugin/plugin.json` (releases up to
+     1.1.2 have none);
+   - `orchestrator-dashboard-release.json`, the release manifest, which names the version, the
+     tag and the commit.
 
-## Tests
+4. **Copy the parts into the `dashboard` folder.**
 
-How to run the tests, and which of them CI runs:
-[CONTRIBUTING.md, Checks](CONTRIBUTING.md#checks).
+   - Replace the folders `hooks`, `server` and `types` whole, so that no file a release removed
+     stays behind.
+   - Copy `.claude-plugin/plugin.json` and `tsconfig.json` over the old ones.
+   - Leave `.claude-plugin/types/` to the app: it writes that folder itself.
+   - Leave `VERSION` and the release manifest out.
+
+5. **Restart the app.** It reads the mod's folder only when it starts.
+
+### Update
+
+Install the new release the same way. Then do what its Migration entry in
+[CHANGELOG.md](CHANGELOG.md) says: restart the app, reload the page, or both.
+
+### Remove
+
+Switch the page off with `/dashboard off`, delete the `dashboard` folder from the app's mod
+folder, and restart the app. The files in `.claude/orchestrator` stay: they belong to the managing
+session.
+
+## Use it
+
+Type these in a session:
+
+| Command | What it does |
+|---|---|
+| `/dashboard` or `/dashboard on` | switches the page on and prints its address |
+| `/dashboard off` | switches it off |
+| `/dashboard status` | tells what each project is doing and whether wake-ups are on |
+| `/dashboard quiet` | stops the dashboard from waking the session by itself, while the page is on |
+| `/dashboard wake` | turns those wake-ups on again |
+
+To check that it works, type `/dashboard` and open the address it prints. The status line under
+the prompt then reads `Dashboard:`, the address and how many things wait on you.
+
+### Buttons
+
+Every button that changes something:
+
+| Button | What it does | Asks first |
+|---|---|---|
+| **Answer** | sends your answer to a decision to the managing session as a prompt | no |
+| **Merge** | merges an open pull request, pinned to the commit the page showed | yes, naming what the ready check found |
+| **Publish** | publishes a drafted release | yes |
+| **Auto**, **Do first** | set a project's order | no |
+| **Hold** | holds the project and stops its working session | no |
+| **Hold all** | holds every session at once, or lets them run again | yes, to hold |
+| **Done**, **Skip**, **Did not work** | mark a step of hand work, with an answer or a note where the step asks for one | no |
+| **Run** | asks the managing session to type the step's stored command into the Terminal panel | only for a command that cannot be undone |
+| **Copy** | puts a command meant for another machine on the clipboard | no |
+| **Request restart** | asks every working session to save before an app restart; it does not restart the app | yes |
+| **Cancel the request** | takes the restart request back | no |
+| **New feature request**, **Message to this project**, **Add a project** | hand a text to the managing session as a prompt | no |
+| **Take it** | tells the managing session to carry out an idea a project offered | no |
+| **Not now** | sets an idea aside | no |
+| **Send a test alert** | sends an alert to your phone, to see whether alerts arrive there | no |
+
+What the hand-work buttons do to the list:
+
+- A list that must wait for another list shows greyed and without these buttons until that list
+  is finished.
+- The step card's Previous and Next change nothing. They show the other steps, the list before in
+  a chain and the lists waiting behind, read-only.
+- While a step's command runs, its list is out of "Needs you".
+- While a session fixes the step, Run is off.
+
+The restart band reads "Safe to restart now" only when every working session has saved, and a
+session list from after that shows none of them working again. A session seen at work after the
+request must save again.
+
+## What can go wrong
+
+| What you see | What to do |
+|---|---|
+| "The dashboard cannot start: the system names no user folder (USERPROFILE and HOME are empty) …" | Start the app from an account whose `USERPROFILE` (Windows) or `HOME` (Linux) is set. |
+| "Dashboard: port 47821 is in use, so the page cannot be served." | The page is on in another session. Type `/dashboard off` there, or use the page of that session. |
+| The address does not open, and the PC tiles read unavailable | The page's helper is not running, often because `node` is not on the PATH. Put it there; the mod starts the helper again once a minute. |
+| `/dashboard status` says "The dashboard has no data yet." | The mod has not read `plan.json` in `.claude/orchestrator` yet, or there is none. Check that the managing session has written its plan. |
+| "The dashboard cannot use plan.json: …" | Fix `plan.json` as the message says. Until then the page keeps the last board it could build. |
+| A card says "GitHub did not answer" | Check that `gh auth status` shows you logged in, and that the PC is online. The next refresh tries again. |
+| "The dashboard is off in this session. Type /dashboard to switch it on." | Type `/dashboard` in that session. |
+| Alerts do not reach your phone | Click **Send a test alert**. The foot of the page says how it went. |
+
+## Where the details are
+
+- [CHANGELOG.md](CHANGELOG.md): what each release changed, and what to do after installing it.
+- [SECURITY.md](SECURITY.md): how to report a vulnerability, what the mod trusts and what leaves
+  the PC.
+- [CONTRIBUTING.md](https://github.com/Ochsyp/orchestrator-dashboard/blob/main/CONTRIBUTING.md):
+  how to change the mod, run its tests and make a release.
 
 ## Licence
 
