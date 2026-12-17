@@ -13,6 +13,17 @@ All notable changes to this project are listed here. The format follows
 - After installing, restart the Claude app: it reads the mod's folder only when it starts. The page
   itself did not change, so it needs no reload. Nothing in `.claude/orchestrator` changes, and no
   setting needs to be set again.
+- The archive now also holds `VERSION`. Leave it out of the installed folder, as README's install
+  steps say.
+
+### Changed
+
+- Repository standard 2.2.0: the copies and blocks of this release, with the public blocks, since
+  the repository is public now.
+- Each release archive holds `VERSION`, which names its version, as the standard asks of every zip
+  release.
+- README says which way of working the mod is made for, and SECURITY.md says how to report a
+  problem through GitHub.
 
 ### Fixed
 

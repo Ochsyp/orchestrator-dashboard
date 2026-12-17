@@ -4,8 +4,8 @@
 # It checks that the archive is the mod as the app loads it, ready to copy into the app's mod
 # folder:
 #   - every member sits under NAME-VERSION/;
-#   - that folder holds .claude-plugin/, hooks/, server/, types/, tsconfig.json and the release
-#     manifest, and nothing else;
+#   - that folder holds .claude-plugin/, hooks/, server/, types/, tsconfig.json, VERSION and the
+#     release manifest, and nothing else;
 #   - the files the app and the helper start from are there: .claude-plugin/plugin.json,
 #     hooks/hooks.json, hooks/register.tsx, server/helper.mjs and server/page.html;
 #   - plugin.json names the version of the release.
@@ -71,7 +71,7 @@ while IFS= read -r member; do
     top_level[${rest%%/*}]=1
 done <<< "$members"
 
-for part in .claude-plugin hooks server types tsconfig.json "$manifest"; do
+for part in .claude-plugin hooks server types tsconfig.json VERSION "$manifest"; do
     if [[ -n ${top_level[$part]:-} ]]; then
         unset 'top_level[$part]'
     else

@@ -6,9 +6,13 @@ of work done by hand. It also shows the PC's memory and CPU load and the plan
 usage. From the page you can answer decisions, merge and publish, and hand work
 to the managing session (see Buttons below).
 
-The page is served on this PC only. The mod reads the plan and the project
-notes in `.claude/orchestrator` in your user folder, and writes the history, the
-answers, the requests, the checklists and the usage counts there.
+It is made for one way of working: one Claude Code session, the managing
+session, steers one session per repository. It keeps the plan and the project
+notes as files in `.claude/orchestrator` in your user folder. The mod reads
+those files and writes the history, the answers, the requests, the checklists
+and the usage counts there. Without that folder the page has nothing to show.
+
+The page is served on `127.0.0.1` only, so only the PC it runs on can open it.
 
 ## Requirements
 
@@ -106,14 +110,16 @@ Windows, or in a shell on Linux:
    ```
 
    Both put the folder `orchestrator-dashboard-X.Y.Z` into `FOLDER`. It holds
-   the five parts of the mod and `orchestrator-dashboard-release.json`, which
-   names the version, the tag and the commit; `.claude-plugin/plugin.json` names
-   the same version.
+   the five parts of the mod, `VERSION` and `orchestrator-dashboard-release.json`,
+   which names the version, the tag and the commit; `VERSION` and
+   `.claude-plugin/plugin.json` name the same version. Releases up to 1.1.2
+   have no `VERSION`.
 
 4. In the installed `dashboard` folder, replace the folders `hooks`, `server` and
    `types` whole, so that no file a release removed stays behind, and copy
    `.claude-plugin/plugin.json` and `tsconfig.json` over the old ones. Leave
-   `.claude-plugin/types/` to the app, and leave the release manifest out.
+   `.claude-plugin/types/` to the app, and leave `VERSION` and the release
+   manifest out.
 
 ## Tests
 
