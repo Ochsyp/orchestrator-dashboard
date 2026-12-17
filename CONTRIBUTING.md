@@ -155,8 +155,9 @@ ci/test-local && claude plugin validate .
 from `PATH`. It fails when one fails, and names it. It does not fail on a skipped test, so read
 each runner's summary for skips. It counts and edits nothing.
 
-CI's `test` stage is `ci/test`, the one stage in `CI_STAGES`. Run the standard's checks here too,
-so that a problem shows before the push:
+CI's `test` stage is `ci/test`, the one stage in `CI_STAGES`. The standard's checks run in CI too,
+in the `ci` and `secret-scan` workflows ([SECURITY.md](SECURITY.md), Automated checks). Run them
+here as well, so that a problem shows before the push:
 
 ```sh
 sh .github/standard/bin/standard-check --local
@@ -176,10 +177,9 @@ bash .github/standard/bin/release-build --dry-run --out FOLDER
 ### The Migration entry
 
 The `test` stage also runs `ci/migration-check`. It checks only while a release waits to be
-published; otherwise it says so and passes. The app
-reads these files only when it starts: `hooks/`, `server/` apart from `page.html`, `types/`,
-`tsconfig.json`, and `.claude-plugin/` beyond the version. Test files do not count. The check
-fails when:
+published; otherwise it says so and passes. The app reads these files only when it starts:
+`hooks/`, `server/` apart from `page.html`, `types/`, `tsconfig.json`, and `.claude-plugin/`
+beyond the version. Test files do not count. The check fails when:
 
 - one of them changed since the last tag, and the release's Migration entry names no app restart;
 - `server/page.html` changed, and the entry asks for no page reload;
