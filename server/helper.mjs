@@ -4,7 +4,7 @@
 //
 // It talks to the mod through its standard output, one line each:
 //   ready <port> <token>   the page is being served; the token allows posting a board
-//   busy <port>            another helper already has the port; this one leaves
+//   busy <port>            another program, such as a second helper, has the port; this one leaves
 //   pc <free KB>|<total KB>|<cpu percent>
 //   action <json>          a click on the page (an answer, a merge, a publish, ...), for the mod to check and act on
 

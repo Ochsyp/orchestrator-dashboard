@@ -71,7 +71,7 @@ while IFS= read -r member; do
     top_level[${rest%%/*}]=1
 done <<< "$members"
 
-for part in .claude-plugin hooks server types tsconfig.json VERSION "$manifest"; do
+for part in .claude-plugin hooks server types tsconfig.json VERSION LICENSE "$manifest"; do
     if [[ -n ${top_level[$part]:-} ]]; then
         unset 'top_level[$part]'
     else

@@ -14,7 +14,7 @@
 # Exit 0; 1 a failed build; 64 usage.
 set -euo pipefail
 
-parts=(.claude-plugin hooks server types tsconfig.json VERSION)
+parts=(.claude-plugin hooks server types tsconfig.json VERSION LICENSE)
 
 die() {
     printf 'ci/release-build: %s\n' "$*" >&2

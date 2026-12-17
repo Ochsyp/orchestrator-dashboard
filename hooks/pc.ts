@@ -6,10 +6,11 @@ import type { Pc } from '../types'
 
 export type { Pc } from '../types'
 
-// One fixed port, so the page keeps the same address. A second helper that
-// finds it taken says "busy" and leaves. A copy of the mod under another
-// name (the staging twin used while building) gets the next port, so it can
-// run beside the installed one.
+// One fixed port, so the page keeps the same address. A helper that finds it
+// taken, by any program, says "busy" and leaves. A copy of the mod under another
+// name (the staging twin used while building) gets the next port. Both read
+// and write the same .claude/orchestrator folder, so do not switch both on
+// at once.
 export const portFor = (modName: string): number => (modName === 'dashboard' ? 47821 : 47822)
 
 export const helperArgv = (root: string, port: number): readonly string[] => [

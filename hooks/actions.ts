@@ -217,6 +217,12 @@ export const unknownReleases = (repo: string): string =>
 
 const TOO_OLD = "The dashboard's GitHub data is more than two minutes old. Wait for the next refresh and try again."
 
+// GitHub data too old to act on: none yet, read too long ago, or read at a
+// time after now. A clock that went back leaves its age unknown, and it may
+// be far older than it looks.
+const isTooOld = (githubAt: number | null, now: number): boolean =>
+  githubAt === null || now < githubAt || now - githubAt > MAX_DATA_AGE_MS
+
 // A refusal that only the state of the dashboard's GitHub data gave carries
 // isTransient: the next good read makes it untrue, and it goes then.
 type Refused = { ok: false; reason: string; isTransient?: true }
@@ -243,7 +249,7 @@ export const mergeCheck = (
     return { ok: false, reason: `${repo} is not a project in the plan.` }
   }
   if (data.error) return { ok: false, reason: unknownPulls(repo), isTransient: true }
-  if (githubAt === null || now - githubAt > MAX_DATA_AGE_MS) return { ok: false, reason: TOO_OLD, isTransient: true }
+  if (isTooOld(githubAt, now)) return { ok: false, reason: TOO_OLD, isTransient: true }
   const found = data.prs.find(one => one.number === pr && one.state === 'OPEN')
   if (!found) return { ok: false, reason: `${repo} #${pr} is not an open pull request any more.` }
   if (found.isDraft) return { ok: false, reason: `${repo} #${pr} is still a draft.` }
@@ -295,7 +301,7 @@ export const publishCheck = (
     return { ok: false, reason: `${repo} is not a project in the plan.` }
   }
   if (data.error) return { ok: false, reason: unknownReleases(repo), isTransient: true }
-  if (githubAt === null || now - githubAt > MAX_DATA_AGE_MS) return { ok: false, reason: TOO_OLD, isTransient: true }
+  if (isTooOld(githubAt, now)) return { ok: false, reason: TOO_OLD, isTransient: true }
   // Only the one the card shows, with the checks it showed as passed.
   const draft = shownDraft(repo, data, published)
   if (draft === null || draft.tagName !== tag) {
