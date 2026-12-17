@@ -267,3 +267,134 @@ RELOAD_ONLY='- The page changed: reload it in the browser. The app needs no rest
     run_check
     [ "$status" -eq 2 ]
 }
+
+# --suggest: the Migration line the next release needs, in one of four fixed wordings.
+
+BOTH='- After installing, restart the Claude app: it reads the mod'"'"'s folder only when it starts. Then
+  reload the dashboard page in the browser, because the page itself changed.'
+RESTART_ONLY='- After installing, restart the Claude app: it reads the mod'"'"'s folder only when it starts. The page
+  itself did not change, so it needs no reload.'
+RELOAD_NEEDED='- After installing, reload the dashboard page in the browser, because the page itself changed. The
+  app needs no restart: nothing it reads at its start changed.'
+NEITHER='- Nothing to do after installing: the app needs no restart and the page no reload.'
+
+run_suggest() {
+    cd "$WORK"
+    run --separate-stderr bash ci/migration-check --suggest
+}
+
+# Commit the files the test changed, as a fix before any release is prepared.
+commit_fix() {
+    git -C "$WORK" add -A
+    git -C "$WORK" commit -q -m "fix: a made-up fix"
+}
+
+@test "--suggest: a hook and the page changed: restart and reload, and stderr says why" {
+    touch_files hooks/register.ts server/page.html
+    commit_fix
+    run_suggest
+    [ "$status" -eq 0 ]
+    [ "$output" = "$BOTH" ]
+    [[ $stderr == *"restart: hooks/register.ts changed since v1.0.0"* ]]
+    [[ $stderr == *"reload: server/page.html changed since v1.0.0"* ]]
+}
+
+@test "--suggest: a loaded file changed, the page did not: restart only, the first file named" {
+    touch_files types/index.d.ts server/helper.mjs
+    commit_fix
+    run_suggest
+    [ "$status" -eq 0 ]
+    [ "$output" = "$RESTART_ONLY" ]
+    [[ $stderr == *"restart: server/helper.mjs changed since v1.0.0"* ]]
+}
+
+@test "--suggest: only the page changed: reload only" {
+    touch_files server/page.html
+    commit_fix
+    run_suggest
+    [ "$status" -eq 0 ]
+    [ "$output" = "$RELOAD_NEEDED" ]
+}
+
+@test "--suggest: only README and a test file changed: nothing to do" {
+    touch_files README.md hooks/register.test.ts
+    commit_fix
+    run_suggest
+    [ "$status" -eq 0 ]
+    [ "$output" = "$NEITHER" ]
+}
+
+@test "--suggest: each of the four lines passes the check, without a warning" {
+    local files
+    for files in "hooks/register.ts server/page.html" "tsconfig.json" "server/page.html" "README.md"; do
+        cd "$BATS_TEST_TMPDIR"
+        rm -rf "$WORK"
+        setup
+        # shellcheck disable=SC2086
+        touch_files $files
+        commit_fix
+        run_suggest
+        [ "$status" -eq 0 ]
+        release "$output"
+        run_check
+        [ "$status" -eq 0 ]
+        [ "$stderr" = "" ]
+    done
+}
+
+@test "--suggest: before release-prepare it suggests, and never says \"not checked\"" {
+    touch_files hooks/register.ts
+    commit_fix
+    run_suggest
+    [ "$status" -eq 0 ]
+    [ "$output" = "$RESTART_ONLY" ]
+    [[ $output$stderr != *"not checked"* ]]
+}
+
+@test "--suggest: while a release waits it compares with the tag before it" {
+    touch_files server/page.html
+    release none
+    run_suggest
+    [ "$status" -eq 0 ]
+    [ "$output" = "$RELOAD_NEEDED" ]
+    [[ $stderr == *"since v1.0.0"* ]]
+}
+
+@test "--suggest: with no tag at all: exit 2" {
+    git -C "$WORK" tag -d v1.0.0 > /dev/null
+    run_suggest
+    [ "$status" -eq 2 ]
+    [[ $stderr == *"no earlier tag"* ]]
+    [ "$output" = "" ]
+}
+
+@test "--suggest: plugin.json changed beyond its version and no jq: exit 2" {
+    DESCRIPTION='A made-up mod, described anew.'
+    plugin_json 1.0.0
+    commit_fix
+    local bin="$BATS_TEST_TMPDIR/bin" tool
+    mkdir -p "$bin"
+    for tool in bash git sed awk tr cat grep env dirname sort head; do
+        ln -s "$(command -v "$tool")" "$bin/$tool"
+    done
+    cd "$WORK"
+    PATH=$bin run --separate-stderr bash ci/migration-check --suggest
+    [ "$status" -eq 2 ]
+    [[ $stderr == *"jq"* ]]
+    [ "$output" = "" ]
+}
+
+@test "--suggest: a bad argument: exit 2 with the usage" {
+    cd "$WORK"
+    run --separate-stderr bash ci/migration-check --sugest
+    [ "$status" -eq 2 ]
+    [[ $stderr == *"usage: ci/migration-check [--suggest]"* ]]
+}
+
+@test "--suggest: uncommitted changes are not counted, and stderr says so" {
+    touch_files hooks/register.ts
+    run_suggest
+    [ "$status" -eq 0 ]
+    [ "$output" = "$NEITHER" ]
+    [[ $stderr == *"uncommitted"* ]]
+}
