@@ -6,6 +6,11 @@ All notable changes to this project are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `ci/migration-check --suggest` prints the Migration line a release needs, in a wording the
+  check accepts.
+
 ### Changed
 
 - Repository standard 2.2.1: the copies and blocks of this release.
