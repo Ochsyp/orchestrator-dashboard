@@ -1618,8 +1618,9 @@ const reportedWorking = (mine: Live): string[] =>
 // orchestrator's report, or the app's session list while it is fresh.
 const workingNow = (mine: Live, now: number): string[] => workingAtClick(restartFactsOf(mine.board, now))
 // Whether the restart band reads safe now, from the board as last built.
+// Once the app has come back there is nothing left to be safe for.
 const isRestartSafe = (mine: Live, now: number): boolean =>
-  restartBand(mine.restart, restartFactsOf(mine.board, now))?.isSafe === true
+  mine.restart?.restartedAt === undefined && restartBand(mine.restart, restartFactsOf(mine.board, now))?.isSafe === true
 // The user is alerted when the band turns safe: after the last mark, or
 // after the session list that comes after it. Once, not with every list.
 const alertIfSafe = async ($: EngineInterface, mine: Live, wasSafe: boolean): Promise<void> => {
@@ -4039,7 +4040,11 @@ export const register: Register = on => {
         return { result: `Checklist ${list.id} is open now: "${list.title}".` }
       }
 
-      if (input.starting === true || input.ran !== undefined || input.notRun !== undefined) {
+      const isRunReport = input.starting === true || input.ran !== undefined || input.notRun !== undefined
+      if (isRunReport && (input.fixing !== undefined || input.fixed !== undefined)) {
+        return { deny: 'fixing and fixed go in a call of their own, not with starting, ran or notRun. Nothing was recorded.' }
+      }
+      if (isRunReport) {
         // Only a run the user asked for with a click, and that is still
         // wanted, can be started or reported on.
         const key = `${String(input.id)}:${String(input.step)}`

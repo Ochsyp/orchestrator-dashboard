@@ -4812,6 +4812,32 @@ test('a session that starts again by itself after it saved keeps the page from r
   expect(w.lastView()?.restart).toMatchObject({ title: 'Safe to restart now', isSafe: true })
 })
 
+test('once the app is back, a session list raises no "safe" alert', async ($, on) => {
+  const restart = {
+    askedAt: 900_000,
+    toldAt: 900_000,
+    sessionId: 'session-1',
+    restartedAt: 950_000,
+    projects: { alpha: { state: 'saved', text: 'Phase 1 pushed.', at: 910_000 } },
+  }
+  const w = await started($, on, { store: { active: ['session-1'], restart } })
+
+  await tool($, w, 'sessions', IDLE_SESSIONS)
+  await w.clock.settle()
+
+  expect(w.seen.alerts.filter(one => one.title === 'Safe to restart now')).toEqual([])
+  expect(w.lastView()?.restart).toMatchObject({ isOver: true, isSafe: false })
+})
+
+test('fixing and fixed are refused beside a run report', async ($, on) => {
+  const w = await runStarted($, on)
+
+  const both = await tool($, w, 'steps', { id: 'c1', step: 1, ran: ['x'], fixing: 'Broken.' })
+
+  expect(both.deny).toBe('fixing and fixed go in a call of their own, not with starting, ran or notRun. Nothing was recorded.')
+  expect(stepsOn(w)[0]?.steps[0]).toMatchObject({ result: null, fixing: null })
+})
+
 test('Request restart also asks a project that only the session list shows working', async ($, on) => {
   const w = await started($, on)
   await tool($, w, 'sessions', APP_SESSIONS)
