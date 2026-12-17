@@ -3664,6 +3664,16 @@ test('a run nobody reported on is given up after ten minutes, and the page says 
   expect(w.warnings()).toEqual([
     'No report came back for the command of "Check the stick", step 2: the orchestrator did not get to it. Run it again, or run it yourself and press Done.',
   ])
+  // The list is back in "Needs you", and the user is told once.
+  expect(w.lastView()?.needs.filter(one => one.kind === 'steps')).toHaveLength(1)
+  expect(w.seen.alerts.filter(one => one.text.includes('was not reported'))).toEqual([
+    {
+      title: 'Your steps',
+      text: 'alpha: "Check the stick", step 2: the run was not reported. Look at the Terminal panel, or click Run again.',
+    },
+  ])
+  await w.clock.advance(11 * 60_000)
+  expect(w.seen.alerts.filter(one => one.text.includes('was not reported'))).toHaveLength(1)
   // The message of the given-up run arrives after all: it must type nothing.
   expect((await tool($, w, 'steps', { id: 'c1', step: 2, starting: true })).deny).toBe(
     'Do not type it: no run is asked for on step 2 of checklist c1 any more.',
@@ -3686,6 +3696,7 @@ test('a run that started and never reported is given up ten minutes after it sta
   expect(w.warnings()).toEqual([
     'No report came back for the command of "Check the stick", step 2. Look at the Terminal panel; run it again if it did not run.',
   ])
+  expect(w.seen.alerts.filter(one => one.text.includes('was not reported'))).toHaveLength(1)
 })
 
 // A Run click on step 2 that the session started and never reported on,
@@ -4802,6 +4813,17 @@ test('a session that starts again by itself after it saved keeps the page from r
     lines: [{ project: 'alpha', state: 'asked', text: 'started again after it saved' }],
   })
   expect(w.seen.alerts.filter(one => one.title === 'Safe to restart now')).toEqual([])
+
+  // A later list that shows it idle does not end it: idle is not saved.
+  await w.clock.advance(1000)
+  await tool($, w, 'sessions', IDLE_SESSIONS)
+  await w.clock.settle()
+  expect(w.lastView()?.restart).toMatchObject({
+    title: 'Do not restart: 1 session started work after the request.',
+    isSafe: false,
+    lines: [{ project: 'alpha', state: 'asked', text: 'started again after it saved' }],
+  })
+  expect(w.held.restart).toMatchObject({ projects: { alpha: { state: 'asked', text: 'started again after it saved' } } })
 
   // Marked again once it has saved anew, and a list after that: safe.
   await w.clock.advance(1000)

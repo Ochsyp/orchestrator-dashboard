@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 
 import type { SessionsReport } from '../types'
-import { RESTART_LIST_MS, askRestart, markRestart, restartBand, restoreRestart, workingAtClick } from './restart'
+import { RESTART_LIST_MS, askRestart, markRestart, noteRestartWork, restartBand, restoreRestart, workingAtClick } from './restart'
 import type { RestartFacts } from './restart'
 
 const REPOS = ['alpha', 'beta', 'gamma']
@@ -133,6 +133,51 @@ test('a session that starts again after it saved, with no word from anyone, keep
   expect(
     restartBand(all.held, facts({ now: later, sessions: listAt(later), reports: { alpha: working(NOW) } })),
   ).toMatchObject({ title: 'Safe to restart now', isSafe: true })
+})
+
+test('a project seen at work after its mark, or without one, stays asked until a new mark, also when a later list shows it idle', () => {
+  // Idle is not saved: the session may have left its work half done.
+  const asked = { ...askRestart(null, ['alpha'], NOW).held, toldAt: NOW }
+  const saved = markRestart({ project: 'alpha', saved: 'Pushed.' }, asked, REPOS, NOW + MIN)
+  if ('error' in saved) throw new Error(saved.error)
+  const at = NOW + 2 * MIN
+
+  const seen = noteRestartWork(saved.held, facts({ now: at, sessions: listAt(at, ['alpha', 'beta']) }))
+
+  expect(seen?.projects).toEqual({
+    alpha: { state: 'asked', text: 'started again after it saved', at },
+    beta: { state: 'asked', text: 'started working after the request', at },
+  })
+  const idle = facts({ now: NOW + 3 * MIN, sessions: listAt(NOW + 3 * MIN) })
+  expect(noteRestartWork(seen, idle)).toBe(seen)
+  expect(restartBand(seen, idle)).toEqual({
+    title: 'Do not restart: 2 sessions started work after the request.',
+    isSafe: false,
+    lines: [
+      { project: 'alpha', state: 'asked', text: 'started again after it saved' },
+      { project: 'beta', state: 'asked', text: 'started working after the request' },
+    ],
+  })
+
+  // A new mark for each, and a fresh list after them: safe.
+  const one = markRestart({ project: 'alpha', saved: 'Fix pushed.' }, seen, REPOS, NOW + 4 * MIN)
+  if ('error' in one) throw new Error(one.error)
+  const both = markRestart({ project: 'beta', stopped: 'Not running.' }, one.held, REPOS, NOW + 4 * MIN)
+  if ('error' in both) throw new Error(both.error)
+  expect(restartBand(both.held, facts({ now: NOW + 5 * MIN, sessions: listAt(NOW + 5 * MIN) }))).toMatchObject({
+    title: 'Safe to restart now',
+    isSafe: true,
+  })
+})
+
+test('noting work changes nothing when nobody was seen at work, without a request, or once the app is back', () => {
+  const asked = { ...askRestart(null, [], NOW).held, toldAt: NOW }
+  const busy = facts({ now: NOW + MIN, sessions: listAt(NOW + MIN, ['alpha']) })
+
+  expect(noteRestartWork(asked, facts({ now: NOW + MIN, sessions: listAt(NOW + MIN) }))).toBe(asked)
+  expect(noteRestartWork(null, busy)).toBe(null)
+  const back = { ...asked, restartedAt: NOW + 30_000 }
+  expect(noteRestartWork(back, busy)).toBe(back)
 })
 
 test('a project that starts working after the request keeps the page from reading safe', () => {
