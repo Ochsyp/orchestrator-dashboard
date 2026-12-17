@@ -6,12 +6,22 @@ All notable changes to this project are listed here. The format follows
 
 ## [Unreleased]
 
+## [1.1.3] - 2026-12-17
+
+### Migration
+
+- After installing, restart the Claude app: it reads the mod's folder only when it starts. The page
+  itself did not change, so it needs no reload. Nothing in `.claude/orchestrator` changes, and no
+  setting needs to be set again.
+- The archive now also holds `VERSION`. Leave it out of the installed folder, as README's install
+  steps say.
+
 ### Changed
 
 - Repository standard 2.2.0: the copies and blocks of this release, with the public blocks, since
   the repository is public now.
 - Each release archive holds `VERSION`, which names its version, as the standard asks of every zip
-  release. The install leaves it out of the installed folder.
+  release.
 - README says which way of working the mod is made for, and SECURITY.md says how to report a
   problem through GitHub.
 
@@ -353,7 +363,8 @@ steps. This version holds all of it; the lines under Added follow the phases in 
   once.
 - A ready alert of a project with a long name was not shown.
 
-[Unreleased]: https://github.com/Ochsyp/orchestrator-dashboard/compare/v1.1.2...HEAD
+[Unreleased]: https://github.com/Ochsyp/orchestrator-dashboard/compare/v1.1.3...HEAD
+[1.1.3]: https://github.com/Ochsyp/orchestrator-dashboard/compare/v1.1.2...v1.1.3
 [1.1.2]: https://github.com/Ochsyp/orchestrator-dashboard/compare/v1.1.1...v1.1.2
 [1.1.1]: https://github.com/Ochsyp/orchestrator-dashboard/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/Ochsyp/orchestrator-dashboard/compare/v1.0.3...v1.1.0
