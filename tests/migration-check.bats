@@ -396,5 +396,5 @@ commit_fix() {
     run_suggest
     [ "$status" -eq 0 ]
     [ "$output" = "$NEITHER" ]
-    [[ $stderr == *"uncommitted"* ]]
+    [[ $stderr == *"uncommitted changes, untracked files included, are not counted"* ]]
 }

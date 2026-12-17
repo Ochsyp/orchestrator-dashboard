@@ -95,32 +95,36 @@ read_changes "$since"
 
 if ((suggest)); then
     if [[ -n $(git status --porcelain 2> /dev/null) ]]; then
-        printf 'migration-check: uncommitted changes are not counted: this compares %s with HEAD\n' \
-            "$since" >&2
+        printf 'migration-check: %s, untracked files included, are not counted: this compares %s \
+with HEAD\n' 'uncommitted changes' "$since" >&2
     fi
     if [[ -n $loaded ]]; then
         printf 'migration-check: restart: %s changed since %s\n' "$loaded" "$since" >&2
     else
-        printf 'migration-check: no restart: no file the app reads at its start changed since %s\n' \
-            "$since" >&2
+        printf 'migration-check: no restart: no file the app reads at its start changed since \
+%s\n' "$since" >&2
     fi
     if [[ -n $page ]]; then
         printf 'migration-check: reload: %s changed since %s\n' "$page" "$since" >&2
     else
         printf 'migration-check: no reload: server/page.html did not change since %s\n' "$since" >&2
     fi
-    # Wrapped at 100 columns, as CHANGELOG.md is.
+    # Each printed line is wrapped at 100 columns, as CHANGELOG.md is.
+    after='- After installing,'
+    restart_line="$after restart the Claude app: it reads the mod's folder only when it"
+    reload_line="$after reload the dashboard page in the browser, because the page itself"
     if [[ -n $loaded && -n $page ]]; then
-        printf '%s\n' "- After installing, restart the Claude app: it reads the mod's folder only when it starts. Then" \
+        printf '%s\n' "$restart_line starts. Then" \
             '  reload the dashboard page in the browser, because the page itself changed.'
     elif [[ -n $loaded ]]; then
-        printf '%s\n' "- After installing, restart the Claude app: it reads the mod's folder only when it starts. The page" \
+        printf '%s\n' "$restart_line starts. The page" \
             '  itself did not change, so it needs no reload.'
     elif [[ -n $page ]]; then
-        printf '%s\n' '- After installing, reload the dashboard page in the browser, because the page itself changed. The' \
+        printf '%s\n' "$reload_line changed. The" \
             '  app needs no restart: nothing it reads at its start changed.'
     else
-        printf '%s\n' '- Nothing to do after installing: the app needs no restart and the page no reload.'
+        printf '%s %s\n' '- Nothing to do after installing: the app needs no restart' \
+            'and the page no reload.'
     fi
     exit 0
 fi
