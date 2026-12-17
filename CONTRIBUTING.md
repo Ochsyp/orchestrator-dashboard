@@ -304,13 +304,14 @@ Releases are of the `zip` kind from 1.0.2 on. v1.0.0 and v1.0.1 were made by han
   - the mod as the app loads it: `.claude-plugin`, `hooks`, `server`, `types` and `tsconfig.json`,
     as the release commit holds them;
   - `VERSION`, from 1.1.3 on;
+  - `LICENSE`, from 1.2.2 on;
   - the release manifest `orchestrator-dashboard-release.json` (schema 1: name, version, tag and
     commit).
 - `SHA256SUMS` over the archive.
 
 `ci/release-build` packs the archive, and `ci/release-check` checks it:
 
-- it holds nothing but the mod, `VERSION` and the manifest;
+- it holds nothing but the mod, `VERSION`, `LICENSE` and the manifest;
 - the files the app and the helper start from are there;
 - the version in `plugin.json` is the release's.
 

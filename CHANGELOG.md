@@ -18,6 +18,12 @@ All notable changes to this project are listed here. The format follows
   - The steps work for release 1.1.3 or later. Older releases lack `VERSION` in the archive and
     the attestation, so their check fails.
   - Steps 1 to 4 are one block, which stops at the first failed check.
+- The release archive holds `LICENSE`. The install steps copy the same parts as before.
+
+### Fixed
+
+- A merge or a publish is refused when the PC's clock went back since the dashboard read GitHub.
+  The age of that data is then unknown, and old data could pass as fresh.
 
 ## [1.2.1] - 2026-12-17
 

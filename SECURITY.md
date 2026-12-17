@@ -44,6 +44,11 @@ account it runs under. It can read the board, take the click token from it and s
   the managing session gets as a prompt;
 - a hold or a restart request, which stops or asks sessions to save.
 
+Such a program can also:
+
+- read the log of your answers (`GET /answers`), which asks for no token;
+- on Windows, put one line of plain text on the clipboard (`POST /copy`, with the click token).
+
 This is accepted because the mod is made for a PC that one person uses; on a PC that several
 people use, do not run it.
 

@@ -56,6 +56,15 @@ test('a merge is refused when the GitHub data is more than two minutes old, or m
   expect(mergeCheck(PLAN, repos(), 'alpha', 7, 'abc123', NOW - 119_000, NOW).ok).toBe(true)
 })
 
+test('a merge is refused when the clock went back since the GitHub data was read', () => {
+  // The data's age cannot be known then: it may be far older than it looks.
+  expect(mergeCheck(PLAN, repos(), 'alpha', 7, 'abc123', NOW + 60_000, NOW)).toEqual({
+    ok: false,
+    reason: "The dashboard's GitHub data is more than two minutes old. Wait for the next refresh and try again.",
+    isTransient: true,
+  })
+})
+
 test('a merge is refused when the pull request has a new commit since the page showed it', () => {
   // The user confirmed what the page showed for one commit. A push since
   // then means the box described something else than what would be merged.
@@ -268,6 +277,8 @@ test('a publish is refused when the GitHub data is more than two minutes old, or
 
   expect(publishCheck(PLAN, data, 'alpha', 'v1.2.0', NOW - 121_000, NOW)).toEqual({ ok: false, reason: stale, isTransient: true })
   expect(publishCheck(PLAN, data, 'alpha', 'v1.2.0', null, NOW)).toEqual({ ok: false, reason: stale, isTransient: true })
+  // A clock that went back since the read: the data's age cannot be known.
+  expect(publishCheck(PLAN, data, 'alpha', 'v1.2.0', NOW + 60_000, NOW)).toEqual({ ok: false, reason: stale, isTransient: true })
   expect(publishCheck(PLAN, data, 'alpha', 'v1.2.0', NOW - 119_000, NOW).ok).toBe(true)
 })
 

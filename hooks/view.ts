@@ -780,15 +780,15 @@ const heldOf = (board: Dashboard, nowMs: number): HeldLine[] => {
     .map(one => one.line)
 }
 
-// Everything that waits for the user, in one list. What unblocks the most
-// comes first: a project that others wait behind outweighs one that stands
-// alone. Among equals, what has waited longest comes first; a merge or a
-// release has no such time and follows the dated ones.
 // The pull request numbers some words name: "#7", "pull request 7" or
 // "PR 7". A bare number, such as "2 steps", names none.
 const numbersNamed = (text: string): number[] =>
   [...text.matchAll(/(?:#|\bpull request\s+|\bPR\s+)(\d+)\b/gi)].map(found => Number(found[1]))
 
+// Everything that waits for the user, in one list. What unblocks the most
+// comes first: a project that others wait behind outweighs one that stands
+// alone. Among equals, what has waited longest comes first; a merge or a
+// release has no such time and follows the dated ones.
 export const needsOf = (board: Dashboard, nowMs: number): NeedRow[] => {
   // What waits behind a project whose steps were not read is not known.
   const isRow = (repo: string): boolean =>
