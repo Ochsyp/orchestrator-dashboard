@@ -153,7 +153,8 @@ ci/test-counts && claude plugin validate .
 
 `ci/test-counts` runs the three suites one after the other, with `claude` from `CLAUDE_BIN` or else
 from `PATH`. It fails when a test fails or is skipped. Its last three lines, its only output on
-stdout, go into the pull request's text.
+stdout, go into the pull request's text. When a review fix adds a commit, run it again and give
+the lines for the final commit.
 
 CI's `test` stage checks those lines with `ci/pr-counts`:
 

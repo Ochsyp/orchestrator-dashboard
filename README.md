@@ -17,7 +17,8 @@ your user folder. The mod reads those files. It writes there:
 - the usage counts.
 
 Without that folder the page has nothing to show. The page is served on `127.0.0.1` only, so only
-the PC it runs on can open it.
+the PC it runs on can open it. But any program on that PC can click its buttons, with your `gh`
+login, so do not run it on a PC that several people use ([SECURITY.md](SECURITY.md)).
 
 ## What you need
 
@@ -25,7 +26,8 @@ the PC it runs on can open it.
 |---|---|
 | Windows or Linux, with the Claude desktop app | the mod runs inside the app |
 | Node.js, as `node` on the PATH | the page's helper and the usage counter run on it |
-| The GitHub CLI (`gh`), logged in | pull requests, checks, merges and releases |
+| The GitHub CLI (`gh`), logged in, recent enough to have `gh release verify` and `gh attestation` | pull requests, checks, merges and releases, and the install checks |
+| On Linux, `unzip` | unpacking the release |
 | git | the local branches of each project |
 | A managing session and its `.claude/orchestrator` folder | the plan and notes the page shows |
 
@@ -63,27 +65,26 @@ flowchart TD
 
 If a check fails, stop and install nothing.
 
-Releases from 1.0.2 on have two assets: `orchestrator-dashboard-X.Y.Z.zip` and `SHA256SUMS` for
-it. 1.0.0 and 1.0.1 have no assets, and these steps cannot check them: install those from the
-commit of their tag. In the commands:
+Install release 1.1.3 or later: these checks pass only from 1.1.3 on. Each release has two
+assets, `orchestrator-dashboard-X.Y.Z.zip` and `SHA256SUMS` for it. In the commands:
 
 - `OWNER` stands for the repository's owner, as its address on GitHub names it;
 - `FOLDER` stands for a new, empty folder for the download;
-- `~/mods/dashboard` stands for your mod folder, a made-up path. Use a new folder that holds
-  nothing but the mod, and name it `dashboard`: step 4 replaces folders in it.
+- `~/mods/dashboard` stands for your mod folder, a made-up path. Make it a new folder for the mod
+  only: step 4 replaces folders in it.
 
 Run the commands in Git Bash on Windows, or in a shell on Linux.
 
-1. **Verify the release**, read-only, in a clone of this repository on an up-to-date `main`,
-   such as one from `gh repo clone OWNER/orchestrator-dashboard`. Its scripts know how this
-   repository's releases are built and checked. It must end with `vX.Y.Z is verified`. That
+1. **Verify the release**, read-only. Run this in the folder of a clone of this repository on
+   an up-to-date `main`, such as one from `gh repo clone OWNER/orchestrator-dashboard`: the check
+   is a script of the repository. It must end with `vX.Y.Z is verified`; if not, stop. That
    means:
 
    - the release is published, immutable and drafted by GitHub Actions;
    - the checksums match;
    - the archive's release manifest names the tag's commit;
-   - GitHub's attestation ties each asset to this repository's release workflow on `main`, at
-     the tag's commit (`--public`).
+   - with `--public`, GitHub's attestation shows that this repository's release workflow on
+     `main` built each asset from the tag's commit.
 
    ```sh
    GITHUB_REPOSITORY=OWNER/orchestrator-dashboard GH_REPO=OWNER/orchestrator-dashboard \
@@ -92,7 +93,7 @@ Run the commands in Git Bash on Windows, or in a shell on Linux.
 
 2. **Download it into the new, empty `FOLDER` and check that copy.** `sha256sum` must say `OK`, and
    `gh release verify-asset` must confirm the archive. The block stops at the first check that
-   fails:
+   fails; then stop, and install nothing:
 
    ```sh
    gh release download vX.Y.Z --repo OWNER/orchestrator-dashboard --dir FOLDER &&
@@ -123,16 +124,24 @@ Run the commands in Git Bash on Windows, or in a shell on Linux.
    - `orchestrator-dashboard-release.json`, the release manifest, which names the version, the
      tag and the commit.
 
-4. **Copy the parts into your mod folder**, such as `~/mods/dashboard`. On a first install, copy
-   the five parts into the new folder. Later:
+4. **Copy the five parts into your mod folder**, such as `~/mods/dashboard`. This block does it
+   for a first install and for an update alike:
 
-   - Replace the folders `hooks`, `server` and `types` whole, so that no file a release removed
-     stays behind.
-   - Copy `.claude-plugin/plugin.json` and `tsconfig.json` over the old ones.
-   - Leave `.claude-plugin/types/` to the app: it writes that folder itself. `tsconfig.json`
-     extends it, so type checking in an editor works once the app has loaded the mod.
+   ```sh
+   (cd FOLDER/orchestrator-dashboard-X.Y.Z &&
+     mkdir -p ~/mods/dashboard/.claude-plugin &&
+     rm -rf ~/mods/dashboard/hooks ~/mods/dashboard/server ~/mods/dashboard/types &&
+     cp -r hooks server types tsconfig.json ~/mods/dashboard/ &&
+     cp .claude-plugin/plugin.json ~/mods/dashboard/.claude-plugin/)
+   ```
 
-   Leave `VERSION` and the release manifest out.
+   - It replaces the folders `hooks`, `server` and `types` whole, so that no file a release
+     removed stays behind.
+   - It copies `.claude-plugin/plugin.json` and `tsconfig.json` over the old ones.
+   - It leaves `.claude-plugin/types/` to the app, which writes that folder itself.
+     `tsconfig.json` extends it, so type checking in an editor works once the app has loaded the
+     mod.
+   - It leaves `VERSION` and the release manifest out.
 
 5. **Name the folder in `CLAUDE_CODE_PLUGIN_DIRS`.** The app reads this setting from its own
    environment, or from the `"env"` block of `settings.json` in the `.claude` folder of your user
@@ -166,7 +175,8 @@ To try the mod in one terminal session without the setting, start it with
 
 1. Do steps 1 to 4 with the new release.
 2. Read the Migration entry of each release since the one you had, in
-   [CHANGELOG.md](CHANGELOG.md).
+   [CHANGELOG.md](CHANGELOG.md). The version you had is the `"version"` in
+   `.claude-plugin/plugin.json` of your mod folder, before the copy.
 3. Do what they say. They name whether the app needs a restart and the page a reload, and any
    other step.
 
@@ -228,8 +238,8 @@ What the hand-work buttons do to the list:
 - While a step's command runs, its list is out of "Needs you".
 - While a session fixes the step, Run is off.
 
-The restart band reads "Safe to restart now" only when every working session has saved, and a
-later session list shows none of them working. A session seen at work after the
+The restart band reads "Safe to restart now" only when every working session has saved. A
+session list handed in after that, at most five minutes old, must also show none of them working. A session seen at work after the
 request must save again.
 
 ## What can go wrong
