@@ -31,14 +31,13 @@ the PC it runs on can open it.
 
 ## Install
 
-There is no installer. The mod is these five parts, in a `dashboard` folder in the app's mod
-folder:
+There is no installer. The mod is these five parts, in a folder of your choice:
 
 - the folders `.claude-plugin`, `hooks`, `server` and `types`;
 - the file `tsconfig.json`.
 
-The app loads the mod only when it starts. Install from a published release, and check it before
-you copy it:
+The app loads the mods that the setting `CLAUDE_CODE_PLUGIN_DIRS` names, and only when it starts.
+Install from a published release, and check it before you copy it:
 
 ```mermaid
 flowchart TD
@@ -48,22 +47,30 @@ flowchart TD
   C --> D{OK and confirmed?}
   D -->|no| X
   D -->|yes| E[Unpack the archive]
-  E --> F[Copy the parts into the dashboard folder]
-  F --> G[Restart the app]
+  E --> F[Copy the parts into your mod folder]
+  F --> G[Name that folder in CLAUDE_CODE_PLUGIN_DIRS]
+  G --> H[Restart the app]
+  H --> I[Type /dashboard and open the address]
 ```
 
 1. Verify the release.
 2. Download it, and check the copy.
 3. Unpack it.
-4. Copy the parts into the `dashboard` folder.
-5. Restart the app.
+4. Copy the parts into your mod folder.
+5. Name that folder in `CLAUDE_CODE_PLUGIN_DIRS`.
+6. Restart the app.
+7. Type `/dashboard`, and open the address it prints.
 
 If a check fails, stop and install nothing.
 
 Releases from 1.0.2 on have two assets: `orchestrator-dashboard-X.Y.Z.zip` and `SHA256SUMS` for
-it. 1.0.0 and 1.0.1 have no assets: install those from the commit of their tag. In the commands,
-`OWNER` stands for the repository's owner, and `FOLDER` for a new, empty folder. Run them in Git
-Bash on Windows, or in a shell on Linux.
+it. 1.0.0 and 1.0.1 have no assets: install those from the commit of their tag. In the commands:
+
+- `OWNER` stands for the repository's owner;
+- `FOLDER` stands for a new, empty folder for the download;
+- `~/mods/dashboard` stands for your mod folder, a made-up path.
+
+Run the commands in Git Bash on Windows, or in a shell on Linux.
 
 1. **Verify the release**, read-only, in a clone of this repository on an up-to-date `main`. Its
    config and tools know the zip release. It must end with `vX.Y.Z is verified`. That means:
@@ -110,7 +117,7 @@ Bash on Windows, or in a shell on Linux.
    - `orchestrator-dashboard-release.json`, the release manifest, which names the version, the
      tag and the commit.
 
-4. **Copy the parts into the `dashboard` folder.**
+4. **Copy the parts into your mod folder**, such as `~/mods/dashboard`.
 
    - Replace the folders `hooks`, `server` and `types` whole, so that no file a release removed
      stays behind.
@@ -118,18 +125,48 @@ Bash on Windows, or in a shell on Linux.
    - Leave `.claude-plugin/types/` to the app: it writes that folder itself.
    - Leave `VERSION` and the release manifest out.
 
-5. **Restart the app.** It reads the mod's folder only when it starts.
+5. **Name the folder in `CLAUDE_CODE_PLUGIN_DIRS`.** The app reads this setting from its own
+   environment, or from the `"env"` block of `settings.json` in the `.claude` folder of your user
+   folder. It takes one or more absolute paths, and `~` is allowed:
+
+   ```json
+   {
+     "env": {
+       "CLAUDE_CODE_PLUGIN_DIRS": "~/mods/dashboard"
+     }
+   }
+   ```
+
+   - Add the line to the `"env"` block that is there, and keep its other lines. If there is none,
+     add the block beside the other settings. A `settings.json` that is not valid JSON switches
+     off your other settings too.
+   - Where the setting names other folders already, add yours to them. Separate the paths as
+     `PATH` does: with `;` on Windows, with `:` on Linux.
+
+6. **Restart the app.** It reads the mod's folder only when it starts.
+
+7. **Check that it works.** Type `/dashboard` in a session. It answers "Dashboard is on for this
+   session. Open http://127.0.0.1:47821/ in a browser." Open that address.
+
+To try the mod in one terminal session without the setting, start it with
+`claude --plugin-dir ~/mods/dashboard`.
 
 ### Update
 
-Install the new release the same way. Then do what its Migration entry in
-[CHANGELOG.md](CHANGELOG.md) says: restart the app, reload the page, or both.
+Do steps 1 to 4 with the new release, then restart the app. Then do what the release's Migration
+entry in [CHANGELOG.md](CHANGELOG.md) says: restart the app, reload the page, or both.
 
 ### Remove
 
-Switch the page off with `/dashboard off`, delete the `dashboard` folder from the app's mod
-folder, and restart the app. The files in `.claude/orchestrator` stay: they belong to the managing
-session.
+1. Type `/dashboard off`.
+2. Take the folder out of `CLAUDE_CODE_PLUGIN_DIRS`, and keep the rest of `settings.json` as it
+   is.
+3. Restart the app.
+4. Delete the mod folder.
+
+The files in `.claude/orchestrator` stay. They hold the plan and notes of the managing session,
+and what the mod wrote there: the history, the answers, the requests, the checklists and the usage
+counts.
 
 ## Use it
 

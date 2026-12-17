@@ -14,6 +14,8 @@ All notable changes to this project are listed here. The format follows
 ### Changed
 
 - Repository standard 2.2.1: the copies and blocks of this release.
+- README, CONTRIBUTING and SECURITY are shorter and plainer. The README now says how to update and
+  remove the mod, and what to do when something goes wrong.
 
 ## [1.2.0] - 2026-12-17
 
