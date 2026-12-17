@@ -20,6 +20,15 @@ All notable changes to this project are listed here. The format follows
   - Steps 1 to 4 are one block, which stops at the first failed check.
 - The release archive holds `LICENSE`. The install steps copy the same parts as before.
 
+### Removed
+
+- The test counts in pull request texts: `ci/test-counts`, `ci/pr-counts`, `ci/count-lines.bash`
+  and their tests. `ci/test-local` runs the three suites here and fails when one fails; it counts
+  and edits nothing.
+- Copy through the helper with Windows' `clip.exe`, and the helper's `/copy`. Copy goes through
+  the browser alone. When the browser refuses, the button says so and marks the command for
+  Ctrl+C.
+
 ### Fixed
 
 - A merge or a publish is refused when the PC's clock went back since the dashboard read GitHub.

@@ -1,0 +1,29 @@
+#!/bin/bash
+# Runs the mod's three test suites from the repository root, one after the other: the plugin
+# tests (claude plugin test), the helper's tests (node --test) and the tests in tests/ (bats).
+# Each runner's own output goes through as it is; the script counts and edits nothing. claude
+# comes from CLAUDE_BIN, or else from PATH.
+#   ci/test-local
+# Exit 0 when all three passed; 1 when one failed (stderr names it); 2 when a runner is missing.
+set -uo pipefail
+
+claude=${CLAUDE_BIN:-claude}
+for tool in "$claude" node bats; do
+    if ! command -v "$tool" > /dev/null; then
+        printf 'test-local: no %s program on PATH\n' "$tool" >&2
+        [[ $tool != "$claude" ]] || echo 'test-local: put claude on PATH or set CLAUDE_BIN to its path' >&2
+        exit 2
+    fi
+done
+
+failed=()
+"$claude" plugin test . >&2 || failed+=(plugin)
+# The file names, not the folder: Node 24 takes a folder given to --test for a module to load.
+node --test server/*.test.mjs >&2 || failed+=(helper)
+bats tests/ >&2 || failed+=(release)
+
+if ((${#failed[@]})); then
+    printf 'test-local: failed: %s\n' "${failed[*]}" >&2
+    exit 1
+fi
+echo 'test-local: the plugin, helper and release tests passed' >&2

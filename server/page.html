@@ -1053,22 +1053,9 @@ const stepsFor = repo => {
 
 // Puts a text on the clipboard: the browser's own way first, and where that
 // is not allowed (a browser inside another app, a page that is not in
-// front), the older way through a hidden box. False when neither worked.
+// front), the older way through a hidden box. False when neither worked:
+// the Copy button then marks the command for Ctrl+C and says so.
 const copyText = async text => {
-  // First through the dashboard's helper on this PC, which works in every
-  // browser, also one that lets a page copy nothing.
-  try {
-    const answer = await fetch('/copy', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-dashboard-action': last.actionToken },
-      body: JSON.stringify({ text }),
-      // Never wait long for it: the browser's own ways come next.
-      signal: AbortSignal.timeout(4000),
-    })
-    if (answer.ok) return true
-  } catch {
-    // The helper is an older one or cannot be reached: the browser's ways follow.
-  }
   try {
     await navigator.clipboard.writeText(text)
     return true
@@ -1350,7 +1337,7 @@ const commandBlock = (list, step, isNow, isBusy) => {
     const marked = window.getSelection()
     marked.removeAllRanges()
     marked.addRange(range)
-    copy.textContent = 'Marked: press Ctrl+C'
+    copy.textContent = 'The browser did not copy it: press Ctrl+C'
   }
   line.append(wrap, ...(isNow && !step.where ? [runButton(list, step, isBusy)] : []), copy)
   return line
