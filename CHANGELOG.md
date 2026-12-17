@@ -6,6 +6,10 @@ All notable changes to this project are listed here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Repository standard 2.2.1: the copies and blocks of this release.
+
 ## [1.2.0] - 2026-12-17
 
 ### Migration
