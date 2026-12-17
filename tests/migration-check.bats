@@ -279,7 +279,7 @@ RELOAD_NEEDED='- After installing, reload the dashboard page in the browser, bec
 NEITHER='- Nothing to do after installing: the app needs no restart and the page no reload.'
 
 run_suggest() {
-    cd "$WORK"
+    cd "$WORK" || return
     run --separate-stderr bash ci/migration-check --suggest
 }
 
@@ -374,13 +374,13 @@ commit_fix() {
     commit_fix
     local bin="$BATS_TEST_TMPDIR/bin" tool
     mkdir -p "$bin"
-    for tool in bash git sed awk tr cat grep env dirname sort head; do
+    for tool in bash git sed awk tr cat grep env dirname sort head tail date cut wc uniq; do
         ln -s "$(command -v "$tool")" "$bin/$tool"
     done
     cd "$WORK"
-    PATH=$bin run --separate-stderr bash ci/migration-check --suggest
+    run --separate-stderr env PATH="$bin" bash ci/migration-check --suggest
     [ "$status" -eq 2 ]
-    [[ $stderr == *"jq"* ]]
+    [[ $stderr == *"no jq program"* ]]
     [ "$output" = "" ]
 }
 

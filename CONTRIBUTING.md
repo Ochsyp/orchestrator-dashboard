@@ -197,6 +197,14 @@ write those words and no other wording for them. Run it before the release pull 
 ci/migration-check
 ```
 
+Before `release-prepare`, let it print the Migration line the release needs, and put that line
+under `### Migration` in `[Unreleased]`. It compares the newest tag with HEAD and says why on
+stderr, so commit first; add any sentence the script cannot know after the line:
+
+```sh
+ci/migration-check --suggest
+```
+
 ## Test data
 
 The tests use made-up values only: the user `alex`, paths in that user's Windows user folder,
