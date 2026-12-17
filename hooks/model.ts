@@ -518,7 +518,7 @@ export const buildDashboard = (input: {
       isBlocked:
         !isUnread &&
         place !== undefined &&
-        (place.left === 0 || place.isNextWaiting === true) &&
+        (place.workable === 0 || place.isNextWaiting === true) &&
         place.waitsOn !== null &&
         place.isWaitUnsure !== true &&
         place.group !== 'hold',
@@ -569,6 +569,7 @@ export const buildDashboard = (input: {
       // Of a project that was never read only what the user set is known.
       group: (isUnread ? place?.priority : place?.group) ?? 'auto',
       left: isUnread ? 0 : (place?.left ?? 0),
+      workable: isUnread ? 0 : (place?.workable ?? 0),
       waitsOn: isUnread ? null : (place?.waitsOn ?? null),
       ...(!isUnread && place?.isWaitUnsure === true ? { isWaitUnsure: true as const } : {}),
       ...(!isUnread && place?.isNextWaiting === true ? { isNextWaiting: true as const } : {}),

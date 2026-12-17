@@ -28,6 +28,7 @@ const row = (part: Partial<Row> = {}): Row => ({
   priority: 'auto',
   group: 'auto',
   left: 3,
+  workable: 3,
   waitsOn: null,
   ready: null,
   summary: null,
@@ -738,9 +739,9 @@ test('a card says its place in the order, the work left and what it waits for', 
       rows: [
         row({ repo: 'alpha', priority: 'first', group: 'first', left: 1 }),
         row({ repo: 'beta', left: 2, waitsOn: 'alpha: Phase 2' }),
-        row({ repo: 'gamma', group: 'waiting', left: 0, waitsOn: 'alpha: Phase 2' }),
+        row({ repo: 'gamma', group: 'waiting', left: 1, workable: 0, waitsOn: 'alpha: Phase 2' }),
         row({ repo: 'delta', priority: 'hold', group: 'hold', left: 4 }),
-        row({ repo: 'omega', group: 'finished', left: 0 }),
+        row({ repo: 'omega', group: 'finished', left: 0, workable: 0 }),
       ],
     }),
     NOW,
@@ -750,7 +751,7 @@ test('a card says its place in the order, the work left and what it waits for', 
   expect(cards.map(card => card.left)).toEqual([
     '1 step left',
     '2 steps left',
-    'nothing it can do now',
+    '1 step left',
     '4 steps left, on hold',
     'plan complete',
   ])
@@ -1067,9 +1068,9 @@ test('the queue text gives the order, the slots, the PC load and the wake-up swi
     rows: [
       row({ repo: 'alpha', priority: 'first', group: 'first', left: 1, status: { state: 'working', text: 'x' } }),
       row({ repo: 'beta', left: 2, waitsOn: 'alpha: Phase 2', status: { state: 'idle', text: 'x' } }),
-      row({ repo: 'gamma', group: 'waiting', left: 0, waitsOn: 'alpha: Phase 2', status: { state: 'idle', text: 'x' } }),
+      row({ repo: 'gamma', group: 'waiting', left: 1, workable: 0, waitsOn: 'alpha: Phase 2', status: { state: 'idle', text: 'x' } }),
       row({ repo: 'delta', priority: 'hold', group: 'hold', left: 4, status: { state: 'you', text: 'x' } }),
-      row({ repo: 'omega', group: 'finished', left: 0, status: { state: 'idle', text: 'x' } }),
+      row({ repo: 'omega', group: 'finished', left: 0, workable: 0, status: { state: 'idle', text: 'x' } }),
     ],
   })
 
@@ -1077,7 +1078,7 @@ test('the queue text gives the order, the slots, the PC load and the wake-up swi
     'Order of work (the first goes next):',
     '1. alpha: do first, 1 step left (working)',
     '2. beta: 2 steps left, a step waits for alpha: Phase 2 (idle)',
-    '3. gamma: nothing it can do now, waits for alpha: Phase 2 (idle)',
+    '3. gamma: 1 step left, waits for alpha: Phase 2 (idle)',
     '4. delta: 4 steps left, on hold (you)',
     '5. omega: plan complete (idle)',
     'On hold by the user, start or resume nothing for: delta.',
@@ -1842,8 +1843,8 @@ test('what other projects wait behind comes first in "Needs you", and says how m
       ],
       rows: [
         row({ repo: 'shared-config' }),
-        row({ repo: 'beta', group: 'waiting', left: 0, waitsOn: 'shared-config: Release 1.1.0' }),
-        row({ repo: 'gamma', group: 'waiting', left: 0, waitsOn: 'shared-config: Release 1.1.0' }),
+        row({ repo: 'beta', group: 'waiting', left: 1, workable: 0, waitsOn: 'shared-config: Release 1.1.0' }),
+        row({ repo: 'gamma', group: 'waiting', left: 1, workable: 0, waitsOn: 'shared-config: Release 1.1.0' }),
       ],
     }),
     NOW,
@@ -1859,7 +1860,7 @@ test('what other projects wait behind comes first in "Needs you", and says how m
       decisions: [question({ project: 'shared-config' })],
       rows: [
         row({ repo: 'shared-config' }),
-        row({ repo: 'beta', group: 'waiting', left: 0, waitsOn: 'shared-config: Release 1.1.0' }),
+        row({ repo: 'beta', group: 'waiting', left: 1, workable: 0, waitsOn: 'shared-config: Release 1.1.0' }),
       ],
     }),
     NOW,
@@ -1876,7 +1877,7 @@ test('a project with other work left, or one on hold, does not count as waiting 
         // Only a later step of it waits: it has two steps it can do now.
         row({ repo: 'beta', group: 'auto', left: 2, waitsOn: 'shared-config: Release 1.1.0' }),
         // Held by the user: the merge would not set it going.
-        row({ repo: 'gamma', group: 'hold', left: 0, waitsOn: 'shared-config: Release 1.1.0' }),
+        row({ repo: 'gamma', group: 'hold', left: 1, workable: 0, waitsOn: 'shared-config: Release 1.1.0' }),
       ],
     }),
     NOW,
@@ -2075,7 +2076,8 @@ test("the window's head says where the plan stands, under its track", () => {
       row({
         repo: 'gamma',
         group: 'waiting',
-        left: 0,
+        left: 1,
+        workable: 0,
         waitsOn: 'beta-tool: Phase 2: checks',
         steps: [{ name: 'Adopt', state: 'planned', pr: null, waits: 'beta-tool: Phase 2: checks' }],
         merged: 0,
@@ -2085,6 +2087,7 @@ test("the window's head says where the plan stands, under its track", () => {
         repo: 'omega',
         group: 'finished',
         left: 0,
+        workable: 0,
         steps: [
           { name: 'Phase 1', state: 'done', pr: 3 },
           { name: 'Phase 2', state: 'done', pr: 4 },
@@ -2123,9 +2126,9 @@ test('the plan view starts with the facts the head no longer spells out: merged,
     rows: [
       row({ repo: 'alpha' }),
       row({ repo: 'beta', left: 2, waitsOn: 'alpha: Phase 2' }),
-      row({ repo: 'gamma', group: 'waiting', left: 0, waitsOn: 'alpha: Phase 2' }),
+      row({ repo: 'gamma', group: 'waiting', left: 1, workable: 0, waitsOn: 'alpha: Phase 2' }),
       row({ repo: 'delta', priority: 'hold', group: 'hold', left: 4 }),
-      row({ repo: 'omega', group: 'finished', left: 0, merged: 4, total: 4 }),
+      row({ repo: 'omega', group: 'finished', left: 0, workable: 0, merged: 4, total: 4 }),
     ],
     holds: { all: null, projects: { delta: { at: NOW - 12 * 60_000, wasWorking: false } } },
   })
@@ -2134,7 +2137,7 @@ test('the plan view starts with the facts the head no longer spells out: merged,
   expect(facts).toEqual([
     '1 of 4 merged, 3 steps left',
     '1 of 4 merged, 2 steps left, a step waits for alpha: Phase 2',
-    '1 of 4 merged, nothing it can do now, waits for alpha: Phase 2',
+    '1 of 4 merged, 1 step left, waits for alpha: Phase 2',
     '1 of 4 merged, 4 steps left, on hold (12 min ago)',
     '4 of 4 merged, plan complete',
   ])
@@ -2577,6 +2580,7 @@ test('a plan whose final check is done reads "Plan verified" in words alone, and
         status: { state: 'idle', text: 'plan complete' },
         group: 'finished',
         left: 0,
+        workable: 0,
         badge: 'verified',
         isVerified: true,
         steps,
@@ -2602,6 +2606,7 @@ test('a plan whose final check is done reads "Plan verified" in words alone, and
         status: { state: 'idle', text: 'next: Final check' },
         group: 'finished',
         left: 0,
+        workable: 0,
         badge: 'finished',
         steps: [steps[0] as Row['steps'][number], { name: 'Final check', state: 'planned', pr: null }],
         merged: 1,
@@ -2620,6 +2625,7 @@ const UNREAD = row({
   merged: 0,
   total: 0,
   left: 0,
+  workable: 0,
   visibility: 'UNKNOWN',
   status: { state: 'idle', text: 'not read yet' },
   badge: 'unread',
@@ -2675,7 +2681,7 @@ test('the window of a project that was not read yet does not say that no pull re
 })
 
 test('while some projects were not read, the queue names those that wait for them, and no tile says there is no release', () => {
-  const waits = row({ repo: 'alpha', group: 'waiting', left: 0, waitsOn: 'beta: Core', isWaitUnsure: true })
+  const waits = row({ repo: 'alpha', group: 'waiting', left: 1, workable: 0, waitsOn: 'beta: Core', isWaitUnsure: true })
   const shown = board({ rows: [waits, { ...UNREAD, repo: 'beta' }] })
 
   expect(queueText(shown, NOW, false)).toContain(
@@ -2683,7 +2689,7 @@ test('while some projects were not read, the queue names those that wait for the
   )
   expect(boardView(shown, NOW).tiles.find(one => one.label === 'Released')).toMatchObject({ value: 'n/a', sub: 'not read yet' })
   expect(boardView(shown, NOW).cards[0]).toMatchObject({
-    left: 'nothing it is known to be able to do now',
+    left: '1 step left',
     waits: 'may wait for beta: Core (not read yet)',
   })
   expect(boardView(shown, NOW).cards[0]?.detail.views.head.caption).toBe('May wait for beta: Core (not read yet), 1 of 4 merged')
@@ -2697,7 +2703,7 @@ test('while some projects were not read, the queue names those that wait for the
 })
 
 test('a step whose name ends like an unsure wait is not taken for one', () => {
-  const sure = row({ group: 'waiting', left: 0, waitsOn: 'beta: Core (not read yet)' })
+  const sure = row({ group: 'waiting', left: 1, workable: 0, waitsOn: 'beta: Core (not read yet)' })
 
   expect(boardView(board({ rows: [sure] }), NOW).cards[0]?.waits).toBe('waits for beta: Core (not read yet)')
 })
@@ -3064,7 +3070,8 @@ test('a project whose plan leaves nothing to do now names what it waits for on i
       row({
         repo: 'gamma',
         group: 'waiting',
-        left: 0,
+        left: 1,
+        workable: 0,
         waitsOn: 'alpha: Phase 2',
         badge: 'blocked',
         status: { state: 'idle', text: 'next: Adopt' },
@@ -3082,7 +3089,7 @@ test('a project whose next step waits counts as held up by the project it waits 
       rows: [
         row({ repo: 'delta' }),
         row({ repo: 'alpha', group: 'waiting', left: 2, waitsOn: 'delta: Release 2.0', isNextWaiting: true }),
-        row({ repo: 'beta', group: 'waiting', left: 0, waitsOn: 'delta: Release 2.0' }),
+        row({ repo: 'beta', group: 'waiting', left: 1, workable: 0, waitsOn: 'delta: Release 2.0' }),
         // Only a later step waits: it can go on now.
         row({ repo: 'gamma', left: 1, waitsOn: 'delta: Release 2.0' }),
       ],
@@ -3126,7 +3133,8 @@ test('a next step that waits names its wait on the card also when it has a branc
       row({
         repo: 'gamma',
         group: 'waiting',
-        left: 0,
+        left: 1,
+        workable: 0,
         waitsOn: 'alpha: Phase 2',
         badge: 'blocked',
         pr: { number: 5 } as Row['pr'],

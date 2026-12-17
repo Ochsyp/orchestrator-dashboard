@@ -450,6 +450,7 @@ test('rows follow the plan and count merged steps', () => {
     priority: 'auto',
     group: 'auto',
     left: 1,
+    workable: 1,
     waitsOn: null,
     ready: null,
     summary: null,
@@ -712,7 +713,8 @@ test('rows come out in the order of work, with what is left and what a project w
 
   expect(board.rows.map(row => row.repo)).toEqual(['delta', 'alpha', 'gamma', 'beta'])
   expect(board.rows.map(row => row.group)).toEqual(['auto', 'auto', 'waiting', 'finished'])
-  expect(board.rows.map(row => row.left)).toEqual([1, 2, 0, 0])
+  expect(board.rows.map(row => row.left)).toEqual([1, 2, 1, 0])
+  expect(board.rows.map(row => row.workable)).toEqual([1, 2, 0, 0])
   expect(board.rows[2]?.waitsOn).toBe('alpha: Phase 2')
   expect(board.rows.every(row => row.priority === 'auto')).toBe(true)
 })
@@ -1637,7 +1639,8 @@ test('a project whose next step waits for another project reads Waits, also with
   expect(gamma()).toMatchObject({
     badge: 'blocked',
     group: 'waiting',
-    left: 1,
+    left: 2,
+    workable: 1,
     waitsOn: 'alpha: Release 2.0',
     isNextWaiting: true,
   })
@@ -1645,7 +1648,7 @@ test('a project whose next step waits for another project reads Waits, also with
   expect(build({ plan, repos }).rows.map(row => row.repo)).toEqual(['alpha', 'gamma'])
   // Merged: the next read takes the wait away.
   const free = gamma({ repos: { alpha: released, gamma: repo() } })
-  expect(free).toMatchObject({ badge: 'idle', group: 'auto', left: 2, waitsOn: null })
+  expect(free).toMatchObject({ badge: 'idle', group: 'auto', left: 2, workable: 2, waitsOn: null })
   expect('isNextWaiting' in (free ?? {})).toBe(false)
   // What matters more still shows first.
   const question = { id: 'd1', project: 'gamma', kind: 'plan' as const, question: 'Approve?', detail: null, options: ['Yes', 'No'], askedAt: NOW, answer: null, answeredAt: null }
@@ -1714,7 +1717,7 @@ test('a project with an open pull request, or one that waits for a project not r
 
   // Its pull request decides what the badge says.
   const withPr = gamma({ alpha: repo(), gamma: repo({ prs: [pr({ number: 5, headRefName: 'phase/3-x', checks: 'SUCCESS' })] }) })
-  expect(withPr).toMatchObject({ group: 'auto', left: 1 })
+  expect(withPr).toMatchObject({ group: 'auto', left: 2, workable: 1 })
   expect(withPr?.badge).not.toBe('blocked')
   expect('isNextWaiting' in (withPr ?? {})).toBe(false)
   const checking = gamma({ alpha: repo(), gamma: repo({ prs: [pr({ number: 5, headRefName: 'phase/3-x', checks: 'PENDING' })] }) })

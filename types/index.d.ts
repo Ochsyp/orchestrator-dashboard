@@ -145,8 +145,11 @@ export type QueueEntry = {
   repo: string
   priority: Priority
   group: QueueGroup
-  // Open steps that do not wait for another project.
+  // Open steps, without the final check: what the user reads as left.
   left: number
+  // Of those, the steps no wait holds back: the order and the groups go by
+  // this number, never by `left`.
+  workable: number
   // The first step another project must merge before this one can go on.
   waitsOn: string | null
   // That wait is on a project not read yet (see ClassifiedStep); absent
@@ -154,7 +157,7 @@ export type QueueEntry = {
   isWaitUnsure?: true
   // The next open step waits for certain (`waitsOn`) while later steps do
   // not, so the project can do nothing now; absent otherwise, also when no
-  // step is left that does not wait (`left` is 0).
+  // step is left that does not wait (`workable` is 0).
   isNextWaiting?: true
   // Every step is done, the final check (`verify`) too; absent otherwise.
   isVerified?: true
@@ -457,7 +460,9 @@ export type Row = {
   badge?: BadgeKind
   priority: Priority
   group: QueueGroup
+  // From the order: all open steps, and those no wait holds back (see QueueEntry).
   left: number
+  workable: number
   waitsOn: string | null
   // From the order: that wait is not certain (see QueueEntry).
   isWaitUnsure?: true

@@ -6,6 +6,13 @@ All notable changes to this project are listed here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- "N steps left" counts every open step but the final check, also the steps that wait. A project
+  whose open steps all wait says how many are left beside what it waits for ("1 step left, waits
+  for ..."), not "nothing it can do now". The order of the projects still goes by the steps that
+  can be worked on now.
+
 ## [1.1.2] - 2026-12-16
 
 ### Migration

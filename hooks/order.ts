@@ -1,5 +1,5 @@
-// Which project goes next: the one with the least work left, unless the user
-// said otherwise on its card. A step can wait for another step, of another
+// Which project goes next: the one with the fewest steps it can work on now,
+// unless the user said otherwise on its card. A step can wait for another step, of another
 // project or of its own; while it waits it is skipped, and the project goes
 // on with its next step that does not wait.
 // A plan's final check (a step with `verify`) is not work left: with only it
@@ -154,7 +154,7 @@ export const queueOf = (
     // is only ever complete, as before.
     const isVerified = checks.size > 0 && steps.length > 0 && steps.every(step => step.state === 'done')
     const waiting = open.filter(step => unmet.has(keyOf(project.repo, step.name)))
-    const left = open.length - waiting.length
+    const workable = open.length - waiting.length
     // And a project's: one that is not certain first, because then nobody
     // can say that all of its steps are blocked.
     const waits = waiting.flatMap(step => waitOf(project.repo, step.name) ?? [])
@@ -172,7 +172,7 @@ export const queueOf = (
         ? 'finished'
         : priority !== 'auto'
           ? priority
-          : left === 0 || nextWait !== undefined
+          : workable === 0 || nextWait !== undefined
             ? 'waiting'
             : 'auto'
 
@@ -182,10 +182,11 @@ export const queueOf = (
         repo: project.repo,
         priority,
         group,
-        left,
+        left: open.length,
+        workable,
         waitsOn: first ? `${first.repo}: ${first.step}` : null,
         ...(first !== undefined && !isCertain(first) ? { isWaitUnsure: true as const } : {}),
-        ...(nextWait !== undefined && left > 0 ? { isNextWaiting: true as const } : {}),
+        ...(nextWait !== undefined && workable > 0 ? { isNextWaiting: true as const } : {}),
         ...(isVerified ? { isVerified: true as const } : {}),
       },
     }
@@ -213,7 +214,7 @@ export const queueOf = (
       .sort(
         (a, b) =>
           GROUP_ORDER.indexOf(a.entry.group) - GROUP_ORDER.indexOf(b.entry.group) ||
-          (a.entry.group === 'auto' ? a.entry.left - b.entry.left : 0) ||
+          (a.entry.group === 'auto' ? a.entry.workable - b.entry.workable : 0) ||
           a.index - b.index,
       )
       .map(one => one.entry),

@@ -682,7 +682,7 @@ const planWaitStatus = (row: Row): string | null => {
   if (row.status.state !== 'idle' && !(row.status.state === 'working' && row.pr === null)) return null
   if (row.waitsOn === null || row.isWaitUnsure === true || row.group === 'hold') return null
 
-  return row.left === 0 || row.isNextWaiting === true ? `Waits for ${row.waitsOn}` : null
+  return row.workable === 0 || row.isNextWaiting === true ? `Waits for ${row.waitsOn}` : null
 }
 
 // What only the orchestrator can lift: a gate, a list closed unfinished, or
@@ -1105,15 +1105,11 @@ const leftOf = (row: Row, board: Dashboard, nowMs: number): Pick<Card, 'left' | 
         : 'plan complete'
       : row.group === 'hold'
         ? `${steps}, ${onHold}`
-        : row.left === 0
-          ? row.isWaitUnsure === true
-            ? 'nothing it is known to be able to do now'
-            : 'nothing it can do now'
-          : steps
+        : steps
   const waits =
     row.waitsOn === null || row.group === 'finished' || row.group === 'hold'
       ? null
-      : row.left === 0
+      : row.workable === 0
         ? waitText(row.waitsOn, row.isWaitUnsure === true)
         : `${row.isNextWaiting === true ? 'the next' : 'a step'} ${waitText(row.waitsOn, row.isWaitUnsure === true)}`
 
@@ -1339,7 +1335,7 @@ const captionOf = (row: Row, board: Dashboard, nowMs: number): string => {
 
   const merged = `${row.merged} of ${row.total} merged`
   if (row.group === 'finished') return `${row.isVerified === true ? 'Plan verified' : 'Plan complete'}, ${merged}`
-  if (row.group !== 'hold' && (row.left === 0 || row.isNextWaiting === true) && row.waitsOn !== null) {
+  if (row.group !== 'hold' && (row.workable === 0 || row.isNextWaiting === true) && row.waitsOn !== null) {
     const wait = waitText(row.waitsOn, row.isWaitUnsure === true)
 
     return `${wait.charAt(0).toUpperCase()}${wait.slice(1)}, ${merged}`

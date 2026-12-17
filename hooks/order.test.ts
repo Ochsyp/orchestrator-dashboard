@@ -42,18 +42,20 @@ test('a step waits while the step it names is not merged', () => {
   })
 
   expect(waiting.entries.find(one => one.repo === 'pilot')).toMatchObject({
-    left: 0,
+    left: 1,
+    workable: 0,
     waitsOn: 'standard: Phase 2',
     group: 'waiting',
   })
   expect(free.entries.find(one => one.repo === 'pilot')).toMatchObject({
     left: 1,
+    workable: 1,
     waitsOn: null,
     group: 'auto',
   })
 })
 
-test('work left counts the steps that are neither merged nor waiting', () => {
+test('a step that waits is skipped, not a wall: the project can still work on the others', () => {
   const { entries } = order({
     standard: [['Phase 2', 'planned']],
     app: [
@@ -66,7 +68,8 @@ test('work left counts the steps that are neither merged nor waiting', () => {
 
   // The waiting step is skipped, not a wall: the project still has work.
   expect(entries.find(one => one.repo === 'app')).toMatchObject({
-    left: 2,
+    left: 3,
+    workable: 2,
     waitsOn: 'standard: Phase 2',
     group: 'auto',
   })
@@ -119,8 +122,8 @@ test('the order goes by the steps that can be worked, not by the steps left', ()
 
   expect(entries.map(one => [one.repo, one.left, one.workable])).toEqual([
     ['many', 4, 1],
-    ['few', 2, 2],
     ['standard', 2, 2],
+    ['few', 2, 2],
   ])
 })
 
@@ -135,7 +138,7 @@ test('a step with several waits is free only when all of them are merged', () =>
     c: [['Three', 'planned', both]],
   })
 
-  expect(entries.find(one => one.repo === 'c')).toMatchObject({ left: 0, waitsOn: 'b: Two' })
+  expect(entries.find(one => one.repo === 'c')).toMatchObject({ left: 1, workable: 0, waitsOn: 'b: Two' })
 })
 
 test('the order is do first, then fewest steps left, then waiting, hold and finished', () => {
@@ -233,7 +236,7 @@ test('steps that wait for each other in a circle are reported and none of them w
 
   expect(entries.filter(one => one.repo !== 'd').every(one => one.left === 1)).toBe(true)
   // A step outside the circle that waits for one inside it still waits.
-  expect(entries.find(one => one.repo === 'd')).toMatchObject({ left: 0, waitsOn: 'a: One' })
+  expect(entries.find(one => one.repo === 'd')).toMatchObject({ left: 1, workable: 0, waitsOn: 'a: One' })
   expect(problems).toEqual([
     'a: "One" is part of a circle of waiting steps',
     'b: "Two" is part of a circle of waiting steps',
@@ -340,17 +343,18 @@ test('the next open step decides: while it waits, the project waits, also with l
     repo: 'app',
     priority: 'auto',
     group: 'waiting',
-    left: 2,
+    left: 3,
+    workable: 2,
     waitsOn: 'standard: Release 2.0',
     isNextWaiting: true,
   })
-  expect(waiting.find(one => one.repo === 'tool')).toMatchObject({ group: 'auto', left: 1, waitsOn: 'standard: Release 2.0' })
+  expect(waiting.find(one => one.repo === 'tool')).toMatchObject({ group: 'auto', left: 2, workable: 1, waitsOn: 'standard: Release 2.0' })
   expect('isNextWaiting' in (waiting.find(one => one.repo === 'tool') ?? {})).toBe(false)
   // Waiting projects go after those that can be worked.
   expect(waiting.map(one => one.repo)).toEqual(['standard', 'tool', 'app'])
   // Once the step is merged the wait is gone, with nobody reporting anything.
   const free = order(projects('done')).entries.find(one => one.repo === 'app')
-  expect(free).toEqual({ repo: 'app', priority: 'auto', group: 'auto', left: 3, waitsOn: null })
+  expect(free).toEqual({ repo: 'app', priority: 'auto', group: 'auto', left: 3, workable: 3, waitsOn: null })
 })
 
 test('the next step does not decide for a project with an open pull request, or by a wait that is not certain', () => {
@@ -364,11 +368,11 @@ test('the next step does not decide for a project with an open pull request, or 
 
   // Its pull request decides what the card says.
   const withPr = queueOf(plan, classified, {}, new Set(), new Set(['app'])).entries.find(one => one.repo === 'app')
-  expect(withPr).toMatchObject({ group: 'auto', left: 1, waitsOn: 'standard: Release 2.0' })
+  expect(withPr).toMatchObject({ group: 'auto', left: 2, workable: 1, waitsOn: 'standard: Release 2.0' })
   expect('isNextWaiting' in (withPr ?? {})).toBe(false)
   // Whether the step it waits for is merged is not known.
   const unsure = queueOf(plan, classified, {}, new Set(['standard'])).entries.find(one => one.repo === 'app')
-  expect(unsure).toMatchObject({ group: 'auto', left: 1, isWaitUnsure: true })
+  expect(unsure).toMatchObject({ group: 'auto', left: 2, workable: 1, isWaitUnsure: true })
   expect('isNextWaiting' in (unsure ?? {})).toBe(false)
 })
 
@@ -383,6 +387,6 @@ test('a next step that waits for certain outweighs a later wait that is not', ()
   })
   const app = queueOf(plan, classified, {}, new Set(['later'])).entries.find(one => one.repo === 'app')
 
-  expect(app).toMatchObject({ group: 'waiting', left: 0, waitsOn: 'standard: Release 2.0' })
+  expect(app).toMatchObject({ group: 'waiting', left: 2, workable: 0, waitsOn: 'standard: Release 2.0' })
   expect('isWaitUnsure' in (app ?? {})).toBe(false)
 })
