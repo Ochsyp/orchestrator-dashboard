@@ -31,13 +31,13 @@ the PC it runs on can open it.
 
 ## Install
 
-There is no installer. The mod is these five parts, in a folder of your choice:
+There is no installer. The mod is these five parts, in a mod folder of its own:
 
 - the folders `.claude-plugin`, `hooks`, `server` and `types`;
 - the file `tsconfig.json`.
 
-The app loads the mods that the setting `CLAUDE_CODE_PLUGIN_DIRS` names, and only when it starts.
-Install from a published release, and check it before you copy it:
+When the app starts, it loads the mods in the folders that the setting `CLAUDE_CODE_PLUGIN_DIRS`
+names. Install from a published release, and check it before you copy it:
 
 ```mermaid
 flowchart TD
@@ -64,27 +64,33 @@ flowchart TD
 If a check fails, stop and install nothing.
 
 Releases from 1.0.2 on have two assets: `orchestrator-dashboard-X.Y.Z.zip` and `SHA256SUMS` for
-it. 1.0.0 and 1.0.1 have no assets: install those from the commit of their tag. In the commands:
+it. 1.0.0 and 1.0.1 have no assets, and these steps cannot check them: install those from the
+commit of their tag. In the commands:
 
-- `OWNER` stands for the repository's owner;
+- `OWNER` stands for the repository's owner, as its address on GitHub names it;
 - `FOLDER` stands for a new, empty folder for the download;
-- `~/mods/dashboard` stands for your mod folder, a made-up path.
+- `~/mods/dashboard` stands for your mod folder, a made-up path. Use a new folder that holds
+  nothing but the mod, and name it `dashboard`: step 4 replaces folders in it.
 
 Run the commands in Git Bash on Windows, or in a shell on Linux.
 
-1. **Verify the release**, read-only, in a clone of this repository on an up-to-date `main`. Its
-   config and tools know the zip release. It must end with `vX.Y.Z is verified`. That means:
+1. **Verify the release**, read-only, in a clone of this repository on an up-to-date `main`,
+   such as one from `gh repo clone OWNER/orchestrator-dashboard`. Its scripts know how this
+   repository's releases are built and checked. It must end with `vX.Y.Z is verified`. That
+   means:
 
    - the release is published, immutable and drafted by GitHub Actions;
    - the checksums match;
-   - the archive's release manifest names the tag's commit.
+   - the archive's release manifest names the tag's commit;
+   - GitHub's attestation ties each asset to this repository's release workflow on `main`, at
+     the tag's commit (`--public`).
 
    ```sh
    GITHUB_REPOSITORY=OWNER/orchestrator-dashboard GH_REPO=OWNER/orchestrator-dashboard \
-     bash .github/standard/bin/release-verify --tag vX.Y.Z
+     bash .github/standard/bin/release-verify --tag vX.Y.Z --public
    ```
 
-2. **Download it and check that copy.** `sha256sum` must say `OK`, and
+2. **Download it into the new, empty `FOLDER` and check that copy.** `sha256sum` must say `OK`, and
    `gh release verify-asset` must confirm the archive. The block stops at the first check that
    fails:
 
@@ -117,13 +123,16 @@ Run the commands in Git Bash on Windows, or in a shell on Linux.
    - `orchestrator-dashboard-release.json`, the release manifest, which names the version, the
      tag and the commit.
 
-4. **Copy the parts into your mod folder**, such as `~/mods/dashboard`.
+4. **Copy the parts into your mod folder**, such as `~/mods/dashboard`. On a first install, copy
+   the five parts into the new folder. Later:
 
    - Replace the folders `hooks`, `server` and `types` whole, so that no file a release removed
      stays behind.
    - Copy `.claude-plugin/plugin.json` and `tsconfig.json` over the old ones.
-   - Leave `.claude-plugin/types/` to the app: it writes that folder itself.
-   - Leave `VERSION` and the release manifest out.
+   - Leave `.claude-plugin/types/` to the app: it writes that folder itself. `tsconfig.json`
+     extends it, so type checking in an editor works once the app has loaded the mod.
+
+   Leave `VERSION` and the release manifest out.
 
 5. **Name the folder in `CLAUDE_CODE_PLUGIN_DIRS`.** The app reads this setting from its own
    environment, or from the `"env"` block of `settings.json` in the `.claude` folder of your user
@@ -142,6 +151,8 @@ Run the commands in Git Bash on Windows, or in a shell on Linux.
      off your other settings too.
    - Where the setting names other folders already, add yours to them. Separate the paths as
      `PATH` does: with `;` on Windows, with `:` on Linux.
+   - On Windows, write the path with `/`, or double each `\`: JSON reads a single `\` as the
+     start of an escape.
 
 6. **Restart the app.** It reads the mod's folder only when it starts.
 
@@ -153,8 +164,11 @@ To try the mod in one terminal session without the setting, start it with
 
 ### Update
 
-Do steps 1 to 4 with the new release, then restart the app. Then do what the release's Migration
-entry in [CHANGELOG.md](CHANGELOG.md) says: restart the app, reload the page, or both.
+1. Do steps 1 to 4 with the new release.
+2. Read the Migration entry of each release since the one you had, in
+   [CHANGELOG.md](CHANGELOG.md).
+3. Do what they say. They name whether the app needs a restart and the page a reload, and any
+   other step.
 
 ### Remove
 
@@ -177,7 +191,7 @@ Type these in a session:
 | `/dashboard` or `/dashboard on` | switches the page on and prints its address |
 | `/dashboard off` | switches it off |
 | `/dashboard status` | tells what each project is doing and whether wake-ups are on |
-| `/dashboard quiet` | stops the dashboard from waking the session by itself, while the page is on |
+| `/dashboard quiet` | keeps the page on, but the dashboard no longer wakes the session by itself |
 | `/dashboard wake` | turns those wake-ups on again |
 
 To check that it works, type `/dashboard` and open the address it prints. The status line under
@@ -209,13 +223,13 @@ What the hand-work buttons do to the list:
 
 - A list that must wait for another list shows greyed and without these buttons until that list
   is finished.
-- The step card's Previous and Next change nothing. They show the other steps, the list before in
-  a chain and the lists waiting behind, read-only.
+- The step card's Previous and Next change nothing. They only let you look at the other steps,
+  the list before this one in a chain, and the lists that wait for it.
 - While a step's command runs, its list is out of "Needs you".
 - While a session fixes the step, Run is off.
 
 The restart band reads "Safe to restart now" only when every working session has saved, and a
-session list from after that shows none of them working again. A session seen at work after the
+later session list shows none of them working. A session seen at work after the
 request must save again.
 
 ## What can go wrong
@@ -223,9 +237,9 @@ request must save again.
 | What you see | What to do |
 |---|---|
 | "The dashboard cannot start: the system names no user folder (USERPROFILE and HOME are empty) …" | Start the app from an account whose `USERPROFILE` (Windows) or `HOME` (Linux) is set. |
-| "Dashboard: port 47821 is in use, so the page cannot be served." | The page is on in another session. Type `/dashboard off` there, or use the page of that session. |
+| "Dashboard: port 47821 is in use, so the page cannot be served. Is it on in another session?" | Type `/dashboard off` in the other session, or use its page. The mod tries the port again once a minute. |
 | The address does not open, and the PC tiles read unavailable | The page's helper is not running, often because `node` is not on the PATH. Put it there; the mod starts the helper again once a minute. |
-| `/dashboard status` says "The dashboard has no data yet." | The mod has not read `plan.json` in `.claude/orchestrator` yet, or there is none. Check that the managing session has written its plan. |
+| `/dashboard status` says "The dashboard has no data yet." | The page is off, or the mod has not read `plan.json` in `.claude/orchestrator` yet, or there is none. Type `/dashboard`, and check that the managing session has written its plan. |
 | "The dashboard cannot use plan.json: …" | Fix `plan.json` as the message says. Until then the page keeps the last board it could build. |
 | A card says "GitHub did not answer" | Check that `gh auth status` shows you logged in, and that the PC is online. The next refresh tries again. |
 | "The dashboard is off in this session. Type /dashboard to switch it on." | Type `/dashboard` in that session. |
