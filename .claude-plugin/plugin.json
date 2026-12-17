@@ -1,6 +1,6 @@
 {
   "name": "dashboard",
-  "version": "1.2.1",
+  "version": "1.2.2",
   "description": "Live view of every repo project, PC load and plan usage, with buttons to answer decisions, merge and publish.",
   "author": { "name": "Ochsyp" }
 }
