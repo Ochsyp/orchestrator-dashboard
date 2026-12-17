@@ -138,7 +138,8 @@ export type BadgeKind =
   | 'idle'
 
 // The order the projects are worked in. The user sets a priority on a card;
-// `auto` leaves the project to the rule (least work left first).
+// `auto` leaves the project to the rule (fewest steps it can work on now first,
+// `workable`).
 export type Priority = 'auto' | 'first' | 'hold'
 export type QueueGroup = 'first' | 'auto' | 'waiting' | 'hold' | 'finished'
 export type QueueEntry = {

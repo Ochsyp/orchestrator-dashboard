@@ -28,7 +28,8 @@ const row = (part: Partial<Row> = {}): Row => ({
   priority: 'auto',
   group: 'auto',
   left: 3,
-  workable: 3,
+  // A row that sets only `left` has no step that waits.
+  workable: part.left ?? 3,
   waitsOn: null,
   ready: null,
   summary: null,
