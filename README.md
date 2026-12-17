@@ -69,7 +69,7 @@ Install release 1.1.3 or later: these checks pass only from 1.1.3 on. Each relea
 assets, `orchestrator-dashboard-X.Y.Z.zip` and `SHA256SUMS` for it. In the commands:
 
 - `OWNER` stands for the repository's owner, as its address on GitHub names it;
-- `FOLDER` stands for a new, empty folder for the download;
+- `FOLDER` stands for the full path of a new, empty folder for the download, outside the clone;
 - `~/mods/dashboard` stands for your mod folder, a made-up path. Make it a new folder for the mod
   only: step 4 replaces folders in it.
 
@@ -124,15 +124,16 @@ Run the commands in Git Bash on Windows, or in a shell on Linux.
    - `orchestrator-dashboard-release.json`, the release manifest, which names the version, the
      tag and the commit.
 
-4. **Copy the five parts into your mod folder**, such as `~/mods/dashboard`. This block does it
-   for a first install and for an update alike:
+4. **Copy the five parts into your mod folder.** Set `MOD` to its path once; the block stops when
+   `MOD` is not set. It does a first install and an update alike:
 
    ```sh
+   MOD=~/mods/dashboard
    (cd FOLDER/orchestrator-dashboard-X.Y.Z &&
-     mkdir -p ~/mods/dashboard/.claude-plugin &&
-     rm -rf ~/mods/dashboard/hooks ~/mods/dashboard/server ~/mods/dashboard/types &&
-     cp -r hooks server types tsconfig.json ~/mods/dashboard/ &&
-     cp .claude-plugin/plugin.json ~/mods/dashboard/.claude-plugin/)
+     mkdir -p "${MOD:?}/.claude-plugin" &&
+     rm -rf "${MOD:?}/hooks" "${MOD:?}/server" "${MOD:?}/types" &&
+     cp -r hooks server types tsconfig.json "${MOD:?}/" &&
+     cp .claude-plugin/plugin.json "${MOD:?}/.claude-plugin/")
    ```
 
    - It replaces the folders `hooks`, `server` and `types` whole, so that no file a release
