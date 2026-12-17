@@ -350,9 +350,13 @@ test('hand work shows each step with its label, its command and what the last ru
   // without a command has none.
   expect(view.steps[0]?.steps[1]?.fingerprint).toMatch(/^[0-9a-f]{8}$/)
   expect(view.steps[0]?.steps[0]).toMatchObject({ command: null, fingerprint: null, result: null, note: null })
-  // The project waits once: its card reads "your turn" and it has steps for
-  // the user, and that is one thing waiting, not two.
-  expect(view.tiles.find(one => one.label === 'Waiting on you')).toMatchObject({ value: '1', sub: '1 list of steps' })
+  // While its step runs the list is not the user's to do; once it is, the
+  // project waits once: its card reads "your turn" and it has steps for the
+  // user, and that is one thing waiting, not two.
+  expect(view.tiles.find(one => one.label === 'Waiting on you')).toMatchObject({ value: '0', sub: 'nothing' })
+  expect(
+    boardView(board({ checklists: [list] }), NOW).tiles.find(one => one.label === 'Waiting on you'),
+  ).toMatchObject({ value: '1', sub: '1 list of steps' })
   expect(quiet.steps).toEqual([])
 })
 

@@ -1294,13 +1294,13 @@ window.addEventListener('resize', () => {
 })
 
 // Run on the current step's command. A Run click sends only the command's
-// fingerprint, never the command.
+// fingerprint, never the command. Off while a session fixes the step.
 const runButton = (list, step, isBusy) => {
   const key = list.id + ':' + step.number
   const run = el('button', step.result ? '' : 'primary', isBusy ? 'Asked…' : (step.result ? 'Run again' : 'Run'))
   run.type = 'button'
   run.dataset.fkey = 'run:' + key
-  run.disabled = isBusy
+  run.disabled = isBusy || Boolean(step.fixing)
   const send = confirmed => {
     runAsked.set(key, Date.now())
     draw()
@@ -1383,6 +1383,7 @@ const stepNow = (list, step) => {
   const key = list.id + ':' + step.number
   const isBusy = step.isRunning || (runAsked.has(key) && Date.now() - runAsked.get(key) < RUN_SHOWN_MS)
   item.append(...stepParts(list, step, true, isBusy))
+  if (step.fixing) item.append(el('p', 'nt', 'Being fixed: ' + step.fixing + ' You are alerted when it is ready again.'))
   if (step.command && isBusy) item.append(el('p', 'small', 'The orchestrator types it into the Terminal panel. Watch it there.'))
   if (step.result) {
     const out = el('div', 'out')

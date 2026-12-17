@@ -3572,7 +3572,7 @@ test('a Run click asks the session to type the stored command, once', async ($, 
       '--- command ---',
       'Get-ChildItem E:\\',
       '--- end ---',
-      'Tab title: "Check the stick: step 2". Then read the tab and report with the steps tool: id c1, step 2, and ran (its last lines) or notRun (why not).',
+      'Tab title: "Check the stick: step 2". Then read the tab and report with the steps tool: id c1, step 2, and ran (its last lines) with worked true when they show that it did what the step says, or notRun (why not).',
     ].join('\n'),
   )
   expect(stepsOn(w)[0]?.steps[1]?.isRunning).toBe(true)
@@ -6061,6 +6061,9 @@ test('a restart request the engine only holds does not read safe; it does once a
   await w.clock.settle()
 
   expect((w.held.restart as { toldAt?: number }).toldAt).toBe(1_000_000 + HAND_WAIT)
+  // Taken in, it waits for a session list that shows nobody working.
+  expect(w.lastView()?.restart).toMatchObject({ isSafe: false })
+  await tool($, w, 'sessions', IDLE_SESSIONS)
   expect(w.lastView()?.restart).toMatchObject({ isSafe: true })
 })
 

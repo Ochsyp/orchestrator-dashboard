@@ -44,15 +44,19 @@ Every button that changes something:
   project and stops its working session; **Hold all** holds every session at
   once, or lets them run again.
 - **Done, Skip and Did not work** on a step of hand work, with an answer or a
-  note where the step asks for one. **Run** asks the managing session to type
-  the step's stored command into the Terminal panel; a command that cannot be
-  undone needs a second yes. **Copy** puts a command meant for another machine
-  on the clipboard. A list that must wait for another list shows greyed and
-  without these buttons until that list is finished. The step card's Previous
-  and Next change nothing: they show the other steps, the list before in a
-  chain and the lists waiting behind, read-only.
+  note where the step asks for one. A list that must wait for another list
+  shows greyed and without these buttons until that list is finished. The step
+  card's Previous and Next change nothing: they show the other steps, the list
+  before in a chain and the lists waiting behind, read-only.
+- **Run** asks the managing session to type the step's stored command into the
+  Terminal panel. A command that cannot be undone needs a second yes. While the
+  command runs, the list is out of "Needs you". While a session fixes the step,
+  Run is off. **Copy** puts a command meant for another machine on the
+  clipboard.
 - **Request restart** asks every working session to save before an app restart;
-  **Cancel the request** takes that back. Neither restarts the app.
+  **Cancel the request** takes that back. Neither restarts the app. The band
+  reads "Safe to restart now" only when every working session has saved and a
+  session list from after that shows none of them working again.
 - **New feature request**, **Message to this project** and **Add a project**
   hand a text to the managing session as a prompt.
 - **Take it** tells the managing session to carry out an idea a project offered;
