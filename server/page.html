@@ -993,7 +993,7 @@ const mergeBits = one => {
   if (one.merge) {
     const key = one.merge.repo + '#' + one.merge.pr
     const acts = el('div', 'acts')
-    const button = el('button', one.merge.label === 'Merge' ? 'primary' : '',
+    const button = el('button', one.merge.leads ? 'primary' : '',
       merging.has(key) ? 'Merging…' : one.merge.label + ' #' + one.merge.pr)
     button.type = 'button'
     button.disabled = merging.has(key)
@@ -1015,7 +1015,7 @@ const publishBits = one => {
   if (draft && draft.canPublish) {
     const key = draft.repo + '@' + draft.tag
     const acts = el('div', 'acts')
-    const leads = !(one.merge && one.merge.label === 'Merge')
+    const leads = !(one.merge && one.merge.leads)
     const button = el('button', leads ? 'primary' : '', publishing.has(key) ? 'Publishing…' : draft.label)
     button.type = 'button'
     button.disabled = publishing.has(key)
@@ -2404,8 +2404,10 @@ const pullBlocks = (one, now) => {
       const merge = pull.merge
       const key = merge.repo + '#' + merge.pr
       const acts = el('div', 'acts')
-      // The filled button only when it is ready; "Merge anyway" stays quieter.
-      const button = el('button', block.isReady ? 'primary' : '',
+      // The filled button when the merge is the user's to do now: ready, or
+      // only unchecked because GitHub started no checks. "Merge anyway" stays
+      // quieter.
+      const button = el('button', block.leads ? 'primary' : '',
         merging.has(key) ? 'Merging…' : merge.label + ' #' + merge.pr)
       button.type = 'button'
       button.dataset.fkey = 'merge:' + key
@@ -2437,7 +2439,7 @@ const pullBlocks = (one, now) => {
       const key = draft.repo + '@' + draft.tag
       const acts = el('div', 'acts')
       // Beside a pull request that is ready to merge it steps back, so one action leads.
-      const button = el('button', now.pulls.some(block => block.isReady) ? '' : 'primary',
+      const button = el('button', now.pulls.some(block => block.leads) ? '' : 'primary',
         publishing.has(key) ? 'Publishing…' : draft.label)
       button.type = 'button'
       button.dataset.fkey = 'publish:' + key

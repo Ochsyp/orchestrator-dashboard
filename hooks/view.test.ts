@@ -1211,6 +1211,7 @@ test('a pull request that is ready gets a Merge button and a confirm text that s
     // pull request is still what this card showed.
     headOid: 'abc123',
     label: 'Merge',
+    leads: true,
     confirm:
       'Merge shared-config #7 "Phase 2: release" by alex, from branch phase/2-release, into main (squash)? Ready to merge. Checks: pass. Review: no blocking findings. Changelog: entry present. Privacy: clean.',
   })
@@ -1484,6 +1485,7 @@ test('every further open pull request has its own block: ready lines, merge butt
         pr: 8,
         headOid: 'def456',
         label: 'Merge',
+        leads: true,
         confirm:
           'Merge shared-config #8 "Fix the guard" by alex, from branch fix/guard, into main (squash)? Ready to merge. Checks: pass. Review: no blocking findings. Changelog: entry present. Privacy: clean.',
       },
