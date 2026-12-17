@@ -6,6 +6,15 @@ All notable changes to this project are listed here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Repository standard 2.2.0: the copies and blocks of this release, with the public blocks, since
+  the repository is public now.
+- Each release archive holds `VERSION`, which names its version, as the standard asks of every zip
+  release. The install leaves it out of the installed folder.
+- README says which way of working the mod is made for, and SECURITY.md says how to report a
+  problem through GitHub.
+
 ### Fixed
 
 - "N steps left" counts every open step but the final check, also the steps that wait. A project

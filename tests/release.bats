@@ -94,7 +94,7 @@ member() {
     "$REPO_ROOT/ci/release-zip" read "$1" "$2"
 }
 
-@test "the build packs the mod's five parts as the commit holds them, under NAME-VERSION/" {
+@test "the build packs the mod's five parts and VERSION as the commit holds them, under NAME-VERSION/" {
     run build
     [ "$status" -eq 0 ]
     [ -f "$OUT/assets/$ARCHIVE" ]
@@ -104,8 +104,11 @@ member() {
         "$PREFIX/.claude-plugin/plugin.json" "$PREFIX/$NAME-release.json" "$PREFIX/hooks/" \
         "$PREFIX/hooks/hooks.json" "$PREFIX/hooks/register.test.ts" "$PREFIX/hooks/register.tsx" \
         "$PREFIX/server/" "$PREFIX/server/helper.mjs" "$PREFIX/server/page.html" \
-        "$PREFIX/tsconfig.json" "$PREFIX/types/" "$PREFIX/types/index.d.ts" | LC_ALL=C sort)
+        "$PREFIX/tsconfig.json" "$PREFIX/types/" "$PREFIX/types/index.d.ts" "$PREFIX/VERSION" |
+        LC_ALL=C sort)
     [ "$output" = "$expected" ]
+    run member "$OUT/assets/$ARCHIVE" "$PREFIX/VERSION"
+    [ "$output" = "$VERSION" ]
 }
 
 @test "the build writes nothing but the archive, and nothing beside assets/" {
@@ -213,6 +216,24 @@ member() {
     run check "$BATS_TEST_TMPDIR/$ARCHIVE"
     [ "$status" -eq 1 ]
     [[ $output == *"holds no $NAME-release.json"* ]]
+}
+
+@test "the build refuses a commit without VERSION" {
+    git -C "$MOD" rm -q VERSION
+    commit_all "no VERSION"
+    run build
+    [ "$status" -eq 1 ]
+    [[ $output == *"the commit holds no VERSION"* ]]
+}
+
+@test "the check refuses an archive without VERSION" {
+    printf '{}\n' > "$BATS_TEST_TMPDIR/$NAME-release.json"
+    git -C "$MOD" archive --format=zip --prefix="$PREFIX/" \
+        --add-file="$BATS_TEST_TMPDIR/$NAME-release.json" HEAD -- .claude-plugin hooks server \
+        types tsconfig.json > "$BATS_TEST_TMPDIR/$ARCHIVE"
+    run check "$BATS_TEST_TMPDIR/$ARCHIVE"
+    [ "$status" -eq 1 ]
+    [[ $output == *"holds no VERSION in $PREFIX/"* ]]
 }
 
 @test "the check refuses an archive that lacks a file the app or the helper starts from" {

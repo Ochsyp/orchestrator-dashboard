@@ -1,13 +1,13 @@
 # Security
 
-One maintainer runs this repository. The mod runs inside the Claude desktop app on the
-maintainer's Windows PC.
+One maintainer runs this repository. The mod runs inside the Claude desktop app, on the Windows
+or Linux PC of whoever installs it, and serves its page to that PC alone.
 
 <!-- standard:begin reporting -->
 ## Reporting a vulnerability
 
-This repository is private, and GitHub offers private vulnerability reporting only for public
-repositories. Report a problem to the maintainer directly.
+Report a vulnerability through GitHub's private vulnerability reporting: the **Security** tab,
+then **Report a vulnerability**. Do not open a public issue.
 <!-- standard:end reporting -->
 
 ## Trust model
@@ -26,7 +26,8 @@ A merge is pinned to the commit the page showed, so GitHub refuses it if the bra
 
 ## Known exposure
 
-Any program on this PC can reach the helper on `127.0.0.1`, whatever user account it runs under.
+Any program on the PC that runs the mod can reach the helper on `127.0.0.1`, whatever user
+account it runs under.
 It can read the board, take the click token from it and send any click the page can send:
 - a merge or a publish, which the mod then runs with the user's `gh` login;
 - Run on a step, which makes the managing session type that step's stored command into the
@@ -58,19 +59,23 @@ prompts. The repository holds only the code and made-up test data.
 <!-- standard:begin automated-checks -->
 ## Automated checks
 
-- **Secret scan.** GitHub offers no secret scanning for this private repository, so the
-  `secret-scan` workflow is its only server-side secret scanner. It runs gitleaks (MIT, pinned by
-  version and SHA-256, always with its default rules) and this repository's rule packs. It scans
-  the commits of each pull request and each push to `main`, and the whole history every Monday
-  and when run by hand. Positive controls run first, so a scanner that finds nothing fails.
-  Findings are redacted.
-- **Hooks.** The hooks in `.githooks/` check every commit and push on the maintainer's machine:
-  content, path names, messages, ref names and identities, against the rule packs and a denylist
-  that never leaves that machine. The maintainer also checks regularly, with repo-standard's
-  `tools/status`, what reached GitHub, pull request texts and release notes included.
-- **CI and releases.** The `ci` workflow checks the standard's copies, the privacy rules over the
-  tree, the version, the changelog and the pull request, and runs the tests. The `release`
-  workflow builds and drafts each release, and verifies it once it is published.
+- **Secret scan.** The `secret-scan` workflow runs gitleaks and this repository's rule packs over
+  the commits of each pull request and each push to `main`. It scans the whole history every
+  Monday and when run by hand.
+  - Gitleaks (MIT) is pinned by version and SHA-256, and always runs with its default rules.
+  - Positive controls run first, so a scanner that finds nothing fails.
+  - Findings are redacted.
+  - GitHub's secret scanning and push protection are on as well.
+  - GitHub turns the Monday run off after 60 days without activity in this repository; the
+    maintainer's audit, below, reports it.
+- **Hooks.** The hooks in `.githooks/` check every commit and push on the maintainer's machine.
+  They check content, path names, messages, ref names and identities against the rule packs and
+  a denylist that never leaves that machine.
+- **Audit.** The maintainer regularly audits every repository of the standard on GitHub, and
+  checks what reached it, pull request texts and release notes included.
+- **CI and releases.** The `ci` workflow runs the tests and checks the standard's copies, the
+  privacy rules over the tree, the version, the changelog and the pull request. The `release`
+  workflow builds, attests and drafts each release, and verifies it once it is published.
 - **Dependencies.** Dependabot watches the ecosystems in `.github/dependabot.yml`, with security
   updates on.
 
@@ -83,7 +88,7 @@ Since 2026-12-01 GitHub runs this repository's jobs: the `ci`, `secret-scan` and
 workflows run as described above, `release` for each release from 1.0.2 on. The `test` stage of
 `ci` (`ci/test`) runs the helper's tests and the release hooks' tests; the mod's own tests need the
 Claude app, so they run only on the maintainer's PC ([CONTRIBUTING.md](CONTRIBUTING.md#checks)).
-The `hooks-windows` job runs only in public repositories, so not here. Two findings of the secret
+The `hooks-windows` job runs the hook and privacy-scan tests on Windows. Two findings of the secret
 scan in the history, a made-up test token, are accepted in `.gitleaksignore`. Dependabot only
 watches the versions of the GitHub Actions, with no pull requests (`open-pull-requests-limit: 0`);
 its alerts and security updates are on, though the mod has no package dependencies for them to
