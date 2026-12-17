@@ -1272,6 +1272,19 @@ const WAITING = {
   parts: [...READY.parts, { name: 'Waits for' as const, state: 'missing' as const, text: 'the stick check' }],
 }
 
+test('Merge and Merge without checks lead with the filled button; Merge anyway does not', () => {
+  const leadsOf = (ready: Ready) => {
+    const pulls = [{ pr: openPr, ready, look: null, findings: [], mergeError: null }]
+    const shown = board({ rows: [row({ pr: openPr, ready, pulls })] })
+
+    return [boardView(shown, NOW).cards[0]?.merge?.leads, viewsOf(shown)?.now.pulls[0]?.leads]
+  }
+
+  expect(leadsOf(READY)).toEqual([true, true])
+  expect(leadsOf(UNCHECKED)).toEqual([true, true])
+  expect(leadsOf(NOT_READY)).toEqual([false, false])
+})
+
 test('a pull request that waits for something reads Merge anyway, with the wait as its fifth line', () => {
   const card = boardView(board({ rows: [row({ pr: openPr, ready: WAITING })] }), NOW).cards[0]
 
@@ -1926,6 +1939,13 @@ test('a reported turn stands beside a merge, unless its words are that merge', (
   // Other words than the merge: both wait, and the dated one comes first.
   expect(turnOf('sign in on the stick')).toEqual(['turn', 'merge'])
   expect(turnOf('ready to merge #7')).toEqual(['merge'])
+  // Words that name a pull request with a merge row are that merge too.
+  expect(turnOf('#7: GitHub started no checks, merge it by hand')).toEqual(['merge'])
+  expect(turnOf('look at pull request 7 and merge it')).toEqual(['merge'])
+  expect(turnOf('look at PR 7')).toEqual(['merge'])
+  // Another number, or none, is not that merge.
+  expect(turnOf('look at #12 first')).toEqual(['turn', 'merge'])
+  expect(turnOf('#70 needs a sign-in')).toEqual(['turn', 'merge'])
   // A list of steps of the project explains its turn as a question does.
   const withSteps = needsOf(
     board({
@@ -2304,6 +2324,7 @@ test('a pull request in "Now" is one block: its ready parts on one line, with wh
     // Its title, button and texts are those of `detail.pull`.
     source: 0,
     isReady: true,
+    leads: true,
     ready: [
       { state: 'ok', mark: '✓', text: 'checks: pass' },
       { state: 'ok', mark: '✓', text: 'review: no blocking findings' },
