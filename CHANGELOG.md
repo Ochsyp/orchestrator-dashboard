@@ -6,6 +6,11 @@ All notable changes to this project are listed here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- README, CONTRIBUTING and SECURITY say each thing once. They now agree on `ci/migration-check`:
+  the `test` stage always runs it, and it checks only while a release waits.
+
 ## [1.2.2] - 2026-12-17
 
 Plainer documents with checked install steps, the fixes of a final check of the whole mod, and

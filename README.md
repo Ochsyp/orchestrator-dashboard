@@ -16,9 +16,8 @@ your user folder. The mod reads those files. It writes there:
 - the checklists;
 - the usage counts.
 
-Without that folder the page has nothing to show. The page is served on `127.0.0.1` only, so only
-the PC it runs on can open it. But any program on that PC can click its buttons, with your `gh`
-login, so do not run it on a PC that several people use ([SECURITY.md](SECURITY.md)).
+Any program on the PC that runs the mod can click the page's buttons, with your `gh` login. So do
+not run it on a PC that several people use ([SECURITY.md](SECURITY.md)).
 
 ## What you need
 
@@ -38,8 +37,7 @@ There is no installer. The mod is these five parts, in a mod folder of its own:
 - the folders `.claude-plugin`, `hooks`, `server` and `types`;
 - the file `tsconfig.json`.
 
-When the app starts, it loads the mods in the folders that the setting `CLAUDE_CODE_PLUGIN_DIRS`
-names. Install from a published release, and check it before you copy it:
+Install from a published release, and check it before you copy it:
 
 ```mermaid
 flowchart TD
@@ -55,16 +53,7 @@ flowchart TD
   H --> I[Type /dashboard and open the address]
 ```
 
-1. Verify the release.
-2. Download it, and check the copy.
-3. Unpack it.
-4. Copy the parts into your mod folder.
-5. Name that folder in `CLAUDE_CODE_PLUGIN_DIRS`.
-6. Restart the app.
-7. Type `/dashboard`, and open the address it prints.
-
-Install release 1.1.3 or later: these checks pass only from 1.1.3 on. Each release has two
-assets, `orchestrator-dashboard-X.Y.Z.zip` and `SHA256SUMS` for it.
+Install release 1.1.3 or later: these checks pass only from 1.1.3 on.
 
 Steps 1 to 4 are one block. It stops at the first check that fails, before anything is copied,
 and then you install nothing. Run it in Git Bash on Windows, or in a shell on Linux. Set the
@@ -117,15 +106,11 @@ What each step checks or does:
 3. **Unpack it.** Windows' own `tar.exe` reads zip archives, and every Windows 10 and 11 PC has
    it. The block calls it by its full path: Git Bash's own `tar` does not read zip archives, and
    Git for Windows has no `unzip`. Both put the folder `orchestrator-dashboard-X.Y.Z` into
-   `FOLDER`. It holds:
+   `FOLDER`: the five parts of the mod and the release's own files, as
+   [CONTRIBUTING.md](https://github.com/Ochsyp/orchestrator-dashboard/blob/main/CONTRIBUTING.md#release-contract),
+   Release contract, lists them.
 
-   - the five parts of the mod;
-   - `VERSION`, which names the same version as `.claude-plugin/plugin.json`;
-   - `LICENSE`, from 1.2.2 on;
-   - `orchestrator-dashboard-release.json`, the release manifest, which names the version, the
-     tag and the commit.
-
-4. **Copy the five parts into your mod folder.** This does a first install and an update alike.
+4. **Copy the five parts into your mod folder.**
 
    - It replaces the folders `hooks`, `server` and `types` whole, so that no file a release
      removed stays behind.
@@ -133,7 +118,7 @@ What each step checks or does:
    - It leaves `.claude-plugin/types/` to the app, which writes that folder itself.
      `tsconfig.json` extends it, so type checking in an editor works once the app has loaded the
      mod.
-   - It leaves `VERSION` and the release manifest out.
+   - It leaves the release's own files out: `VERSION`, `LICENSE` and the release manifest.
 
 5. **Name the folder in `CLAUDE_CODE_PLUGIN_DIRS`.** The app reads this setting from its own
    environment, or from the `"env"` block of `settings.json` in the `.claude` folder of your user
@@ -167,7 +152,8 @@ To try the mod in one terminal session without the setting, start it with
 
 1. Look up the version you have: the `"version"` in `.claude-plugin/plugin.json` of your mod
    folder.
-2. Run the block of steps 1 to 4 with the new release.
+2. Run the block of steps 1 to 4 with the new release: it does an update as it does a first
+   install.
 3. Read the Migration entry of each release since the one you had, in
    [CHANGELOG.md](CHANGELOG.md).
 4. Do what they say. They name whether the app needs a restart and the page a reload, and any

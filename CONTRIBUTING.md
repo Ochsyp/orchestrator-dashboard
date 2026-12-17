@@ -144,8 +144,8 @@ Three test suites cover the mod:
 Where bats is missing, `PATH="$(.github/standard/bin/install-tools bats):$PATH"` installs it and
 puts it on `PATH`.
 
-Before every pull request, on a PC with the app, run all three suites and validate the mod from
-the repository root:
+Before every pull request, on a PC with the app, run the tests and validate the mod from the
+repository root:
 
 ```sh
 ci/test-local && claude plugin validate .
@@ -155,9 +155,9 @@ ci/test-local && claude plugin validate .
 from `PATH`. It fails when one fails, and names it. It does not fail on a skipped test, so read
 each runner's summary for skips. It counts and edits nothing.
 
-CI's `test` stage is `ci/test`, the one stage in `CI_STAGES`. CI also runs the standard's checks,
-the privacy rules and the secret scan. Run the standard's checks here too, so that a problem shows
-before the push:
+CI's `test` stage is `ci/test`, the one stage in `CI_STAGES`. The standard's checks run in CI too,
+in the `ci` and `secret-scan` workflows ([SECURITY.md](SECURITY.md), Automated checks). Run them
+here as well, so that a problem shows before the push:
 
 ```sh
 sh .github/standard/bin/standard-check --local
@@ -167,17 +167,8 @@ BASE=$(git rev-parse origin/main) HEAD_REF=$(git branch --show-current) AUTHOR=y
 sh .githooks/privacy-scan --tracked
 ```
 
-A pull request that changes a release file also gets the release dry run, which builds the
-release twice and compares the builds. The release files are the `pull_request` paths of
-`release.yml`:
-
-- `VERSION`, `.gitattributes` and the config;
-- a release hook in `ci/`;
-- the standard's `release-*` tools;
-- the `release` and `image` workflows.
-
-The `release` workflow runs it on GitHub. Here it runs on any branch, into a folder that does not
-exist yet:
+The release dry run (Releasing, step 1) runs on GitHub. Here it runs on any branch, into a folder
+that does not exist yet:
 
 ```sh
 bash .github/standard/bin/release-build --dry-run --out FOLDER
@@ -185,10 +176,10 @@ bash .github/standard/bin/release-build --dry-run --out FOLDER
 
 ### The Migration entry
 
-While a release waits to be published, the `test` stage also runs `ci/migration-check`. The app
-reads these files only when it starts: `hooks/`, `server/` apart from `page.html`, `types/`,
-`tsconfig.json`, and `.claude-plugin/` beyond the version. Test files do not count. The check
-fails when:
+The `test` stage also runs `ci/migration-check`. It checks only while a release waits to be
+published; otherwise it says so and passes. The app reads these files only when it starts:
+`hooks/`, `server/` apart from `page.html`, `types/`, `tsconfig.json`, and `.claude-plugin/`
+beyond the version. Test files do not count. The check fails when:
 
 - one of them changed since the last tag, and the release's Migration entry names no app restart;
 - `server/page.html` changed, and the entry asks for no page reload;
@@ -295,6 +286,5 @@ The standard's `release-build` runs both, adds `SHA256SUMS` and takes the notes 
 changelog. `.claude-plugin/plugin.json` is a `VERSION_COPY`, so `release-prepare` raises its
 version with `VERSION`, and `standard-check` fails when the two differ.
 
-The mod is installed from a published release only after `release-verify` confirms it, as the
-README's Install says. The `verify` job of the `release` workflow runs the same check when the
-release is published.
+The `verify` job of the `release` workflow runs the same `release-verify` as the README's Install,
+when the release is published.
