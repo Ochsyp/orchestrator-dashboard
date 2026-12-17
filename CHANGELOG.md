@@ -6,6 +6,17 @@ All notable changes to this project are listed here. The format follows
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-17
+
+### Migration
+
+- After installing, restart the Claude app and reload the dashboard page: the hooks and the page
+  changed. Nothing in `.claude/orchestrator` changes, and no setting needs to be set again.
+- Leave `VERSION` and the release manifest out of the installed folder, as README's install steps
+  say.
+- The managing session hands in the session list after the last "saved", and reports runs and
+  fixes with `worked`, `fixing` and `fixed`.
+
 ### Added
 
 - The managing session can mark the step in front of you as being fixed, with why. The list then
@@ -379,7 +390,8 @@ steps. This version holds all of it; the lines under Added follow the phases in 
   once.
 - A ready alert of a project with a long name was not shown.
 
-[Unreleased]: https://github.com/Ochsyp/orchestrator-dashboard/compare/v1.1.3...HEAD
+[Unreleased]: https://github.com/Ochsyp/orchestrator-dashboard/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/Ochsyp/orchestrator-dashboard/compare/v1.1.3...v1.2.0
 [1.1.3]: https://github.com/Ochsyp/orchestrator-dashboard/compare/v1.1.2...v1.1.3
 [1.1.2]: https://github.com/Ochsyp/orchestrator-dashboard/compare/v1.1.1...v1.1.2
 [1.1.1]: https://github.com/Ochsyp/orchestrator-dashboard/compare/v1.1.0...v1.1.1
