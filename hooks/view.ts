@@ -62,6 +62,9 @@ export type Card = {
     pr: number
     headOid: string
     label: 'Merge' | 'Merge anyway' | 'Merge without checks'
+    // Whether the button is the filled one: the merge is the user's to do
+    // now. "Merge anyway" asks the user to overrule a part, so it does not.
+    leads: boolean
     confirm: string
   } | null
   mergeNote: string | null
@@ -217,6 +220,8 @@ export type PullBlock = {
   // colour is never the only sign.
   ready: { state: PartState; mark: string; text: string }[]
   isReady: boolean
+  // As `merge.leads` of a card: its Merge button is the filled one.
+  leads: boolean
   // How many of its findings show before "All N findings".
   findingsShown: number
   allFindings: string | null
@@ -779,6 +784,11 @@ const heldOf = (board: Dashboard, nowMs: number): HeldLine[] => {
 // comes first: a project that others wait behind outweighs one that stands
 // alone. Among equals, what has waited longest comes first; a merge or a
 // release has no such time and follows the dated ones.
+// The pull request numbers some words name: "#7", "pull request 7" or
+// "PR 7". A bare number, such as "2 steps", names none.
+const numbersNamed = (text: string): number[] =>
+  [...text.matchAll(/(?:#|\bpull request\s+|\bPR\s+)(\d+)\b/gi)].map(found => Number(found[1]))
+
 export const needsOf = (board: Dashboard, nowMs: number): NeedRow[] => {
   // What waits behind a project whose steps were not read is not known.
   const isRow = (repo: string): boolean =>
@@ -841,10 +851,13 @@ export const needsOf = (board: Dashboard, nowMs: number): NeedRow[] => {
       one.askedAt,
     )
   }
+  // The pull requests of each project that have a merge row.
+  const merged = new Map<string, number[]>()
   for (const row of board.rows) {
     for (const pull of row.pulls ?? []) {
       const isUnchecked = isOnlyUnchecked(pull.ready)
       if (pull.pr.hasConflicts || (!pull.ready.isReady && !isUnchecked)) continue
+      merged.set(row.repo, [...(merged.get(row.repo) ?? []), pull.pr.number])
       add(
         {
           kind: 'merge',
@@ -874,16 +887,19 @@ export const needsOf = (board: Dashboard, nowMs: number): NeedRow[] => {
   // A turn the orchestrator reported in its own words: without this row the
   // card would read "Your turn" and the list would not say why. It is left
   // out when a row above already says the same: a question or a list of
-  // steps of that project, or its merge when the words are "ready to merge".
-  // A merge alone does not explain other words, such as a sign-in to make.
+  // steps of that project, or its merge when the words are "ready to merge"
+  // or name that pull request. A merge alone does not explain other words,
+  // such as a sign-in to make.
   for (const row of board.rows) {
     if (row.status.state !== 'you' || row.statusAt === null) continue
 
     const others = found.filter(one => one.row.project === row.repo).map(one => one.row.kind)
+    const named = numbersNamed(row.status.text)
     const isExplained =
       others.includes('question') ||
       others.includes('steps') ||
       (others.includes('merge') && saysReadyToMerge(row.status.text)) ||
+      (merged.get(row.repo) ?? []).some(pr => named.includes(pr)) ||
       (others.includes('publish') && /\bpublish/i.test(row.status.text))
     if (isExplained) continue
     add(
@@ -1061,6 +1077,7 @@ const mergeFor = (
       pr: pr.number,
       headOid: pr.headOid,
       label: isReady ? 'Merge' : isUnchecked ? 'Merge without checks' : 'Merge anyway',
+      leads: isReady || isUnchecked,
       confirm: `Merge ${repo} #${pr.number} "${pr.title}" by ${pr.author}, from branch ${pr.branch}, into main (${METHOD_WORDS[pr.method]})? ${verdict}`,
     },
     mergeNote: failed,
@@ -1473,6 +1490,7 @@ const pullBlockOf = (
       text: part.name === WAITS_FOR ? `waits for ${part.text}` : `${part.name.toLowerCase()}: ${part.text}`,
     })),
     isReady: merge?.label === 'Merge',
+    leads: merge?.leads === true,
     findingsShown: Math.min(findings.length, FINDINGS_SHOWN),
     allFindings: findings.length > FINDINGS_SHOWN ? `All ${findings.length} findings` : null,
   }

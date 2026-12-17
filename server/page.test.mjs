@@ -584,3 +584,11 @@ test('the grey lines stand under the rows of "Needs you", are not counted, and t
   assert.match(source('openWin'), /const openWin = \(repo, questionId, tab, at\) =>/)
   assert.match(source('openWin'), /questionId \? 'question:' \+ questionId : at \|\| views\.now\.openFirst/)
 })
+
+test('the filled Merge button goes by leads, on the card and in the window, and Publish steps back beside it', () => {
+  // "Merge" and "Merge without checks" lead; the view decides, never the label.
+  assert.equal(/label === 'Merge'/.test(page), false)
+  assert.equal(/\.isReady\b/.test(page), false)
+  assert.equal((page.match(/merge\.leads\b/g) ?? []).length, 2)
+  assert.equal((page.match(/block\.leads\b/g) ?? []).length, 2)
+})

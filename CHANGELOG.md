@@ -15,6 +15,11 @@ All notable changes to this project are listed here. The format follows
 
 - Repository standard 2.2.1: the copies and blocks of this release.
 
+### Fixed
+
+- A pull request whose checks GitHub never started is the user's turn, so its "Merge without
+  checks" button is filled. "Needs you" no longer shows it twice, as a merge and as "Your turn".
+
 ## [1.2.0] - 2026-12-17
 
 ### Migration
