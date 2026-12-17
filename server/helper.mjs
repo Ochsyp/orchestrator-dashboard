@@ -8,7 +8,6 @@
 //   pc <free KB>|<total KB>|<cpu percent>
 //   action <json>          a click on the page (an answer, a merge, a publish, ...), for the mod to check and act on
 
-import { spawn } from 'node:child_process'
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { readFile, readdir } from 'node:fs/promises'
 import http from 'node:http'
@@ -113,64 +112,6 @@ export const newestAnswers = (fileText, max = ANSWERS_SHOWN) =>
     .slice(-max)
     .reverse()
 
-// A command is one line of plain characters; nothing else is ever copied.
-const COPY_TEXT = /^[\x20-\x7E]{1,2000}$/
-
-// A clip program that has not ended after this long is ended, so a Copy
-// click always gets its answer and the page can try another way.
-const COPY_LIMIT_MS = 3000
-
-// The program that puts what it reads on this PC's clipboard: Windows' own
-// clip.exe, by its full path, so nothing else on the PATH can stand in for
-// it. Only the tests name another one, with `--clip` on the command line;
-// the environment cannot.
-const clipArgv = () => {
-  const at = process.argv.indexOf('--clip')
-  if (at !== -1) {
-    try {
-      const given = JSON.parse(process.argv[at + 1] ?? 'null')
-      if (Array.isArray(given) && given.length > 0 && given.every(one => typeof one === 'string')) {
-        return given
-      }
-    } catch {
-      // Not a list: nothing is copied.
-    }
-
-    return null
-  }
-  if (process.platform !== 'win32') return null
-
-  return [`${process.env.SystemRoot ?? 'C:\\Windows'}\\System32\\clip.exe`]
-}
-
-// Puts `text` on the clipboard, for a browser that lets a page copy
-// nothing. The text is handed to the program's input, never to a shell, and
-// without a line break, so pasting it runs nothing by itself.
-const toClipboard = text =>
-  new Promise(resolve => {
-    const argv = clipArgv()
-    if (argv === null) return resolve(false)
-
-    let child
-    try {
-      child = spawn(argv[0], argv.slice(1), { stdio: ['pipe', 'ignore', 'ignore'], windowsHide: true })
-    } catch {
-      return resolve(false)
-    }
-    const limit = setTimeout(() => {
-      child.kill()
-      resolve(false)
-    }, COPY_LIMIT_MS)
-    const end = isCopied => {
-      clearTimeout(limit)
-      resolve(isCopied)
-    }
-    child.on('error', () => end(false))
-    child.on('close', code => end(code === 0))
-    child.stdin.on('error', () => {})
-    child.stdin.end(text)
-  })
-
 const send = (response, status, headers = {}, body = '') => {
   response.writeHead(status, { 'x-content-type-options': 'nosniff', 'x-frame-options': 'DENY', ...headers })
   response.end(body)
@@ -269,22 +210,6 @@ const main = () => {
       }
 
       return send(response, 204)
-    }
-    if (path === '/copy') {
-      // The Copy button of a step. Like a click, it needs the token only the
-      // page has, so no other website can write to the clipboard through here.
-      if (request.method !== 'POST') return send(response, 405)
-      if (!isToken(request.headers['x-dashboard-action'], actionToken)) return send(response, 403)
-
-      let text
-      try {
-        text = JSON.parse(await readBody(request, MAX_ACTION_BYTES)).text
-      } catch {
-        return send(response, 400)
-      }
-      if (typeof text !== 'string' || !COPY_TEXT.test(text)) return send(response, 400)
-
-      return send(response, (await toClipboard(text)) ? 204 : 500)
     }
     if (path === '/answers') {
       // Read for the page's "Your answers" view, each time it opens. No log
