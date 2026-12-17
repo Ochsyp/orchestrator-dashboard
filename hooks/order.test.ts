@@ -72,6 +72,58 @@ test('work left counts the steps that are neither merged nor waiting', () => {
   })
 })
 
+test('steps left counts every open step, and workable only those no wait holds back', () => {
+  const { entries } = order({
+    standard: [['Release 2.0', 'active']],
+    // A later step waits: the project goes on with the others meanwhile.
+    some: [
+      ['Phase 1', 'done'],
+      ['Phase 2', 'active'],
+      ['Adopt', 'planned', { repo: 'standard', step: 'Release 2.0' }],
+      ['Phase 3', 'planned'],
+    ],
+    // Every open step waits.
+    all: [
+      ['Phase 1', 'done'],
+      ['Adopt', 'planned', { repo: 'standard', step: 'Release 2.0' }],
+      ['Phase 2', 'planned', { repo: 'all', step: 'Adopt' }],
+    ],
+  })
+
+  expect(entries.find(one => one.repo === 'some')).toMatchObject({
+    left: 3,
+    workable: 2,
+    waitsOn: 'standard: Release 2.0',
+    group: 'auto',
+  })
+  expect(entries.find(one => one.repo === 'all')).toMatchObject({
+    left: 2,
+    workable: 0,
+    waitsOn: 'standard: Release 2.0',
+    group: 'waiting',
+  })
+})
+
+test('the order goes by the steps that can be worked, not by the steps left', () => {
+  const { entries } = order({
+    standard: [['Release 2.0', 'active'], ['Release 2.1', 'planned']],
+    // Four steps left, of which one can be worked now.
+    many: [
+      ['Phase 1', 'planned'],
+      ['Phase 2', 'planned', { repo: 'standard', step: 'Release 2.0' }],
+      ['Phase 3', 'planned', { repo: 'standard', step: 'Release 2.0' }],
+      ['Phase 4', 'planned', { repo: 'standard', step: 'Release 2.0' }],
+    ],
+    few: [['Phase 1', 'planned'], ['Phase 2', 'planned']],
+  })
+
+  expect(entries.map(one => [one.repo, one.left, one.workable])).toEqual([
+    ['many', 4, 1],
+    ['few', 2, 2],
+    ['standard', 2, 2],
+  ])
+})
+
 test('a step with several waits is free only when all of them are merged', () => {
   const both = [
     { repo: 'a', step: 'One' },

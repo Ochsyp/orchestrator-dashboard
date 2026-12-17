@@ -1661,6 +1661,41 @@ test('a project whose next step waits for another project reads Waits, also with
   expect(gamma({ priorities: { gamma: 'hold' } })?.badge).not.toBe('blocked')
 })
 
+test('a row counts every open step as left, and keeps those that can be worked apart', () => {
+  const plan: Plan = {
+    ...PLAN,
+    projects: [
+      { repo: 'alpha', steps: [{ name: 'Release 2.0', branch: 'chore/release-' }] },
+      {
+        repo: 'some',
+        steps: [
+          { name: 'Phase 1', branch: 'phase/1-' },
+          { name: 'Phase 2', branch: 'phase/2-', waitsFor: { repo: 'alpha', step: 'Release 2.0' } },
+        ],
+      },
+      {
+        repo: 'all',
+        steps: [
+          { name: 'Phase 1', done: true },
+          { name: 'Phase 2', branch: 'phase/2-', waitsFor: { repo: 'alpha', step: 'Release 2.0' } },
+          { name: 'Final check', branch: 'chore/final-', verify: true },
+        ],
+      },
+    ],
+  }
+  const rows = build({ plan, repos: { alpha: repo(), some: repo(), all: repo() } }).rows
+
+  expect(rows.find(row => row.repo === 'some')).toMatchObject({ badge: 'idle', group: 'auto', left: 2, workable: 1 })
+  // Every open step waits: it still has a step left, and reads Waits.
+  expect(rows.find(row => row.repo === 'all')).toMatchObject({
+    badge: 'blocked',
+    group: 'waiting',
+    left: 1,
+    workable: 0,
+    waitsOn: 'alpha: Release 2.0',
+  })
+})
+
 test('a project with an open pull request, or one that waits for a project not read yet, is not Waits by its next step', () => {
   const plan: Plan = {
     ...PLAN,

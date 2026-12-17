@@ -712,6 +712,26 @@ test('a project card shows name, visibility, badge, steps and status', () => {
   ])
 })
 
+test('a card counts every open step as left, also those that wait, and says what the next waits for', () => {
+  const value = board({
+    rows: [
+      row({ repo: 'some', left: 3, workable: 2, waitsOn: 'standard: Release 2.0', isNextWaiting: true }),
+      row({ repo: 'all', group: 'waiting', left: 1, workable: 0, waitsOn: 'standard: Release 2.0' }),
+      row({ repo: 'maybe', group: 'waiting', left: 2, workable: 0, waitsOn: 'later: Core', isWaitUnsure: true }),
+    ],
+  })
+  const cards = boardView(value, NOW).cards
+
+  expect(cards.map(card => [card.left, card.waits])).toEqual([
+    ['3 steps left', 'the next waits for standard: Release 2.0'],
+    ['1 step left', 'waits for standard: Release 2.0'],
+    ['2 steps left', 'may wait for later: Core (not read yet)'],
+  ])
+  expect(queueText(value, NOW, false).split('\n')).toContain(
+    '2. all: 1 step left, waits for standard: Release 2.0 (you)',
+  )
+})
+
 test('a card says its place in the order, the work left and what it waits for', () => {
   const cards = boardView(
     board({
