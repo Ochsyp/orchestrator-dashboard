@@ -440,6 +440,28 @@ test('a run reports its end in words: typed, finished or failed', () => {
   expect(titleOf(1)).toBe('Failed (exit code 1)')
 })
 
+test('the restart band reads safe only with a session list from after the last answer, and sees a session that started again', () => {
+  const saved = { alpha: { state: 'saved' as const, text: 'Pushed.', at: NOW - 60_000 } }
+  const restart = { askedAt: NOW - 120_000, toldAt: NOW - 120_000, projects: saved }
+  const list = (running: boolean) => ({
+    at: NOW - 10_000,
+    sessions: [{ project: 'alpha', title: 'alpha: work', state: running ? ('running' as const) : ('idle' as const), lastActivityAt: NOW - 10_000 }],
+  })
+  const bandOf = (part: Partial<Dashboard>) =>
+    boardView(board({ rows: [row({ repo: 'alpha', status: { state: 'idle', text: '' } })], restart, ...part }), NOW).restart
+
+  expect(bandOf({})).toMatchObject({
+    title: 'Cannot tell yet whether sessions work: waiting for a fresh session list. Do not restart yet.',
+    isSafe: false,
+  })
+  expect(bandOf({ sessions: list(false) })).toMatchObject({ title: 'Safe to restart now', isSafe: true })
+  expect(bandOf({ sessions: list(true) })).toMatchObject({
+    title: 'Do not restart: 1 session started work after the request.',
+    isSafe: false,
+    lines: [{ project: 'alpha', state: 'asked', text: 'started again after it saved' }],
+  })
+})
+
 test('the restart band follows the request, and turns into a list once the app is back', () => {
   const projects = {
     alpha: { state: 'saved' as const, text: 'Pushed.', at: NOW },
@@ -1950,6 +1972,62 @@ test('the tile "Waiting on you" counts exactly what the list shows, by kind', ()
     sub: 'nothing',
     tone: 'plain',
   })
+})
+
+// --- "Needs you" shows only what the user can do now ------------------------
+
+const RUN_WORK = handWork({
+  steps: [
+    { kind: 'command' as const, text: 'Run the setup.', command: 'npm run setup', state: 'current' as const },
+    { kind: 'do' as const, text: 'Open the folder.', state: 'waiting' as const },
+  ],
+})
+const FIXING_WORK = handWork({
+  steps: [
+    {
+      kind: 'command' as const,
+      text: 'Run the setup.',
+      command: 'npm run setup',
+      state: 'current' as const,
+      fixing: { text: 'The setup script is broken.', at: NOW - 5 * 60_000 },
+    },
+    { kind: 'do' as const, text: 'Open the folder.', state: 'waiting' as const },
+  ],
+})
+const waitingTile = (view: ReturnType<typeof boardView>) => view.tiles.find(one => one.label === 'Waiting on you')
+
+test('a list whose step the orchestrator runs leaves "Needs you" and the count, and its card says it runs', () => {
+  const view = boardView(board({ rows: [row({ status: { state: 'idle', text: '' } })], checklists: [RUN_WORK], running: ['c1:1'] }), NOW)
+
+  expect(view.needs).toEqual([])
+  expect(waitingTile(view)).toMatchObject({ value: '0', sub: 'nothing' })
+  expect(view.held).toEqual([])
+  expect(view.steps[0]?.steps[0]?.isRunning).toBe(true)
+  expect(windowOf(view, 'shared-config')?.now.count).toBe(0)
+  expect(windowOf(view, 'shared-config')?.now.waits[0]).toMatchObject({ key: 'steps:c1', label: 'Running' })
+  // The run of a step that is no longer in front does not take it away.
+  expect(boardView(board({ checklists: [RUN_WORK], running: ['c1:2'] }), NOW).needs.map(one => one.kind)).toContain('steps')
+})
+
+test('a list whose step is being fixed shows as a grey line with the reason, never counted, and its Run is off', () => {
+  const view = boardView(board({ rows: [row({ status: { state: 'idle', text: '' } })], checklists: [FIXING_WORK] }), NOW)
+
+  expect(view.needs).toEqual([])
+  expect(waitingTile(view)).toMatchObject({ value: '0' })
+  expect(view.held).toEqual([
+    {
+      key: 'fixing:c1',
+      label: 'Being fixed',
+      project: 'shared-config',
+      text: 'Check the stick · step 1 of 2: The setup script is broken.',
+      age: 'marked 5 min ago',
+      open: { project: 'shared-config', at: 'steps:c1' },
+    },
+  ])
+  expect(view.steps[0]?.steps[0]?.fixing).toBe('The setup script is broken.')
+  expect(view.steps[0]?.steps[1]?.fixing).toBe(null)
+  expect(windowOf(view, 'shared-config')?.now.count).toBe(0)
+  expect(windowOf(view, 'shared-config')?.now.waits[0]).toMatchObject({ key: 'steps:c1', label: 'Being fixed' })
 })
 
 // --- phase 8, part E: the alerts line of the page ---------------------------

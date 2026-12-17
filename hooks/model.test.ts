@@ -1108,6 +1108,11 @@ test('the badge reads "your turn" for whatever waits for the user, however the p
   // Not: an answered question, a closed list, a draft whose checks did not pass, a pull request with conflicts.
   expect(badgeFor({ decisions: [{ ...question, answer: 'Yes', answeredAt: NOW }] })).toBe('idle')
   expect(badgeFor({ checklists: [{ ...steps, closedAt: NOW }] })).toBe('idle')
+  // Nor a list whose step the orchestrator runs now, or one being fixed: as in "Needs you".
+  const runStep = { kind: 'command' as const, text: 'Run it.', command: 'npm test', state: 'current' as const }
+  expect(badgeFor({ checklists: [{ ...steps, steps: [runStep] }], running: ['c1:1'] })).toBe('idle')
+  expect(badgeFor({ checklists: [{ ...steps, steps: [{ ...runStep, fixing: { text: 'Broken.', at: NOW } }] }] })).toBe('idle')
+  expect(badgeFor({ checklists: [{ ...steps, steps: [runStep] }] })).toBe('you')
   expect(badgeFor({ repos: { alpha: repo({ drafts: [{ tagName: 'v1.1.0', checks: 'PENDING' }] }), beta: repo() } })).toBe('idle')
   expect(badgeFor({ ...ready, repos: { alpha: repo({ prs: [{ ...open, mergeable: false }] }), beta: repo() } })).toBe('error')
   // The other project is not touched by any of it: its plan is complete.
