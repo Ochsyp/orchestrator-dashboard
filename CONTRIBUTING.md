@@ -179,9 +179,9 @@ push. It edits nothing and exits 3, saying why, when:
 
 Paste the printed lines by hand then.
 
-CI's `test` stage (`ci/test`, the one stage in `CI_STAGES`) runs the helper's tests and the bats
-tests again. CI also runs the standard's checks, the privacy rules and the secret scan. Run the
-standard's checks here too, so that a problem shows before the push:
+CI's `test` stage is `ci/test`, the one stage in `CI_STAGES`. CI also runs the standard's checks,
+the privacy rules and the secret scan. Run the standard's checks here too, so that a problem shows
+before the push:
 
 ```sh
 sh .github/standard/bin/standard-check --local
@@ -220,7 +220,7 @@ fails when:
 
 It reads only the words "restart" and "reload", each turned down by "no" right before it ("needs
 no reload"). Write those words and no other wording for them. Run it before the release pull
-request:
+request. It needs `jq` on `PATH`, and exits 2 without it:
 
 ```sh
 ci/migration-check

@@ -99,7 +99,8 @@ Since 2026-12-01 GitHub runs this repository's jobs:
 
 - The `ci`, `secret-scan` and `release` workflows run as described above, `release` for each
   release from 1.0.2 on.
-- The `test` stage of `ci` (`ci/test`) runs the helper's tests and the release hooks' tests.
+- The `test` stage of `ci` (`ci/test`) runs the helper's tests, the bats tests in `tests/` and
+  `ci/migration-check`.
 - The mod's own tests need the Claude app, so they run only on the maintainer's PC
   ([CONTRIBUTING.md](https://github.com/Ochsyp/orchestrator-dashboard/blob/main/CONTRIBUTING.md#checks)).
 - The `hooks-windows` job runs the hook and privacy-scan tests on Windows.

@@ -63,22 +63,47 @@ flowchart TD
 6. Restart the app.
 7. Type `/dashboard`, and open the address it prints.
 
-If a check fails, stop and install nothing.
-
 Install release 1.1.3 or later: these checks pass only from 1.1.3 on. Each release has two
-assets, `orchestrator-dashboard-X.Y.Z.zip` and `SHA256SUMS` for it. In the commands:
+assets, `orchestrator-dashboard-X.Y.Z.zip` and `SHA256SUMS` for it.
 
-- `OWNER` stands for the repository's owner, as its address on GitHub names it;
-- `FOLDER` stands for the full path of a new, empty folder for the download, outside the clone;
-- `~/mods/dashboard` stands for your mod folder, a made-up path. Make it a new folder for the mod
+Steps 1 to 4 are one block. It stops at the first check that fails, before anything is copied,
+and then you install nothing. Run it in Git Bash on Windows, or in a shell on Linux. Set the
+values in its first lines:
+
+- `OWNER`: the repository's owner, as its address on GitHub names it.
+- `V`: the version, such as `1.2.1`.
+- `CLONE`: the folder of a clone of this repository on an up-to-date `main`, such as one from
+  `gh repo clone OWNER/orchestrator-dashboard`. Step 1 runs a script of the repository.
+- `FOLDER`: the full path of a new, empty folder for the download, outside the clone.
+- `MOD`: your mod folder; `~/mods/dashboard` is a made-up path. Make it a new folder for the mod
   only: step 4 replaces folders in it.
 
-Run the commands in Git Bash on Windows, or in a shell on Linux.
+```sh
+OWNER=OWNER V=X.Y.Z CLONE=~/src/orchestrator-dashboard
+FOLDER=/full/path/to/new-empty-folder MOD=~/mods/dashboard
+REPO=${OWNER:?}/orchestrator-dashboard ZIP=${FOLDER:?}/orchestrator-dashboard-${V:?}.zip
+# 1. Verify the release.
+(cd "${CLONE:?}" && GITHUB_REPOSITORY=$REPO GH_REPO=$REPO \
+    bash .github/standard/bin/release-verify --tag "v$V" --public) &&
+  # 2. Download it, and check the copy.
+  gh release download "v$V" --repo "$REPO" --dir "$FOLDER" &&
+  (cd "$FOLDER" && sha256sum --check --strict SHA256SUMS) &&
+  gh release verify-asset "v$V" "$ZIP" --repo "$REPO" &&
+  # 3. Unpack it: with unzip on Linux, with Windows' own tar.exe on Windows.
+  if command -v unzip > /dev/null; then unzip -q "$ZIP" -d "$FOLDER"
+  else "$SYSTEMROOT/System32/tar.exe" -xf "$ZIP" -C "$FOLDER"; fi &&
+  # 4. Copy the five parts into the mod folder.
+  (cd "$FOLDER/orchestrator-dashboard-$V" &&
+    mkdir -p "${MOD:?}/.claude-plugin" &&
+    rm -rf "$MOD/hooks" "$MOD/server" "$MOD/types" &&
+    cp -r hooks server types tsconfig.json "$MOD/" &&
+    cp .claude-plugin/plugin.json "$MOD/.claude-plugin/") &&
+  echo "v$V is copied into $MOD"
+```
 
-1. **Verify the release**, read-only. Run this in the folder of a clone of this repository on
-   an up-to-date `main`, such as one from `gh repo clone OWNER/orchestrator-dashboard`: the check
-   is a script of the repository. It must end with `vX.Y.Z is verified`; if not, stop. That
-   means:
+What each step checks or does:
+
+1. **Verify the release.** `release-verify` must end with `vX.Y.Z is verified`. That means:
 
    - the release is published, immutable and drafted by GitHub Actions;
    - the checksums match;
@@ -86,55 +111,20 @@ Run the commands in Git Bash on Windows, or in a shell on Linux.
    - with `--public`, GitHub's attestation shows that this repository's release workflow on
      `main` built each asset from the tag's commit.
 
-   ```sh
-   GITHUB_REPOSITORY=OWNER/orchestrator-dashboard GH_REPO=OWNER/orchestrator-dashboard \
-     bash .github/standard/bin/release-verify --tag vX.Y.Z --public
-   ```
+2. **Download it, and check the copy.** `sha256sum` must say `OK`, and `gh release verify-asset`
+   must confirm the archive.
 
-2. **Download it into the new, empty `FOLDER` and check that copy.** `sha256sum` must say `OK`, and
-   `gh release verify-asset` must confirm the archive. The block stops at the first check that
-   fails; then stop, and install nothing:
-
-   ```sh
-   gh release download vX.Y.Z --repo OWNER/orchestrator-dashboard --dir FOLDER &&
-     (cd FOLDER && sha256sum --check --strict SHA256SUMS) &&
-     gh release verify-asset vX.Y.Z FOLDER/orchestrator-dashboard-X.Y.Z.zip \
-       --repo OWNER/orchestrator-dashboard
-   ```
-
-3. **Unpack the archive.** On Linux, with `unzip`:
-
-   ```sh
-   unzip -q FOLDER/orchestrator-dashboard-X.Y.Z.zip -d FOLDER
-   ```
-
-   On Windows, use Windows' own `tar.exe`, which every Windows 10 and 11 PC has and which reads
-   zip archives. Call it by its full path: Git Bash's own `tar` does not read zip archives, and
-   Git for Windows has no `unzip`.
-
-   ```sh
-   "$SYSTEMROOT/System32/tar.exe" -xf FOLDER/orchestrator-dashboard-X.Y.Z.zip -C FOLDER
-   ```
-
-   Both put the folder `orchestrator-dashboard-X.Y.Z` into `FOLDER`. It holds:
+3. **Unpack it.** Windows' own `tar.exe` reads zip archives, and every Windows 10 and 11 PC has
+   it. The block calls it by its full path: Git Bash's own `tar` does not read zip archives, and
+   Git for Windows has no `unzip`. Both put the folder `orchestrator-dashboard-X.Y.Z` into
+   `FOLDER`. It holds:
 
    - the five parts of the mod;
-   - `VERSION`, which names the same version as `.claude-plugin/plugin.json` (releases up to
-     1.1.2 have none);
+   - `VERSION`, which names the same version as `.claude-plugin/plugin.json`;
    - `orchestrator-dashboard-release.json`, the release manifest, which names the version, the
      tag and the commit.
 
-4. **Copy the five parts into your mod folder.** Set `MOD` to its path once; the block stops when
-   `MOD` is not set. It does a first install and an update alike:
-
-   ```sh
-   MOD=~/mods/dashboard
-   (cd FOLDER/orchestrator-dashboard-X.Y.Z &&
-     mkdir -p "${MOD:?}/.claude-plugin" &&
-     rm -rf "${MOD:?}/hooks" "${MOD:?}/server" "${MOD:?}/types" &&
-     cp -r hooks server types tsconfig.json "${MOD:?}/" &&
-     cp .claude-plugin/plugin.json "${MOD:?}/.claude-plugin/")
-   ```
+4. **Copy the five parts into your mod folder.** This does a first install and an update alike.
 
    - It replaces the folders `hooks`, `server` and `types` whole, so that no file a release
      removed stays behind.
@@ -174,11 +164,12 @@ To try the mod in one terminal session without the setting, start it with
 
 ### Update
 
-1. Do steps 1 to 4 with the new release.
-2. Read the Migration entry of each release since the one you had, in
-   [CHANGELOG.md](CHANGELOG.md). The version you had is the `"version"` in
-   `.claude-plugin/plugin.json` of your mod folder, before the copy.
-3. Do what they say. They name whether the app needs a restart and the page a reload, and any
+1. Look up the version you have: the `"version"` in `.claude-plugin/plugin.json` of your mod
+   folder.
+2. Run the block of steps 1 to 4 with the new release.
+3. Read the Migration entry of each release since the one you had, in
+   [CHANGELOG.md](CHANGELOG.md).
+4. Do what they say. They name whether the app needs a restart and the page a reload, and any
    other step.
 
 ### Remove
@@ -189,9 +180,8 @@ To try the mod in one terminal session without the setting, start it with
 3. Restart the app.
 4. Delete the mod folder.
 
-The files in `.claude/orchestrator` stay. They hold the plan and notes of the managing session,
-and what the mod wrote there: the history, the answers, the requests, the checklists and the usage
-counts.
+The files in `.claude/orchestrator` stay: the managing session's plan and notes, and all that the
+mod wrote there.
 
 ## Use it
 
@@ -205,8 +195,8 @@ Type these in a session:
 | `/dashboard quiet` | keeps the page on, but the dashboard no longer wakes the session by itself |
 | `/dashboard wake` | turns those wake-ups on again |
 
-To check that it works, type `/dashboard` and open the address it prints. The status line under
-the prompt then reads `Dashboard:`, the address and how many things wait on you.
+While the page is on, the status line under the prompt reads `Dashboard:`, the address and how
+many things wait on you.
 
 ### Buttons
 
@@ -219,10 +209,11 @@ Every button that changes something:
 | **Publish** | publishes a drafted release | yes |
 | **Auto**, **Do first** | set a project's order | no |
 | **Hold** | holds the project and stops its working session | no |
-| **Hold all** | holds every session at once, or lets them run again | yes, to hold |
+| **Hold all** | holds every session at once | yes |
+| **Let sessions run** | ends "Hold all", so sessions may work again | no |
 | **Done**, **Skip**, **Did not work** | mark a step of hand work, with an answer or a note where the step asks for one | no |
 | **Run** | asks the managing session to type the step's stored command into the Terminal panel | only for a command that cannot be undone |
-| **Copy** | puts a command meant for another machine on the clipboard | no |
+| **Copy** | puts a step's command on the clipboard; for a command meant for another machine it takes the place of Run, and is the filled button on the current step | no |
 | **Request restart** | asks every working session to save before an app restart; it does not restart the app | yes |
 | **Cancel the request** | takes the restart request back | no |
 | **New feature request**, **Message to this project**, **Add a project** | hand a text to the managing session as a prompt | no |
@@ -240,8 +231,8 @@ What the hand-work buttons do to the list:
 - While a session fixes the step, Run is off.
 
 The restart band reads "Safe to restart now" only when every working session has saved. A
-session list handed in after that, at most five minutes old, must also show none of them working. A session seen at work after the
-request must save again.
+session list handed in after that, at most five minutes old, must also show none of them working.
+A session seen at work after the request must save again.
 
 ## What can go wrong
 
@@ -249,7 +240,8 @@ request must save again.
 |---|---|
 | "The dashboard cannot start: the system names no user folder (USERPROFILE and HOME are empty) …" | Start the app from an account whose `USERPROFILE` (Windows) or `HOME` (Linux) is set. |
 | "Dashboard: port 47821 is in use, so the page cannot be served. Is it on in another session?" | Type `/dashboard off` in the other session, or use its page. The mod tries the port again once a minute. |
-| The address does not open, and the PC tiles read unavailable | The page's helper is not running, often because `node` is not on the PATH. Put it there; the mod starts the helper again once a minute. |
+| The address does not open | The page's helper, which serves the page, is not running, often because `node` is not on the PATH. Put it there; the mod starts the helper again once a minute. |
+| The PC tiles read "PC values unavailable" | The helper has sent no PC readings for a while. They come back on their own once it does. |
 | `/dashboard status` says "The dashboard has no data yet." | The page is off, or the mod has not read `plan.json` in `.claude/orchestrator` yet, or there is none. Type `/dashboard`, and check that the managing session has written its plan. |
 | "The dashboard cannot use plan.json: …" | Fix `plan.json` as the message says. Until then the page keeps the last board it could build. |
 | A card says "GitHub did not answer" | Check that `gh auth status` shows you logged in, and that the PC is online. The next refresh tries again. |
