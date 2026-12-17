@@ -29,6 +29,7 @@ setup() {
     printf '<!doctype html>\n' > "$MOD/server/page.html"
     printf 'export {}\n' > "$MOD/types/index.d.ts"
     printf '{}\n' > "$MOD/tsconfig.json"
+    printf 'MIT License\n' > "$MOD/LICENSE"
     printf '# Example mod\n' > "$MOD/README.md"
     write_changelog
     printf 'untracked\n' > "$MOD/hooks/scratch.ts"
@@ -94,7 +95,7 @@ member() {
     "$REPO_ROOT/ci/release-zip" read "$1" "$2"
 }
 
-@test "the build packs the mod's five parts and VERSION as the commit holds them, under NAME-VERSION/" {
+@test "the build packs the mod's five parts, VERSION and LICENSE as the commit holds them, under NAME-VERSION/" {
     run build
     [ "$status" -eq 0 ]
     [ -f "$OUT/assets/$ARCHIVE" ]
@@ -103,6 +104,7 @@ member() {
     expected=$(printf '%s\n' "$PREFIX/" "$PREFIX/.claude-plugin/" \
         "$PREFIX/.claude-plugin/plugin.json" "$PREFIX/$NAME-release.json" "$PREFIX/hooks/" \
         "$PREFIX/hooks/hooks.json" "$PREFIX/hooks/register.test.ts" "$PREFIX/hooks/register.tsx" \
+        "$PREFIX/LICENSE" \
         "$PREFIX/server/" "$PREFIX/server/helper.mjs" "$PREFIX/server/page.html" \
         "$PREFIX/tsconfig.json" "$PREFIX/types/" "$PREFIX/types/index.d.ts" "$PREFIX/VERSION" |
         LC_ALL=C sort)
@@ -234,6 +236,24 @@ member() {
     run check "$BATS_TEST_TMPDIR/$ARCHIVE"
     [ "$status" -eq 1 ]
     [[ $output == *"holds no VERSION in $PREFIX/"* ]]
+}
+
+@test "the build refuses a commit without LICENSE" {
+    git -C "$MOD" rm -q LICENSE
+    commit_all "no LICENSE"
+    run build
+    [ "$status" -eq 1 ]
+    [[ $output == *"the commit holds no LICENSE"* ]]
+}
+
+@test "the check refuses an archive without LICENSE" {
+    printf '{}\n' > "$BATS_TEST_TMPDIR/$NAME-release.json"
+    git -C "$MOD" archive --format=zip --prefix="$PREFIX/" \
+        --add-file="$BATS_TEST_TMPDIR/$NAME-release.json" HEAD -- .claude-plugin hooks server \
+        types tsconfig.json VERSION > "$BATS_TEST_TMPDIR/$ARCHIVE"
+    run check "$BATS_TEST_TMPDIR/$ARCHIVE"
+    [ "$status" -eq 1 ]
+    [[ $output == *"holds no LICENSE in $PREFIX/"* ]]
 }
 
 @test "the check refuses an archive that lacks a file the app or the helper starts from" {
