@@ -6,6 +6,14 @@ All notable changes to this project are listed here. The format follows
 
 ## [Unreleased]
 
+## [1.1.3] - 2026-12-17
+
+### Migration
+
+- After installing, restart the Claude app: it reads the mod's folder only when it starts. The page
+  itself did not change, so it needs no reload. Nothing in `.claude/orchestrator` changes, and no
+  setting needs to be set again.
+
 ### Fixed
 
 - "N steps left" counts every open step but the final check, also the steps that wait. A project
@@ -344,7 +352,8 @@ steps. This version holds all of it; the lines under Added follow the phases in 
   once.
 - A ready alert of a project with a long name was not shown.
 
-[Unreleased]: https://github.com/Ochsyp/orchestrator-dashboard/compare/v1.1.2...HEAD
+[Unreleased]: https://github.com/Ochsyp/orchestrator-dashboard/compare/v1.1.3...HEAD
+[1.1.3]: https://github.com/Ochsyp/orchestrator-dashboard/compare/v1.1.2...v1.1.3
 [1.1.2]: https://github.com/Ochsyp/orchestrator-dashboard/compare/v1.1.1...v1.1.2
 [1.1.1]: https://github.com/Ochsyp/orchestrator-dashboard/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/Ochsyp/orchestrator-dashboard/compare/v1.0.3...v1.1.0
