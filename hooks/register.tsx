@@ -101,7 +101,7 @@ import {
   trimRequests,
   unmade,
 } from './requests'
-import { RESTART_LIST_MS, askRestart, markRestart, restartBand, restartFactsOf, restoreRestart, workingAtClick } from './restart'
+import { RESTART_LIST_MS, askRestart, markRestart, noteRestartWork, restartBand, restartFactsOf, restoreRestart, workingAtClick } from './restart'
 import { keepRecent } from './slots'
 import {
   START_TRIES,
@@ -750,6 +750,15 @@ const publish = async (
   // A plan that cannot be used keeps the last good board with the error on
   // it, for as long as the plan stays broken.
   mine.board = mine.planError === null ? built : keepLast(built ?? mine.board, mine.planError)
+  // A project seen at work while a restart request is open stays asked
+  // until it is marked again, also when a later list shows it idle.
+  const noted = noteRestartWork(mine.restart, restartFactsOf(mine.board, now))
+  if (noted !== mine.restart && noted !== null) {
+    mine.restart = noted
+    if (mine.board !== null) mine.board = { ...mine.board, restart: noted }
+    await $.store.set('restart', noted).catch(() => {})
+    if (live !== mine) return
+  }
   // The moment each shown pull request first reads ready is kept for the
   // numbers of its step. The board that is built next carries it. A part
   // that is only missing forgets nothing: after a start the changelog is
@@ -1543,9 +1552,13 @@ const refresh = async ($: EngineInterface, mine: Live, isUrgent = false): Promis
       await loadProject($, mine, project.repo)
       if (live !== mine) return
     }
-    giveUpRuns(mine, await $.clock.now())
+    const givenUp = giveUpRuns(mine, await $.clock.now())
     if (live !== mine) return
     await publish($, mine)
+    for (const run of givenUp) {
+      if (live !== mine) return
+      await alert($, mine, run.text, 'Your steps', run.project)
+    }
     // Not awaited: the session takes a prompt only once it is idle, and a
     // refresh that waited for that would leave the board stale for as long
     // as the session works. One hand-over at a time.
@@ -2049,7 +2062,8 @@ const noReportText = (title: string, step: string | number): string =>
 // asks first, and is told not to type. A run that had started may have
 // typed its line, so its report is still taken until half an hour after the
 // click; the step itself is back in the user's hands meanwhile.
-const giveUpRuns = (mine: Live, now: number): void => {
+const giveUpRuns = (mine: Live, now: number): { project: string; text: string }[] => {
+  const givenUp: { project: string; text: string }[] = []
   mine.lateRuns = Object.fromEntries(
     Object.entries(mine.lateRuns).filter(([, askedAt]) => now - askedAt < RUN_LATE_MS),
   )
@@ -2057,8 +2071,16 @@ const giveUpRuns = (mine: Live, now: number): void => {
     if (now - (run.startedAt ?? run.askedAt) < RUN_GIVEN_UP_MS) continue
 
     const [id, step] = key.split(':')
-    const title = mine.checklists.find(one => one.id === id)?.title ?? id
+    const list = mine.checklists.find(one => one.id === id)
+    const title = list?.title ?? id
     mine.running = without(mine.running, key)
+    // The list left "Needs you" at the click and comes back now: the user
+    // is told, as nobody else will.
+    const project = list?.project ?? id ?? ''
+    givenUp.push({
+      project,
+      text: `${project}: "${title}", step ${step}: the run was not reported. Look at the Terminal panel, or click Run again.`,
+    })
     if (run.startedAt !== null && now - run.askedAt < RUN_LATE_MS) {
       mine.lateRuns = { ...mine.lateRuns, [key]: run.askedAt }
     }
@@ -2069,6 +2091,8 @@ const giveUpRuns = (mine: Live, now: number): void => {
         : `${noReportText(title ?? '', step ?? '')} Look at the Terminal panel; run it again if it did not run.`,
     )
   }
+
+  return givenUp
 }
 
 // Set when this process took a restart request. A request found in the

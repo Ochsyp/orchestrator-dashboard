@@ -56,7 +56,8 @@ Every button that changes something:
 - **Request restart** asks every working session to save before an app restart;
   **Cancel the request** takes that back. Neither restarts the app. The band
   reads "Safe to restart now" only when every working session has saved and a
-  session list from after that shows none of them working again.
+  session list from after that shows none of them working again. A session
+  seen at work after the request must save again.
 - **New feature request**, **Message to this project** and **Add a project**
   hand a text to the managing session as a prompt.
 - **Take it** tells the managing session to carry out an idea a project offered;

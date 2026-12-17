@@ -17,10 +17,10 @@ All notable changes to this project are listed here. The format follows
 ### Fixed
 
 - "Needs you", the "Waiting on you" count and a card's "your turn" leave out a list while the
-  managing session runs its step.
+  managing session runs its step. A run not reported in ten minutes brings it back with an alert.
 - The restart band said "Safe to restart now" while sessions worked. It now also reads the app's
-  session list, and reads safe only with one from after the last save, at most five minutes old,
-  that shows no session working.
+  session list, and reads safe only with one from after the last save, at most five minutes old.
+- A session seen at work after a restart request stays unsaved until it saves again.
 
 ## [1.1.3] - 2026-12-17
 

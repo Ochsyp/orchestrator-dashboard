@@ -75,6 +75,34 @@ const workedSince = (facts: RestartFacts, repo: string, at: number): boolean => 
   )
 }
 
+const STARTED_AFTER_REQUEST = 'started working after the request'
+const startedAgain = (state: 'saved' | 'stopped'): string =>
+  state === 'saved' ? 'started again after it saved' : 'started again after it was marked as stopped'
+const LATE_TEXTS: readonly string[] = [STARTED_AFTER_REQUEST, startedAgain('saved'), startedAgain('stopped')]
+
+// A project seen at work while the request is open, after its mark or
+// without one, is asked again in the request itself, with why. A later list
+// that shows it idle does not take that back: idle is not saved, the
+// session may have left its work half done. Only a new mark ends it. The
+// same request comes back when nothing changed.
+export const noteRestartWork = (held: RestartRequest | null, facts: RestartFacts): RestartRequest | null => {
+  if (held === null || held.restartedAt !== undefined) return held
+
+  const seen: RestartRequest['projects'] = {}
+  for (const [project, mark] of Object.entries(held.projects)) {
+    if (mark.state !== 'asked' && workedSince(facts, project, mark.at)) {
+      seen[project] = { state: 'asked', text: startedAgain(mark.state), at: facts.now }
+    }
+  }
+  for (const project of facts.repos) {
+    if (held.projects[project] !== undefined || !worksNow(facts, project)) continue
+
+    seen[project] = { state: 'asked', text: STARTED_AFTER_REQUEST, at: facts.now }
+  }
+
+  return Object.keys(seen).length === 0 ? held : { ...held, projects: { ...held.projects, ...seen } }
+}
+
 export type RestartBand = {
   title: string
   isSafe: boolean
@@ -158,17 +186,16 @@ export const restartBand = (held: RestartRequest | null, facts: RestartFacts): R
   type Line = RestartBand['lines'][number] & { isLate: boolean }
   const lines: Line[] = Object.entries(held.projects).map(([project, mark]) => {
     if (mark.state !== 'asked' && workedSince(facts, project, mark.at)) {
-      const text = mark.state === 'saved' ? 'started again after it saved' : 'started again after it was marked as stopped'
-
-      return { project, state: 'asked', text, isLate: true }
+      return { project, state: 'asked', text: startedAgain(mark.state), isLate: true }
     }
+    const isLate = mark.state === 'asked' && mark.text !== null && LATE_TEXTS.includes(mark.text)
 
-    return { project, state: mark.state, text: mark.text ?? 'has not answered yet', isLate: false }
+    return { project, state: mark.state, text: mark.text ?? 'has not answered yet', isLate }
   })
   for (const project of facts.repos) {
     if (held.projects[project] !== undefined || !worksNow(facts, project)) continue
 
-    lines.push({ project, state: 'asked', text: 'started working after the request', isLate: true })
+    lines.push({ project, state: 'asked', text: STARTED_AFTER_REQUEST, isLate: true })
   }
   const answered = lines.filter(line => line.state !== 'asked').length
   const late = lines.filter(line => line.isLate).length
