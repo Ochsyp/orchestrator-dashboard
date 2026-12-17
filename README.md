@@ -121,6 +121,7 @@ What each step checks or does:
 
    - the five parts of the mod;
    - `VERSION`, which names the same version as `.claude-plugin/plugin.json`;
+   - `LICENSE`, from 1.2.2 on;
    - `orchestrator-dashboard-release.json`, the release manifest, which names the version, the
      tag and the commit.
 

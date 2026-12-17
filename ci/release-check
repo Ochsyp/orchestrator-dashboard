@@ -4,8 +4,8 @@
 # It checks that the archive is the mod as the app loads it, ready to copy into the folder that
 # CLAUDE_CODE_PLUGIN_DIRS names:
 #   - every member sits under NAME-VERSION/;
-#   - that folder holds .claude-plugin/, hooks/, server/, types/, tsconfig.json, VERSION and the
-#     release manifest, and nothing else;
+#   - that folder holds .claude-plugin/, hooks/, server/, types/, tsconfig.json, VERSION, LICENSE
+#     and the release manifest, and nothing else;
 #   - the files the app and the helper start from are there: .claude-plugin/plugin.json,
 #     hooks/hooks.json, hooks/register.tsx, server/helper.mjs and server/page.html;
 #   - plugin.json names the version of the release.
