@@ -1,8 +1,8 @@
 #!/bin/bash
 # The check hook of this repository's releases (RELEASE_KIND=zip), which the standard's
 # .github/standard/bin/release-build runs after the build, from the top of the repository.
-# It checks that the archive is the mod as the app loads it, ready to copy into the app's mod
-# folder:
+# It checks that the archive is the mod as the app loads it, ready to copy into the folder that
+# CLAUDE_CODE_PLUGIN_DIRS names:
 #   - every member sits under NAME-VERSION/;
 #   - that folder holds .claude-plugin/, hooks/, server/, types/, tsconfig.json, VERSION and the
 #     release manifest, and nothing else;

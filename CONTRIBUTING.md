@@ -133,39 +133,55 @@ When a private repository goes public, it does so in this order:
 
 ## Checks
 
-No CI job runs the plugin tests (`claude plugin test .`): they need the Claude app's test runner,
-which GitHub's runners do not have. The helper's tests (`server/*.test.mjs`) run with Node;
-`claude plugin test` does not run them. The tests in `tests/` run with bats; where it is
-missing, `PATH="$(.github/standard/bin/install-tools bats):$PATH"` installs it and puts it on
-`PATH`. Before every pull request, on a PC with the app, run all three suites and validate the
-mod from the repository root:
+Three test suites cover the mod:
+
+| Suite | Runs with | Where it runs |
+|---|---|---|
+| The plugin tests | `claude plugin test .`, the Claude app's test runner | only on a PC with the app: GitHub's runners do not have it |
+| The helper's tests, `server/*.test.mjs` | `node --test server/*.test.mjs` (`claude plugin test` does not run them) | here and in CI |
+| The tests in `tests/` | `bats tests/` | here and in CI |
+
+Where bats is missing, `PATH="$(.github/standard/bin/install-tools bats):$PATH"` installs it and
+puts it on `PATH`.
+
+Before every pull request, on a PC with the app, run all three suites and validate the mod from
+the repository root:
 
 ```sh
-ci/test-counts
-claude plugin validate .
+ci/test-counts && claude plugin validate .
 ```
 
-`ci/test-counts` runs `claude plugin test .`, `node --test server/*.test.mjs` and `bats tests/`
-one after the other, with `claude` from `CLAUDE_BIN` or else from `PATH`. It fails when a test
-fails or is skipped. Paste its last three lines, its only output on stdout, into the pull
-request's text. When a review fix adds a commit, run it again and give the lines for the final
-commit. CI's `test` stage checks the lines with `ci/pr-counts`: each is there once, no test
-failed, and they name the pull request's latest commit. So after a review fix: commit, run
-`ci/test-counts`, edit the text, then push. A push before the edit gives one red run until the
-edit's run replaces it. A browser "Re-run" reads the old text, so only an edit or a push clears
-a red check.
+`ci/test-counts` runs the three suites one after the other, with `claude` from `CLAUDE_BIN` or else
+from `PATH`. It fails when a test fails or is skipped. Its last three lines, its only output on
+stdout, go into the pull request's text. When a review fix adds a commit, run it again and give
+the lines for the final commit.
 
-Once the pull request exists, `ci/test-counts --pr N`, with N its number, does the edit: after a
-green run it checks the new text with `pr-text` and writes the lines into it with `gh`, in place
-of the old lines or in a section of their own above the "Generated with" line. Then push. It
-edits nothing and exits 3, saying why, when the run had uncommitted changes, the pull request is
-not open or not on the branch checked out here, the text gives a line twice or only some of them,
-`gh` is missing or cannot read the pull request, or `pr-text` refuses the new text; paste the
-printed lines by hand then.
+CI's `test` stage checks those lines with `ci/pr-counts`:
 
-CI's `test` stage (`ci/test`, the one stage in `CI_STAGES`) runs the helper's tests and the bats
-tests again. CI also runs the standard's checks, the privacy rules and the secret scan; run the
-standard's checks here too, so that a problem shows before the push:
+- each line is there once;
+- no test failed;
+- they name the pull request's latest commit.
+
+So after a review fix: commit, run `ci/test-counts`, edit the text, then push. A push before the
+edit gives one red run until the edit's run replaces it. A browser "Re-run" reads the old text, so
+only an edit or a push clears a red check.
+
+Once the pull request exists, `ci/test-counts --pr N`, with N its number, does the edit after a
+green run. It checks the new text with `pr-text`. Then it writes the lines into the text with
+`gh`, in place of the old lines or in a section of their own above the "Generated with" line. Then
+push. It edits nothing and exits 3, saying why, when:
+
+- the run had uncommitted changes;
+- the pull request is not open, or not on the branch checked out here;
+- the text gives a line twice, or only some of them;
+- `gh` is missing or cannot read the pull request;
+- `pr-text` refuses the new text.
+
+Paste the printed lines by hand then.
+
+CI's `test` stage is `ci/test`, the one stage in `CI_STAGES`. CI also runs the standard's checks,
+the privacy rules and the secret scan. Run the standard's checks here too, so that a problem shows
+before the push:
 
 ```sh
 sh .github/standard/bin/standard-check --local
@@ -176,22 +192,35 @@ sh .githooks/privacy-scan --tracked
 ```
 
 A pull request that changes a release file also gets the release dry run, which builds the
-release twice and compares the builds: `VERSION`, `.gitattributes`, the config, a release hook
-in `ci/`, the standard's `release-*` tools or the `release` and `image` workflows (the
-`pull_request` paths of `release.yml`). The `release` workflow runs it on GitHub; here it runs on
-any branch, into a folder that does not exist yet:
+release twice and compares the builds. The release files are the `pull_request` paths of
+`release.yml`:
+
+- `VERSION`, `.gitattributes` and the config;
+- a release hook in `ci/`;
+- the standard's `release-*` tools;
+- the `release` and `image` workflows.
+
+The `release` workflow runs it on GitHub. Here it runs on any branch, into a folder that does not
+exist yet:
 
 ```sh
 bash .github/standard/bin/release-build --dry-run --out FOLDER
 ```
 
-While a release waits to be published, the `test` stage also runs `ci/migration-check`. It
-fails when the release's Migration entry names no app restart although a file the app reads at
-its start changed since the last tag (`hooks/`, `server/` apart from `page.html`, `types/`,
-`tsconfig.json`, `.claude-plugin/` beyond the version; test files aside), or when it asks for a
-page reload without `server/page.html` having changed, or the other way round. It reads only the
-words "restart" and "reload", each turned down by "no" right before it ("needs no reload"), so
-write those words and no other wording for them. Run it before the release pull request:
+### The Migration entry
+
+While a release waits to be published, the `test` stage also runs `ci/migration-check`. The app
+reads these files only when it starts: `hooks/`, `server/` apart from `page.html`, `types/`,
+`tsconfig.json`, and `.claude-plugin/` beyond the version. Test files do not count. The check
+fails when:
+
+- one of them changed since the last tag, and the release's Migration entry names no app restart;
+- `server/page.html` changed, and the entry asks for no page reload;
+- `server/page.html` did not change, and the entry asks for a page reload.
+
+It reads only the words "restart" and "reload", each turned down by "no" right before it ("needs
+no reload"). Write those words and no other wording for them. Run it before the release pull
+request. It needs `jq` on `PATH`, and exits 2 without it:
 
 ```sh
 ci/migration-check
@@ -199,7 +228,7 @@ ci/migration-check
 
 Before `release-prepare`, let it print the Migration line the release needs, and put that line
 under `### Migration` in `[Unreleased]`. It compares the newest tag with HEAD and says why on
-stderr, so commit first; add any sentence the script cannot know after the line:
+stderr, so commit first. Add any sentence the script cannot know after the line:
 
 ```sh
 ci/migration-check --suggest
@@ -269,18 +298,26 @@ or deletes a published one.
 
 Releases are of the `zip` kind from 1.0.2 on. v1.0.0 and v1.0.1 were made by hand under the
 `legacy` kind, with no assets. A release `vX.Y.Z` holds two assets:
-- `orchestrator-dashboard-X.Y.Z.zip`, with the folder `orchestrator-dashboard-X.Y.Z` that holds
-  the mod as the app loads it (`.claude-plugin`, `hooks`, `server`, `types` and `tsconfig.json`,
-  as the release commit holds them) and the release manifest
-  `orchestrator-dashboard-release.json` (schema 1: name, version, tag and commit);
+
+- `orchestrator-dashboard-X.Y.Z.zip`, with the folder `orchestrator-dashboard-X.Y.Z`. That folder
+  holds:
+  - the mod as the app loads it: `.claude-plugin`, `hooks`, `server`, `types` and `tsconfig.json`,
+    as the release commit holds them;
+  - `VERSION`, from 1.1.3 on;
+  - the release manifest `orchestrator-dashboard-release.json` (schema 1: name, version, tag and
+    commit).
 - `SHA256SUMS` over the archive.
 
-`ci/release-build` packs the archive, and `ci/release-check` checks it: nothing but the mod and
-the manifest, the files the app and the helper start from, and the version in `plugin.json`.
+`ci/release-build` packs the archive, and `ci/release-check` checks it:
+
+- it holds nothing but the mod, `VERSION` and the manifest;
+- the files the app and the helper start from are there;
+- the version in `plugin.json` is the release's.
+
 The standard's `release-build` runs both, adds `SHA256SUMS` and takes the notes from the
 changelog. `.claude-plugin/plugin.json` is a `VERSION_COPY`, so `release-prepare` raises its
 version with `VERSION`, and `standard-check` fails when the two differ.
 
 The mod is installed from a published release only after `release-verify` confirms it, as the
-README's Install says; the `verify` job of the `release` workflow runs the same check when the
+README's Install says. The `verify` job of the `release` workflow runs the same check when the
 release is published.

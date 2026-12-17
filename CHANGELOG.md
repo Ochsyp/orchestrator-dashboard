@@ -6,6 +6,19 @@ All notable changes to this project are listed here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- README, CONTRIBUTING and SECURITY are shorter and plainer. The README now says how to update and
+  remove the mod, and what to do when something goes wrong.
+- The install steps changed for anyone who followed the old README:
+  - The app loads the mods in the folders that the setting `CLAUDE_CODE_PLUGIN_DIRS` names. The
+    old words "the app's mod folder" named no fixed folder. Where the mod loads now, nothing
+    changes.
+  - `release-verify` runs with `--public`, which also checks GitHub's attestation of each asset.
+  - The steps work for release 1.1.3 or later. Older releases lack `VERSION` in the archive and
+    the attestation, so their check fails.
+  - Steps 1 to 4 are one block, which stops at the first failed check.
+
 ## [1.2.1] - 2026-12-17
 
 ### Migration

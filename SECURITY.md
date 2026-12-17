@@ -12,23 +12,30 @@ then **Report a vulnerability**. Do not open a public issue.
 
 ## Trust model
 
-The mod trusts the app, the files in `.claude/orchestrator` in the user folder, and the GitHub
-CLI (`gh`) with the user's own login. It guards against other web pages reaching the dashboard:
-- the helper serves the page on `127.0.0.1` only and answers only requests whose host is
-  `127.0.0.1` or `localhost` with its own port;
-- posting a board needs a token that only the mod gets, and a click on the page needs a second
-  token that the page reads from the board; other websites cannot read the board, so they cannot
-  click; both tokens are new at every start;
-- the page runs under a content security policy that allows only its own inline code and
-  requests back to the helper.
+The mod trusts:
+
+- the app;
+- the files in `.claude/orchestrator` in the user folder;
+- the GitHub CLI (`gh`) with the user's own login.
+
+It guards against other web pages reaching the dashboard:
+
+- The helper serves the page on `127.0.0.1` only. It answers only requests whose host is
+  `127.0.0.1` or `localhost` with its own port.
+- Posting a board needs a token that only the mod gets.
+- A click on the page needs a second token, which the page reads from the board. Other websites
+  cannot read the board, so they cannot click.
+- Both tokens are new at every start.
+- The page runs under a content security policy that allows only its own inline code and requests
+  back to the helper.
 
 A merge is pinned to the commit the page showed, so GitHub refuses it if the branch moved since.
 
 ## Known exposure
 
 Any program on the PC that runs the mod can reach the helper on `127.0.0.1`, whatever user
-account it runs under.
-It can read the board, take the click token from it and send any click the page can send:
+account it runs under. It can read the board, take the click token from it and send any click the page can send:
+
 - a merge or a publish, which the mod then runs with the user's `gh` login;
 - Run on a step, which makes the managing session type that step's stored command into the
   Terminal panel (the click names the step, never the command);
@@ -52,9 +59,13 @@ people use, do not run it.
 ## Data that stays private
 
 Everything the mod reads or writes in `.claude/orchestrator` ([README.md](README.md#dashboard)
-lists it) stays there, on the PC. Two kinds of text leave it: the alert texts above, and what the
-page hands to the managing session as a prompt, which goes wherever the app sends a session's
-prompts. The repository holds only the code and made-up test data.
+lists it) stays there, on the PC. Two kinds of text leave it:
+
+- the alert texts above;
+- what the page hands to the managing session as a prompt, which goes wherever the app sends a
+  session's prompts.
+
+The repository holds only the code and made-up test data.
 
 <!-- standard:begin automated-checks -->
 ## Automated checks
@@ -84,15 +95,20 @@ If a secret is ever committed, rotate it first, then remove it from the history.
 
 ### What runs here at present
 
-Since 2026-12-01 GitHub runs this repository's jobs: the `ci`, `secret-scan` and `release`
-workflows run as described above, `release` for each release from 1.0.2 on. The `test` stage of
-`ci` (`ci/test`) runs the helper's tests and the release hooks' tests; the mod's own tests need the
-Claude app, so they run only on the maintainer's PC ([CONTRIBUTING.md](CONTRIBUTING.md#checks)).
-The `hooks-windows` job runs the hook and privacy-scan tests on Windows. Two findings of the secret
-scan in the history, a made-up test token, are accepted in `.gitleaksignore`. Dependabot only
-watches the versions of the GitHub Actions, with no pull requests (`open-pull-requests-limit: 0`);
-its alerts and security updates are on, though the mod has no package dependencies for them to
-watch.
+Since 2026-12-01 GitHub runs this repository's jobs:
+
+- The `ci`, `secret-scan` and `release` workflows run as described above, `release` for each
+  release from 1.0.2 on.
+- The `test` stage of `ci` (`ci/test`) runs the helper's tests, the bats tests in `tests/` and
+  `ci/migration-check`.
+- The mod's own tests need the Claude app, so they run only on the maintainer's PC
+  ([CONTRIBUTING.md](https://github.com/Ochsyp/orchestrator-dashboard/blob/main/CONTRIBUTING.md#checks)).
+- The `hooks-windows` job runs the hook and privacy-scan tests on Windows.
+- Two findings of the secret scan in the history, a made-up test token, are accepted in
+  `.gitleaksignore`.
+- Dependabot only watches the versions of the GitHub Actions, with no pull requests
+  (`open-pull-requests-limit: 0`). Its alerts and security updates are on, though the mod has no
+  package dependencies for them to watch.
 
 <!-- Under SEAL=yes the block sealed-releases follows here: tools/sync --init adds its markers,
 and a repository that sets SEAL=yes later adds them here first. -->
