@@ -160,80 +160,16 @@ test('the longest answer a click may carry gets through, whatever characters it 
   }
 })
 
-test('Copy puts a command on the clipboard through the helper, with the action token only', async t => {
-  // A stand-in for clip.exe: it writes what it is given to a file.
-  const taken = join(tmpdir(), `dashboard-copy-${process.pid}-${Date.now()}.txt`)
-  const standIn = [
-    process.execPath,
-    '-e',
-    "let s='';process.stdin.on('data',d=>{s+=d}).on('end',()=>require('fs').writeFileSync(process.argv[1],s))",
-    taken,
-  ]
-  const helper = start(['--clip', JSON.stringify(standIn)])
+test('the helper puts nothing on the clipboard: Copy is the browser\'s alone', async t => {
+  const helper = start()
   t.after(() => helper.child.kill())
-  t.after(() => rm(taken, { force: true }))
-  const { port } = await ready(helper)
-  const { actionToken } = JSON.parse((await ask(port, { path: '/board' })).text)
-  const copy = (text, headers = { 'x-dashboard-action': actionToken }) =>
-    ask(port, { method: 'POST', path: '/copy', headers, body: JSON.stringify({ text }) })
-  const command = 'sudo git -C /opt/tool fetch --tags origin && echo "done $?"'
-
-  assert.equal((await copy(command)).status, 204)
-  // Exactly the text: no line break added, so pasting never runs it by itself.
-  assert.equal(await readFile(taken, 'utf8'), command)
-  assert.equal((await copy(command, {})).status, 403)
-  assert.equal((await ask(port, { path: '/copy' })).status, 405)
-  // One line of plain characters, as a command is; nothing else is copied.
-  // A carriage return would run a pasted line by itself; a tab or a control
-  // character has no place in a command either.
-  for (const bad of ['', 'two\nlines', 'run\rme', 'a\tb', 'x\u007f', 'café', 'x'.repeat(2001), 7]) {
-    assert.equal((await copy(bad)).status, 400)
-  }
-})
-
-test('Copy says so when the clip program is missing, fails, or never ends', async t => {
-  const code = script => [process.execPath, '-e', script]
-  const cases = [
-    ['no-such-program-for-the-dashboard'],
-    code('process.stdin.resume();process.stdin.on("end",()=>process.exit(3))'),
-    // Never ends: the helper ends it and answers within its limit.
-    code('setInterval(()=>{},1000)'),
-    'not a list',
-  ]
-  for (const standIn of cases) {
-    const helper = start(['--clip', typeof standIn === 'string' ? standIn : JSON.stringify(standIn)])
-    t.after(() => helper.child.kill())
-    const { port } = await ready(helper)
-    const { actionToken } = JSON.parse((await ask(port, { path: '/board' })).text)
-    const asked = Date.now()
-
-    const answer = await ask(port, {
-      method: 'POST', path: '/copy', headers: { 'x-dashboard-action': actionToken }, body: '{"text":"dir"}',
-    })
-    assert.equal(answer.status, 500)
-    assert.ok(Date.now() - asked < 5000)
-    // The helper itself goes on answering.
-    assert.equal((await ask(port, { path: '/board' })).status, 200)
-    helper.child.kill()
-  }
-})
-
-test('the environment cannot name the program Copy runs', async t => {
-  const taken = join(tmpdir(), `dashboard-copy-env-${process.pid}-${Date.now()}.txt`)
-  const standIn = [process.execPath, '-e', "require('fs').writeFileSync(process.argv[1],'ran')", taken]
-  // With a stand-in on the command line that copies nothing, the one from
-  // the environment must not run instead.
-  const helper = start(['--clip', 'null'], { DASHBOARD_CLIP: JSON.stringify(standIn) })
-  t.after(() => helper.child.kill())
-  t.after(() => rm(taken, { force: true }))
   const { port } = await ready(helper)
   const { actionToken } = JSON.parse((await ask(port, { path: '/board' })).text)
 
-  const answer = await ask(port, {
+  const copy = await ask(port, {
     method: 'POST', path: '/copy', headers: { 'x-dashboard-action': actionToken }, body: '{"text":"dir"}',
   })
-  assert.equal(answer.status, 500)
-  await assert.rejects(readFile(taken, 'utf8'))
+  assert.equal(copy.status, 404)
 })
 
 test('no other website can frame the page, and no answer is sniffed for another type', async t => {

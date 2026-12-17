@@ -592,3 +592,9 @@ test('the filled Merge button goes by leads, on the card and in the window, and 
   assert.equal((page.match(/merge\.leads\b/g) ?? []).length, 2)
   assert.equal((page.match(/block\.leads\b/g) ?? []).length, 2)
 })
+
+test('Copy is the browser\'s alone, and says so when the browser refuses it', () => {
+  // The helper puts nothing on the clipboard any more.
+  assert.equal(/fetch\('\/copy'/.test(page), false)
+  assert.equal(page.includes("'The browser did not copy it: press Ctrl+C'"), true)
+})
