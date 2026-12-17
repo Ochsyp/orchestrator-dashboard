@@ -6,6 +6,22 @@ All notable changes to this project are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- The managing session can mark the step in front of you as being fixed, with why. The list then
+  leaves "Needs you" for a grey line with that reason, and its Run button is off. When the fix is
+  in, the list is back and you get an alert.
+- A run that the managing session reports as good closes its step, and the list goes on to the
+  next step. A step that asks you for an answer still waits for it.
+
+### Fixed
+
+- "Needs you", the "Waiting on you" count and a card's "your turn" leave out a list while the
+  managing session runs its step. A run not reported in ten minutes brings it back with an alert.
+- The restart band said "Safe to restart now" while sessions worked. It now also reads the app's
+  session list, and reads safe only with one from after the last save, at most five minutes old.
+- A session seen at work after a restart request stays unsaved until it saves again.
+
 ## [1.1.3] - 2026-12-17
 
 ### Migration

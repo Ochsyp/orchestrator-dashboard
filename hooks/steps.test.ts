@@ -9,6 +9,8 @@ import {
   fingerprintOf,
   goList,
   guessAnswerLines,
+  isUsersTurn,
+  markFixing,
   NEEDS_ANSWER,
   openChecklist,
   pageStep,
@@ -1035,4 +1037,115 @@ test('a list of the chain that never opened, closed, keeps nothing and leaves th
   const ends = advance(gone.held, endList(first.ends, waiting, 'closed', LATER), LATER).ends
   expect(keptOf(ends)).toEqual(['c1'])
   expect(ends.map(one => one.id)).toEqual(['c1', 'c3'])
+})
+
+// --- what waits for the user now: a run going, a step being fixed ----------
+
+const RUN_LIST = { project: 'alpha', title: 'Set it up', steps: [{ text: 'Run the setup.', command: 'npm run setup' }, { text: 'Next.' }] }
+// The run list, and a second one that waits for it.
+const withWaiting = (held: Checklist[]): Checklist[] => {
+  const done = postAfter({ ...RUN_LIST, after: 'c1' }, held, REPOS, NOW, 'c2', 'q1')
+  if ('error' in done) throw new Error(done.error)
+
+  return done.held
+}
+
+test('a run the session reports as good closes its step, and the list goes on', () => {
+  const start = opened(RUN_LIST)
+  const good = runResult(start, 'c1', 1, { exitCode: null, tail: ['Setup done.'], worked: true }, NOW)
+
+  expect(states(good)).toEqual(['done', 'current'])
+  expect(good[0]?.steps[0]?.result).toEqual({ exitCode: null, tail: ['Setup done.'], at: NOW })
+  // Not good, or not said: the step stays for the user to judge, as before.
+  expect(states(runResult(start, 'c1', 1, { exitCode: null, tail: ['Error'], worked: false }, NOW))).toEqual(['current', 'waiting'])
+  expect(states(runResult(start, 'c1', 1, { exitCode: null, tail: ['?'] }, NOW))).toEqual(['current', 'waiting'])
+})
+
+test('a good run does not close a step that asks the user for an answer', () => {
+  const start = opened({ project: 'alpha', title: 'Run it', steps: [{ text: 'Run the tests.', command: 'npm test', asks: 'the last line it printed' }, { text: 'Next.' }] })
+
+  expect(states(runResult(start, 'c1', 1, { exitCode: null, tail: ['12 passed'], worked: true }, NOW))).toEqual(['current', 'waiting'])
+})
+
+test('the step in front of the user can be marked as being fixed, which turns its Run off, and the fix takes the mark away', () => {
+  const start = opened(RUN_LIST)
+  const marked = markFixing({ id: 'c1', step: 1, fixing: '  The setup script   is broken; ' + 'x'.repeat(10) }, start, NOW)
+  if ('error' in marked) throw new Error(marked.error)
+
+  expect(marked.held[0]?.steps[0]?.fixing).toEqual({ text: 'The setup script is broken; xxxxxxxxxx', at: NOW })
+  expect(marked.isFixed).toBe(false)
+  expect(marked.answer).toBe(
+    'Recorded: step 1 of "Set it up" is being fixed. It is off the user\'s list and its Run button is off until you report the fix with fixed.',
+  )
+  expect(runCheck(marked.held, { checklist: 'c1', step: 1, fingerprint: print(marked.held, 1) }, new Set())).toEqual({
+    error: 'That step is being fixed (The setup script is broken; xxxxxxxxxx): Run is off until the fix is in.',
+  })
+  // It survives a restart of the dashboard.
+  expect(restoreChecklists(marked.held, null, 1).held[0]?.steps[0]?.fixing).toEqual(marked.held[0]?.steps[0]?.fixing)
+
+  const fixed = markFixing({ id: 'c1', step: 1, fixed: 'The script is fixed in pull request 3.' }, marked.held, NOW + 5)
+  if ('error' in fixed) throw new Error(fixed.error)
+  expect(fixed.held[0]?.steps[0]?.fixing).toBe(undefined)
+  expect(fixed.held[0]?.steps[0]?.note).toBe('Fixed: The script is fixed in pull request 3.')
+  expect(fixed.isFixed).toBe(true)
+  expect(fixed.answer).toBe('Recorded: step 1 of "Set it up" is fixed. The user is alerted that it waits for them again.')
+  expect('command' in runCheck(fixed.held, { checklist: 'c1', step: 1, fingerprint: print(fixed.held, 1) }, new Set())).toBe(true)
+})
+
+test('a step the user said did not work is in front again once it is fixed', () => {
+  const start = opened(RUN_LIST)
+  const failed = pageStep(start, { checklist: 'c1', step: 1, action: 'failed', note: 'It hangs.' }, NOW)
+  if ('error' in failed) throw new Error(failed.error)
+  const marked = markFixing({ id: 'c1', step: 1, fixing: 'It hangs on the proxy.' }, failed.held, NOW + 1)
+  if ('error' in marked) throw new Error(marked.error)
+  const fixed = markFixing({ id: 'c1', step: 1, fixed: 'The proxy is set.' }, marked.held, NOW + 2)
+  if ('error' in fixed) throw new Error(fixed.error)
+
+  expect(states(fixed.held)).toEqual(['current', 'waiting'])
+})
+
+test('a fixing mark is refused when it does not fit', () => {
+  const start = opened(RUN_LIST)
+  const refused = (input: Record<string, unknown>, held = start) => {
+    const done = markFixing(input, held, NOW)
+    return 'error' in done ? done.error : 'taken'
+  }
+
+  expect(refused({ id: 'c9', step: 1, fixing: 'x' })).toBe('No open checklist "c9".')
+  expect(refused({ id: 'c1', step: 5, fixing: 'x' })).toBe('"Set it up" has steps 1 to 2.')
+  expect(refused({ id: 'c1', step: 2, fixing: 'x' })).toBe(
+    'Step 2 is not the step in front of the user: only that one can be marked as being fixed.',
+  )
+  expect(refused({ id: 'c1', step: 1, fixing: '  ' })).toBe('"fixing" is why the step is being fixed, one line of at most 200 characters.')
+  expect(refused({ id: 'c1', step: 1, fixing: 'x'.repeat(201) })).toBe('"fixing" is why the step is being fixed, one line of at most 200 characters.')
+  expect(refused({ id: 'c1', step: 1, fixing: 'a', fixed: 'b' })).toBe('Give fixing or fixed, not both.')
+  expect(refused({ id: 'c1', step: 1, fixed: 'Done.' })).toBe('Step 1 of "Set it up" is not marked as being fixed.')
+  expect(refused({ id: 'c1', step: 1, fixed: 7 })).toBe('"fixed" is what was fixed, one line of at most 200 characters.')
+  expect(refused({ id: 'c2', step: 1, fixing: 'x' }, withWaiting(start))).toBe('That list waits for list 1 and cannot be worked yet.')
+})
+
+test('a step that is finished loses its fixing mark', () => {
+  const start = opened(RUN_LIST)
+  const marked = markFixing({ id: 'c1', step: 1, fixing: 'Broken.' }, start, NOW)
+  if ('error' in marked) throw new Error(marked.error)
+  const skipped = updateStep({ id: 'c1', step: 1, state: 'skipped' }, marked.held, NOW + 1)
+  if ('error' in skipped) throw new Error(skipped.error)
+
+  expect(skipped.held[0]?.steps[0]?.fixing).toBe(undefined)
+})
+
+test('a list is the user\'s turn only while no run of its step is asked for or going and the step is not being fixed', () => {
+  const start = opened(RUN_LIST)
+  const [list] = start
+  if (list === undefined) throw new Error('no list')
+  const marked = markFixing({ id: 'c1', step: 1, fixing: 'Broken.' }, start, NOW)
+  if ('error' in marked) throw new Error(marked.error)
+
+  expect(isUsersTurn(list, [])).toBe(true)
+  expect(isUsersTurn(list, ['c1:1'])).toBe(false)
+  // A run of another list, or of a step that is no longer in front, does not count.
+  expect(isUsersTurn(list, ['c2:1', 'c1:2'])).toBe(true)
+  expect(marked.held[0] && isUsersTurn(marked.held[0], [])).toBe(false)
+  const waiting = withWaiting(start)[1]
+  expect(waiting && isUsersTurn(waiting, [])).toBe(false)
 })

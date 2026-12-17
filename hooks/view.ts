@@ -34,10 +34,10 @@ import { isNews } from './files'
 import { MISSES_SAID } from './plan'
 import { isOnlyUnchecked, saysReadyToMerge, WAITS_FOR } from './ready'
 import { requestWords } from './requests'
-import { restartBand } from './restart'
+import { restartBand, restartFactsOf } from './restart'
 import type { RestartBand } from './restart'
 import { SESSIONS_STALE_MS, sessionsOf, straySessions } from './sessions'
-import { activeIndex, fingerprintOf, guessAnswerLines, waitOf, waitWords } from './steps'
+import { activeIndex, fingerprintOf, guessAnswerLines, isUsersTurn, waitOf, waitWords } from './steps'
 
 export type Tone = 'plain' | 'dim' | 'accent' | 'good' | 'warn' | 'bad'
 export type Tile = { label: string; value: string; sub: string; tone: Tone }
@@ -445,6 +445,8 @@ export type StepsCard = {
     cannotUndo: boolean
     isActive: boolean
     isRunning: boolean
+    // Why a session fixes this step, while it does; Run is off then.
+    fixing: string | null
     result: { title: string; tail: string[]; age: string } | null
   }[]
 }
@@ -711,6 +713,26 @@ const standingLines = (board: Dashboard): string[] =>
 // each, oldest first; it is not the user's to do, so it is never counted.
 const heldOf = (board: Dashboard, nowMs: number): HeldLine[] => {
   const found: { line: HeldLine; since: number | null }[] = []
+  // A list whose step a session fixes: not the user's to do until the fix
+  // is in, which alerts them.
+  for (const list of workableLists(board)) {
+    const active = activeIndex(list)
+    const fixing = list.steps[active]?.fixing
+    if (fixing === undefined) continue
+
+    const place = chainPlace(board, list)
+    found.push({
+      line: {
+        key: `fixing:${list.id}`,
+        label: 'Being fixed',
+        project: list.project,
+        text: `${place === null ? '' : `${place}: `}${list.title} · step ${active + 1} of ${list.steps.length}: ${fixing.text}`,
+        age: `marked ${age(fixing.at, nowMs)}`,
+        open: { project: list.project, at: `steps:${list.id}` },
+      },
+      since: fixing.at,
+    })
+  }
   const shown = new Set<string>()
   for (const list of waitingLists(board)) {
     const wait = waitOn(board, list)
@@ -783,7 +805,10 @@ export const needsOf = (board: Dashboard, nowMs: number): NeedRow[] => {
     found.push({ row: { ...row, holds: holdsOf(row.project) }, since })
   }
 
-  for (const list of workableLists(board)) {
+  // A list whose step the orchestrator runs, or one being fixed, is not the
+  // user's to do now: the first is on its card as running, the second is a
+  // grey line (heldOf).
+  for (const list of workableLists(board).filter(one => isUsersTurn(one, board.running ?? []))) {
     const active = activeIndex(list)
     const step = list.steps[active]
     const place = chainPlace(board, list)
@@ -1367,7 +1392,12 @@ const waitsOf = (board: Dashboard, repo: string, nowMs: number): WaitRow[] => {
       row: {
         key: `steps:${list.id}`,
         kind: 'steps',
-        label: 'Your steps',
+        label:
+          step?.fixing !== undefined
+            ? 'Being fixed'
+            : isUsersTurn(list, board.running ?? [])
+              ? 'Your steps'
+              : 'Running',
         // The step's own text stands once, on the card under this row.
         text: step === undefined ? list.title : `${list.title} · step ${active + 1} of ${list.steps.length}`,
         age: listAge(list, nowMs),
@@ -1882,6 +1912,7 @@ const handWorkOf = (board: Dashboard, nowMs: number, lean: Lean): StepsCard[] =>
         cannotUndo: step.cannotUndo === true,
         isActive: index === active,
         isRunning: (board.running ?? []).includes(`${list.id}:${index + 1}`),
+        fixing: step.fixing?.text ?? null,
         result:
           step.result === undefined
             ? null
@@ -1896,17 +1927,14 @@ const handWorkOf = (board: Dashboard, nowMs: number, lean: Lean): StepsCard[] =>
 
 // The restart band. Once the app has come back it only lists what each
 // project said when it saved, until the orchestrator closes the request.
-const restartOf = (board: Dashboard): View['restart'] => {
+const restartOf = (board: Dashboard, nowMs: number): View['restart'] => {
   const isOver = board.restart?.restartedAt !== undefined
   // While the request is open, a project that works now counts too, also
-  // one that started after the click.
-  const working = isOver
-    ? []
-    : board.rows
-        // Reported as working by the orchestrator, not merely read off GitHub.
-        .filter(row => row.status.state === 'working' && row.statusAt !== null)
-        .map(row => row.repo)
-  const band = restartBand(board.restart ?? null, working)
+  // one that started after the click or again after it saved. Working is
+  // what the orchestrator reported or the app's session list shows, not
+  // what GitHub shows. Once the app is back, nobody is asked any more.
+  const facts = restartFactsOf(board, nowMs)
+  const band = restartBand(board.restart ?? null, isOver ? { ...facts, repos: [], reports: {}, sessions: null } : facts)
   if (band === null) return null
 
 
@@ -1996,7 +2024,7 @@ export const boardView = (board: Dashboard | null, nowMs: number, lean: Lean = 0
     cards: board.rows.map((row, index) => cardOf(row, nowMs, index, board, lean)),
     steps: handWorkOf(board, nowMs, lean),
     queued: queuedOf(board),
-    restart: restartOf(board),
+    restart: restartOf(board, nowMs),
     proposals: [...(board.proposals ?? [])]
       .sort((a, b) => a.askedAt - b.askedAt)
       .map(one => ({

@@ -285,6 +285,9 @@ export type HandStep = {
   // Set when the orchestrator could not read that run's result (it shows in
   // another window): the step still waits for the user's typed answer.
   keepAsks?: true
+  // Set while a session fixes what keeps the step from working, with why
+  // and since when: the step is then not the user's to do, and Run is off.
+  fixing?: { text: string; at: number }
 }
 export type Checklist = {
   id: string

@@ -101,7 +101,7 @@ import {
   trimRequests,
   unmade,
 } from './requests'
-import { askRestart, markRestart, restartBand, restoreRestart } from './restart'
+import { RESTART_LIST_MS, askRestart, markRestart, noteRestartWork, restartBand, restartFactsOf, restoreRestart, workingAtClick } from './restart'
 import { keepRecent } from './slots'
 import {
   START_TRIES,
@@ -118,6 +118,7 @@ import {
   closeChecklist,
   endList,
   goList,
+  markFixing,
   NEEDS_ANSWER,
   nextWords,
   openChecklist,
@@ -749,6 +750,15 @@ const publish = async (
   // A plan that cannot be used keeps the last good board with the error on
   // it, for as long as the plan stays broken.
   mine.board = mine.planError === null ? built : keepLast(built ?? mine.board, mine.planError)
+  // A project seen at work while a restart request is open stays asked
+  // until it is marked again, also when a later list shows it idle.
+  const noted = noteRestartWork(mine.restart, restartFactsOf(mine.board, now))
+  if (noted !== mine.restart && noted !== null) {
+    mine.restart = noted
+    if (mine.board !== null) mine.board = { ...mine.board, restart: noted }
+    await $.store.set('restart', noted).catch(() => {})
+    if (live !== mine) return
+  }
   // The moment each shown pull request first reads ready is kept for the
   // numbers of its step. The board that is built next carries it. A part
   // that is only missing forgets nothing: after a start the changelog is
@@ -1542,9 +1552,13 @@ const refresh = async ($: EngineInterface, mine: Live, isUrgent = false): Promis
       await loadProject($, mine, project.repo)
       if (live !== mine) return
     }
-    giveUpRuns(mine, await $.clock.now())
+    const givenUp = giveUpRuns(mine, await $.clock.now())
     if (live !== mine) return
     await publish($, mine)
+    for (const run of givenUp) {
+      if (live !== mine) return
+      await alert($, mine, run.text, 'Your steps', run.project)
+    }
     // Not awaited: the session takes a prompt only once it is idle, and a
     // refresh that waited for that would leave the board stale for as long
     // as the session works. One hand-over at a time.
@@ -1594,7 +1608,7 @@ const setPriority = async (
     value === 'auto' ? without(mine.priorities, repo) : { ...mine.priorities, [repo]: value }
   // Hold also stops: a working session is saved and stopped by the
   // orchestrator, which is told here.
-  const held = holdProject(mine.holds, repo, value, workingNow(mine).includes(repo), now)
+  const held = holdProject(mine.holds, repo, value, reportedWorking(mine).includes(repo), now)
   mine.holds = held.holds
   // What an earlier hold message left is about a hold that has changed now.
   dropProblems(mine, HOLD_NOT_TAKEN)
@@ -1608,10 +1622,25 @@ const setPriority = async (
 // Only a project the orchestrator reported as working has a session to
 // save. A row that reads "working" by GitHub alone (a pull request that is
 // not ready yet) has nobody to ask.
-const workingNow = (mine: Live): string[] =>
+// The projects the orchestrator reported as working: a hold tells them.
+const reportedWorking = (mine: Live): string[] =>
   (mine.board?.rows ?? [])
     .filter(row => row.status.state === 'working' && row.statusAt !== null)
     .map(row => row.repo)
+// The projects that work now, by the rule of their cards' badges: the
+// orchestrator's report, or the app's session list while it is fresh.
+const workingNow = (mine: Live, now: number): string[] => workingAtClick(restartFactsOf(mine.board, now))
+// Whether the restart band reads safe now, from the board as last built.
+// Once the app has come back there is nothing left to be safe for.
+const isRestartSafe = (mine: Live, now: number): boolean =>
+  mine.restart?.restartedAt === undefined && restartBand(mine.restart, restartFactsOf(mine.board, now))?.isSafe === true
+// The user is alerted when the band turns safe: after the last mark, or
+// after the session list that comes after it. Once, not with every list.
+const alertIfSafe = async ($: EngineInterface, mine: Live, wasSafe: boolean): Promise<void> => {
+  if (wasSafe || !isRestartSafe(mine, await $.clock.now())) return
+
+  await alert($, mine, 'Every working session has saved or stopped, and the session list shows none working.', 'Safe to restart now')
+}
 
 const HOLD_NOT_TAKEN =
   'The session did not take the message about the hold. It reads the hold with its next look at the queue.'
@@ -1634,7 +1663,7 @@ const holdAllClick = async ($: EngineInterface, mine: Live, isOn: boolean): Prom
   if (live !== mine) return
 
   const onHold = Object.keys(mine.priorities).filter(repo => mine.priorities[repo] === 'hold')
-  const changed = holdAll(mine.holds, isOn, workingNow(mine), onHold, now)
+  const changed = holdAll(mine.holds, isOn, reportedWorking(mine), onHold, now)
   if (changed === null) return
 
   mine.holds = changed.holds
@@ -2012,7 +2041,7 @@ const runClick = async (
     '--- command ---',
     check.command,
     '--- end ---',
-    `Tab title: ${JSON.stringify(check.title)}. Then read the tab and report with the steps tool: id ${click.checklist}, step ${click.step}, and ran (its last lines) or notRun (why not).`,
+    `Tab title: ${JSON.stringify(check.title)}. Then read the tab and report with the steps tool: id ${click.checklist}, step ${click.step}, and ran (its last lines) with worked true when they show that it did what the step says, or notRun (why not).`,
   ])
   if (isTold) return
 
@@ -2033,7 +2062,8 @@ const noReportText = (title: string, step: string | number): string =>
 // asks first, and is told not to type. A run that had started may have
 // typed its line, so its report is still taken until half an hour after the
 // click; the step itself is back in the user's hands meanwhile.
-const giveUpRuns = (mine: Live, now: number): void => {
+const giveUpRuns = (mine: Live, now: number): { project: string; text: string }[] => {
+  const givenUp: { project: string; text: string }[] = []
   mine.lateRuns = Object.fromEntries(
     Object.entries(mine.lateRuns).filter(([, askedAt]) => now - askedAt < RUN_LATE_MS),
   )
@@ -2041,8 +2071,16 @@ const giveUpRuns = (mine: Live, now: number): void => {
     if (now - (run.startedAt ?? run.askedAt) < RUN_GIVEN_UP_MS) continue
 
     const [id, step] = key.split(':')
-    const title = mine.checklists.find(one => one.id === id)?.title ?? id
+    const list = mine.checklists.find(one => one.id === id)
+    const title = list?.title ?? id
     mine.running = without(mine.running, key)
+    // The list left "Needs you" at the click and comes back now: the user
+    // is told, as nobody else will.
+    const project = list?.project ?? id ?? ''
+    givenUp.push({
+      project,
+      text: `${project}: "${title}", step ${step}: the run was not reported. Look at the Terminal panel, or click Run again.`,
+    })
     if (run.startedAt !== null && now - run.askedAt < RUN_LATE_MS) {
       mine.lateRuns = { ...mine.lateRuns, [key]: run.askedAt }
     }
@@ -2053,6 +2091,8 @@ const giveUpRuns = (mine: Live, now: number): void => {
         : `${noReportText(title ?? '', step ?? '')} Look at the Terminal panel; run it again if it did not run.`,
     )
   }
+
+  return givenUp
 }
 
 // Set when this process took a restart request. A request found in the
@@ -2081,7 +2121,7 @@ const restartClick = async (
 
     return
   }
-  const working = workingNow(mine)
+  const working = workingNow(mine, now)
   const asked = askRestart(mine.restart, working, now)
   if (!asked.isNew) return
 
@@ -2116,7 +2156,7 @@ const restartClick = async (
   const isHanded = await tell($, [
     'Dashboard: the user asks to restart the Claude app from the dashboard page.',
     `Working now: ${working.join(', ') || 'none'}.`,
-    'Ask each working session to commit and push what is whole, write down where it is, stop its background work and answer "saved". Mark each with the restart tool: project and saved, or stopped when it is not running. The page reads "Safe to restart now" when every one is marked.',
+    `Ask each working session to commit and push what is whole, write down where it is, stop its background work and answer "saved". Mark each with the restart tool: project and saved, or stopped when it is not running. Then hand in the app's sessions with the sessions tool. The page reads "Safe to restart now" only when every working project is marked and a session list handed in after the last mark, at most ${RESTART_LIST_MS / 60_000} minutes old, shows none of them working.`,
   ], {
     onIn: () => quietly(markTold()),
     onRefused: refused,
@@ -3282,10 +3322,25 @@ const STEPS_SCHEMA = {
       description:
         'With id and step, after a Run click: the last lines the command printed in the Terminal panel.',
     },
+    worked: {
+      type: 'boolean',
+      description:
+        'With ran: true only when the lines you read show that the command did what the step says (it printed what the step expects, or ended without an error); the step is then done and the list goes on, unless the step asks the user for an answer. false, or leave it out, when it failed or you cannot tell: the step stays for the user. Never with keepAsks.',
+    },
     keepAsks: {
       type: 'boolean',
       description:
         'With ran: true when you could not read the result (it shows in another window), so a step with asks keeps its answer box.',
+    },
+    fixing: {
+      type: 'string',
+      description:
+        'With id and step: use it as soon as the step in front of the user cannot work until a session fixes something, such as after the user said it did not work or a run showed a fault in the command or the code. One line on why, at most 200 characters. The list then leaves "Needs you" for a grey line with that reason and its Run button is off. Not for a fault the user can fix by doing the step again.',
+    },
+    fixed: {
+      type: 'string',
+      description:
+        'With id and step: use it when the fix of a step marked with fixing is in (pushed, merged or installed, whatever the step needs). One line on what was fixed, at most 200 characters; it becomes the step\'s note. The list is back in "Needs you" with Run on, and the user is alerted.',
     },
     notRun: {
       type: 'string',
@@ -3614,14 +3669,14 @@ const start = async ($: EngineInterface, isAppStart = false): Promise<void> => {
   await $.tool.register({
     name: 'steps',
     description:
-      'Give the user hand work on the dashboard, one step at a time: post a checklist (project, title, steps), post a saved one again (project, fromSaved), post lists that must be done in order (chain and lists, or one list with after), open a waiting list (id, go), read back a chain or a list with what the user answered (id, read), change a step (id, step, state or note), report what a Run click left (id, step, ran or notRun), or close a checklist (id, close). A step with a command gets a Run button; the command is shown and typed exactly as given. Lists that wait show greyed and cannot be worked.',
+      'Give the user hand work on the dashboard, one step at a time: post a checklist (project, title, steps), post a saved one again (project, fromSaved), post lists that must be done in order (chain and lists, or one list with after), open a waiting list (id, go), read back a chain or a list with what the user answered (id, read), change a step (id, step, state or note), report what a Run click left (id, step, ran with worked, or notRun), mark the step in front of the user as being fixed while a session repairs it (id, step, fixing) and report the repair (id, step, fixed), or close a checklist (id, close). A step with a command gets a Run button; the command is shown and typed exactly as given. Lists that wait show greyed and cannot be worked.',
     inputSchema: STEPS_SCHEMA,
     isDeferred: false,
   })
   await $.tool.register({
     name: 'restart',
     description:
-      'After the user asked on the dashboard to restart the app: mark one project as saved or stopped, with a line on where it stands. The page reads "Safe to restart now" when every working project is marked. After the restart, close the request with done.',
+      `After the user asked on the dashboard to restart the app: mark one project as saved or stopped, with a line on where it stands. When all are marked, hand in the app's sessions with the sessions tool: the page reads "Safe to restart now" only when every working project is marked and a session list handed in after the last mark, at most ${RESTART_LIST_MS / 60_000} minutes old, shows none of them working. A project that works again after its mark (the app can wake a session by itself) must be marked again. After the restart, close the request with done.`,
     inputSchema: RESTART_SCHEMA,
     isDeferred: false,
   })
@@ -4009,7 +4064,11 @@ export const register: Register = on => {
         return { result: `Checklist ${list.id} is open now: "${list.title}".` }
       }
 
-      if (input.starting === true || input.ran !== undefined || input.notRun !== undefined) {
+      const isRunReport = input.starting === true || input.ran !== undefined || input.notRun !== undefined
+      if (isRunReport && (input.fixing !== undefined || input.fixed !== undefined)) {
+        return { deny: 'fixing and fixed go in a call of their own, not with starting, ran or notRun. Nothing was recorded.' }
+      }
+      if (isRunReport) {
         // Only a run the user asked for with a click, and that is still
         // wanted, can be started or reported on.
         const key = `${String(input.id)}:${String(input.step)}`
@@ -4097,16 +4156,61 @@ export const register: Register = on => {
         if (tail === null) {
           return { deny: 'ran is the last lines the command printed: a list of lines, or one text.' }
         }
+        if (input.worked !== undefined && typeof input.worked !== 'boolean') {
+          return { deny: 'worked is true or false. Nothing was recorded.' }
+        }
         const keepAsks = input.keepAsks === true
-        mine.checklists = runResult(mine.checklists, list.id, step, { exitCode: null, tail, keepAsks }, now)
+        if (input.worked === true && keepAsks) {
+          return {
+            deny: 'worked does not go with keepAsks: with keepAsks you could not read the result, so you cannot say it worked. Nothing was recorded.',
+          }
+        }
+        mine.checklists = runResult(
+          mine.checklists,
+          list.id,
+          step,
+          { exitCode: null, tail, keepAsks, worked: input.worked === true },
+          now,
+        )
         takeLate()
         mine.running = without(mine.running, key)
-        await remember($, mine, list.project, 'note', `Ran for you: step ${step} of "${list.title}"`, now)
-        await afterChange()
+        const isClosed = mine.checklists.find(one => one.id === list.id)?.steps[step - 1]?.state === 'done'
+        await remember($, mine, list.project, 'note', `Ran for you: step ${step} of "${list.title}"${isClosed ? ', and it worked' : ''}`, now)
+        const settled = await afterChange()
+        if (isClosed) {
+          const isFinished = settled.finished.some(one => one.id === list.id)
+
+          return {
+            result: `Recorded: the output is on step ${step} of "${list.title}". The run did what the step says, so the step is done.${isFinished ? ' The checklist is finished.' : ''}`,
+          }
+        }
 
         return {
           result: `Recorded: the output is on step ${step} of "${list.title}". The user ${keepAsks ? 'types the answer and marks' : 'marks'} it done.`,
         }
+      }
+
+      if (input.fixing !== undefined || input.fixed !== undefined) {
+        const marked = markFixing(input, mine.checklists, now)
+        if ('error' in marked) return { deny: marked.error }
+
+        mine.checklists = marked.held
+        const list = marked.list
+        const fix = marked.list.steps[Number(input.step) - 1]
+        const said = marked.isFixed ? String(fix?.note ?? '').replace(/^Fixed: /, '') : (fix?.fixing?.text ?? '')
+        await remember(
+          $,
+          mine,
+          list.project,
+          'note',
+          `${marked.isFixed ? 'Fixed' : 'Being fixed'}: step ${String(input.step)} of "${list.title}": ${said}`,
+          now,
+        )
+        await afterChange()
+        // The list waits for the user again: they are told, as when it opened.
+        if (marked.isFixed) await alert($, mine, `${list.project}: ${list.title} is fixed: ${said}`, 'Your steps', list.project)
+
+        return { result: marked.answer }
       }
 
       if (input.id !== undefined) {
@@ -4208,17 +4312,11 @@ export const register: Register = on => {
       )
       if ('error' in marked) return { deny: marked.error }
 
+      const wasSafe = isRestartSafe(mine, now)
       mine.restart = marked.held
       await $.store.set('restart', mine.restart)
       await publish($, mine)
-      if (restartBand(mine.restart)?.isSafe === true) {
-        await alert(
-          $,
-          mine,
-          'Every working session has saved or stopped.',
-          'Safe to restart now',
-        )
-      }
+      await alertIfSafe($, mine, wasSafe)
 
       return { result: marked.answer }
     }).catch(($, e, next) => (next.called ? next(e) : { deny: FAILED_CALL }))
@@ -4233,13 +4331,15 @@ export const register: Register = on => {
       const plan = await planFor($, mine)
       if ('error' in plan) return { deny: plan.error }
 
+      const now = await $.clock.now()
       const taken = takeSessions(
         e as Record<string, unknown>,
         plan.projects.map(project => project.repo),
-        await $.clock.now(),
+        now,
       )
       if ('error' in taken) return { deny: taken.error }
 
+      const wasSafe = isRestartSafe(mine, now)
       mine.sessions = taken.held
       // The page shows the list whether or not it could be stored. Unstored,
       // a restart brings back the list stored before it, and the answer
@@ -4249,6 +4349,7 @@ export const register: Register = on => {
         () => false,
       )
       await publish($, mine).catch(() => {})
+      await alertIfSafe($, mine, wasSafe)
 
       return {
         result: isStored

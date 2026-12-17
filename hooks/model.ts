@@ -62,6 +62,7 @@ import {
 import { SESSIONS_STALE_MS, sessionsOf } from './sessions'
 import { slotsOf } from './slots'
 import { addTokens, entryStats, phaseStats, totalsOf, weekLine, weekNumbers, weekTile, weeksOf } from './stats'
+import { isUsersTurn } from './steps'
 import { isObject } from './util'
 
 export type { Dashboard, Note, Override, Row } from '../types'
@@ -324,7 +325,10 @@ export const buildDashboard = (input: {
   // Only a list that can be worked is the user's turn; one that waits for
   // another list is a wait, like a step that waits for another project.
   const openLists = (input.checklists ?? []).filter(list => list.closedAt === null)
-  const withSteps = new Set(openLists.filter(list => list.after === undefined).map(list => list.project))
+  // Nor is one whose step the orchestrator runs now, or a session fixes.
+  const withSteps = new Set(
+    openLists.filter(list => isUsersTurn(list, input.running ?? [])).map(list => list.project),
+  )
   const withWaitingSteps = new Set(openLists.filter(list => list.after !== undefined).map(list => list.project))
   const listed = input.sessions ?? null
   const isListFresh =

@@ -41,6 +41,7 @@ const COMMAND_CHARS = /^[\x20-\x7E]+$/
 const SETTABLE: readonly string[] = ['waiting', 'done', 'skipped', 'failed']
 const WORDS: Record<string, string> = { done: 'done', skip: 'skipped', failed: 'did not work' }
 const MAX_USER_NOTE = 500
+const MAX_FIXING = 200
 const MIN_ASKS = 3
 const MAX_ASKS = 80
 const MAX_ASKS_LINES = 20
@@ -136,6 +137,14 @@ const tidyAnswer = (text: string): string =>
 
 const isFinished = (step: HandStep): boolean => step.state === 'done' || step.state === 'skipped'
 
+const withoutFixing = (step: HandStep): HandStep => {
+  if (step.fixing === undefined) return step
+
+  const { fixing: _gone, ...rest } = step
+
+  return rest
+}
+
 // The step in front of the user: the first one neither done nor skipped.
 // -1 when the checklist is finished.
 export const activeIndex = (list: Checklist): number =>
@@ -147,7 +156,8 @@ export const activeIndex = (list: Checklist): number =>
 const settle = (list: Checklist, now: number): Checklist => {
   const active = list.steps.findIndex(step => !isFinished(step))
   const steps = list.steps.map((step, index): HandStep => {
-    if (isFinished(step)) return step
+    // A finished step has nothing left to fix.
+    if (isFinished(step)) return withoutFixing(step)
     if (index === active) return step.state === 'failed' ? step : { ...step, state: 'current' }
 
     return { ...step, state: 'waiting' }
@@ -277,6 +287,18 @@ const buildChecklist = (
 
 // A list that waits for another one cannot be worked until it opens.
 export const isWorkable = (list: Checklist): boolean => list.after === undefined
+
+// Whether the list waits for the user now: it can be worked, its step in
+// front is not being fixed, and no run of that step is asked for or going
+// (`running` holds those runs as "checklist:step").
+export const isUsersTurn = (list: Checklist, running: readonly string[]): boolean => {
+  if (!isWorkable(list)) return false
+
+  const active = activeIndex(list)
+  const step = list.steps[active]
+
+  return step === undefined || (step.fixing === undefined && !running.includes(`${list.id}:${active + 1}`))
+}
 
 // Only lists that can be worked count against a project's three.
 const isProjectFull = (held: Checklist[], project: string): boolean =>
@@ -604,6 +626,8 @@ const isStoredStep = (value: unknown): value is HandStep =>
       value.where.length <= MAX_WHERE &&
       !/[\r\n]/.test(value.where))) &&
   (value.note === undefined || typeof value.note === 'string') &&
+  (value.fixing === undefined ||
+    (isObject(value.fixing) && isLineWithin(value.fixing.text, MAX_FIXING) && typeof value.fixing.at === 'number')) &&
   (value.userNote === undefined ||
     (typeof value.userNote === 'string' &&
       value.userNote.length <= MAX_USER_NOTE &&
@@ -768,6 +792,55 @@ export const updateStep = (
   }
 }
 
+// The orchestrator marks the step in front of the user as being fixed
+// (`fixing`, why), or takes the mark off once the fix is in (`fixed`, what
+// was fixed). While it is marked the step is not the user's to do and its
+// Run is off; the fix becomes the step's note, and a step the user said did
+// not work is in front again, to be tried anew.
+export const markFixing = (
+  input: Record<string, unknown>,
+  held: Checklist[],
+  now: number,
+): { held: Checklist[]; list: Checklist; answer: string; isFixed: boolean } | { error: string } => {
+  const list = held.find(one => one.id === input.id)
+  if (list === undefined) return { error: `No open checklist "${String(input.id)}".` }
+  if (list.after !== undefined) return { error: waitingText(list, held) }
+
+  const index = typeof input.step === 'number' ? input.step - 1 : -1
+  const step = list.steps[index]
+  if (step === undefined) return { error: `"${list.title}" has steps 1 to ${list.steps.length}.` }
+  if (input.fixing !== undefined && input.fixed !== undefined) return { error: 'Give fixing or fixed, not both.' }
+
+  const isFixing = input.fixing !== undefined
+  const said = isFixing ? input.fixing : input.fixed
+  const text = typeof said === 'string' ? oneLine(said.replace(HIDDEN, '')) : ''
+  if (text === '' || text.length > MAX_FIXING) {
+    return {
+      error: `${isFixing ? '"fixing" is why the step is being fixed' : '"fixed" is what was fixed'}, one line of at most ${MAX_FIXING} characters.`,
+    }
+  }
+  const name = `step ${index + 1} of "${list.title}"`
+  if (isFixing && index !== activeIndex(list)) {
+    return { error: `Step ${index + 1} is not the step in front of the user: only that one can be marked as being fixed.` }
+  }
+  if (!isFixing && step.fixing === undefined) {
+    return { error: `Step ${index + 1} of "${list.title}" is not marked as being fixed.` }
+  }
+  const changed: HandStep = isFixing
+    ? { ...step, fixing: { text, at: now } }
+    : { ...withoutFixing(step), note: `Fixed: ${text}`, ...(step.state === 'failed' ? { state: 'current' as const } : {}) }
+  const next = settle({ ...list, steps: list.steps.map((one, at) => (at === index ? changed : one)) }, now)
+
+  return {
+    held: swap(held, next),
+    list: next,
+    isFixed: !isFixing,
+    answer: isFixing
+      ? `Recorded: ${name} is being fixed. It is off the user's list and its Run button is off until you report the fix with fixed.`
+      : `Recorded: ${name} is fixed. The user is alerted that it waits for them again.`,
+  }
+}
+
 export const closeChecklist = (
   id: unknown,
   held: Checklist[],
@@ -870,6 +943,9 @@ export const runCheck = (
   if (step.kind !== 'command' || step.command === undefined) {
     return { error: 'That step has no command to run.' }
   }
+  if (step.fixing !== undefined) {
+    return { error: `That step is being fixed (${step.fixing.text}): Run is off until the fix is in.` }
+  }
   if (step.where !== undefined) {
     return { error: `This command is not for this PC (${step.where}): copy it and run it there.` }
   }
@@ -887,14 +963,14 @@ export const runCheck = (
 
 // What a run left behind goes onto its step. Exit code 0 finishes the step;
 // another code fails it and nothing further starts; no code at all (the
-// Terminal panel reports none) leaves the step for the user to judge.
-// `keepAsks` says the result could not be read, so a step that asks still
+// Terminal panel reports none) leaves the step for the user to judge, unless
+// the session says it worked (`worked`). `keepAsks` says the result could not be read, so a step that asks still
 // waits for the user's answer; each report sets it anew.
 export const runResult = (
   held: Checklist[],
   id: string,
   stepNumber: number,
-  ran: { exitCode: number | null; tail: string[]; keepAsks?: boolean },
+  ran: { exitCode: number | null; tail: string[]; keepAsks?: boolean; worked?: boolean },
   now: number,
 ): Checklist[] => {
   const list = held.find(one => one.id === id)
@@ -906,8 +982,11 @@ export const runResult = (
     tail: ran.tail.slice(-TAIL_LINES).map(line => line.slice(0, TAIL_CHARS)),
     at: now,
   }
+  // The session read the output and says the run did what the step says:
+  // the step is done, unless it asks the user for an answer.
+  const isGood = ran.worked === true && ran.keepAsks !== true && step.asks === undefined
   const state: HandStepState =
-    ran.exitCode === 0 ? 'done' : ran.exitCode === null ? step.state : 'failed'
+    ran.exitCode === 0 || (ran.exitCode === null && isGood) ? 'done' : ran.exitCode === null ? step.state : 'failed'
   const steps = list.steps.map((one, at) => {
     if (at !== stepNumber - 1) return one
 

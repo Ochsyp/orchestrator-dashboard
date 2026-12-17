@@ -3033,13 +3033,21 @@ test('a restart request shows at once and reads safe only after the session took
   expect(w.lastView()?.restart).toBe(null)
 })
 
-test('once the session took the restart request, nothing working reads safe, and the request is stored with its session', async ($, on) => {
+test('once the session took the restart request, nothing working reads safe only after a session list, and the request is stored with its session', async ($, on) => {
   const w = await started($, on)
 
   await w.click({ type: 'restart', want: 'ask' })
 
-  expect(w.lastView()?.restart).toMatchObject({ title: 'Safe to restart now', isSafe: true })
+  expect(w.lastView()?.restart).toMatchObject({
+    title: 'Cannot tell yet whether sessions work: waiting for a fresh session list. Do not restart yet.',
+    isSafe: false,
+  })
   expect(w.held.restart).toMatchObject({ toldAt: 1_000_000, sessionId: 'session-1', projects: {} })
+
+  await tool($, w, 'sessions', IDLE_SESSIONS)
+  await w.clock.settle()
+  expect(w.lastView()?.restart).toMatchObject({ title: 'Safe to restart now', isSafe: true })
+  expect(w.seen.alerts.at(-1)).toMatchObject({ title: 'Safe to restart now' })
 })
 
 // Part 2: hand work, the Run button and the restart request.
@@ -3232,6 +3240,101 @@ const reportedRun = async ($: Engine, on: On, extra: Record<string, unknown>) =>
 
   return { w, reported }
 }
+
+// A list whose first step has a command, then one to do by hand.
+const RUN_HAND = { ...HAND, steps: [HAND.steps[1], { text: 'Look at the files.' }] }
+const runStarted = async ($: Engine, on: On) => {
+  const w = await started($, on)
+  await tool($, w, 'steps', RUN_HAND)
+  await w.click({ type: 'run', checklist: 'c1', step: 1, fingerprint: stepsOn(w)[0]?.steps[0]?.fingerprint })
+  await tool($, w, 'steps', { id: 'c1', step: 1, starting: true })
+
+  return w
+}
+
+test('while a run of its step is asked for or going, the list is not in "Needs you", and a good run closes the step', async ($, on) => {
+  const w = await runStarted($, on)
+
+  expect(w.lastView()?.needs.filter(one => one.kind === 'steps')).toEqual([])
+
+  const reported = await tool($, w, 'steps', { id: 'c1', step: 1, ran: ['a.txt'], worked: true })
+  await w.clock.settle()
+
+  expect(reported.result).toBe(
+    'Recorded: the output is on step 1 of "Check the stick". The run did what the step says, so the step is done.',
+  )
+  expect(stepsOn(w)[0]).toMatchObject({ progress: 'Step 2 of 2' })
+  expect(stepsOn(w)[0]?.steps[0]).toMatchObject({ state: 'done', result: { tail: ['a.txt'] } })
+  expect(w.lastView()?.needs.filter(one => one.kind === 'steps').map(one => one.text)).toEqual(['Check the stick · step 2 of 2'])
+})
+
+test('a run reported as not good, or without the word, leaves the step for the user as before', async ($, on) => {
+  const w = await runStarted($, on)
+
+  const reported = await tool($, w, 'steps', { id: 'c1', step: 1, ran: ['No such drive.'], worked: false })
+
+  expect(reported.result).toBe('Recorded: the output is on step 1 of "Check the stick". The user marks it done.')
+  expect(stepsOn(w)[0]?.steps[0]).toMatchObject({ state: 'current', isActive: true })
+  expect(w.lastView()?.needs.filter(one => one.kind === 'steps')).toHaveLength(1)
+})
+
+test('a good run of a step that asks leaves it for the user', async ($, on) => {
+  const { w, reported } = await reportedRun($, on, { worked: true })
+
+  expect(reported.result).toBe('Recorded: the output is on step 1 of "Check the stick". The user marks it done.')
+  expect(stepsOn(w)[0]?.steps[0]).toMatchObject({ state: 'current' })
+})
+
+test('worked does not go with keepAsks', async ($, on) => {
+  const { reported } = await reportedRun($, on, { worked: true, keepAsks: true })
+
+  expect(reported.deny).toBe(
+    'worked does not go with keepAsks: with keepAsks you could not read the result, so you cannot say it worked. Nothing was recorded.',
+  )
+})
+
+test('worked is true or false', async ($, on) => {
+  const { reported } = await reportedRun($, on, { worked: 'yes' })
+
+  expect(reported.deny).toBe('worked is true or false. Nothing was recorded.')
+})
+
+test('a step marked as being fixed leaves "Needs you" for a grey line, its Run is refused, and the fix alerts the user', async ($, on) => {
+  const w = await started($, on)
+  await tool($, w, 'steps', RUN_HAND)
+  await w.clock.advance(5 * 60_000)
+
+  const marked = await tool($, w, 'steps', { id: 'c1', step: 1, fixing: 'The command lists the wrong drive.' })
+
+  expect(marked.result).toBe(
+    'Recorded: step 1 of "Check the stick" is being fixed. It is off the user\'s list and its Run button is off until you report the fix with fixed.',
+  )
+  expect(w.lastView()?.needs.filter(one => one.kind === 'steps')).toEqual([])
+  expect(w.lastView()?.held).toHaveLength(1)
+  expect(w.lastView()?.held[0]).toMatchObject({
+    label: 'Being fixed',
+    project: 'alpha',
+    text: 'Check the stick · step 1 of 2: The command lists the wrong drive.',
+  })
+  expect(stepsOn(w)[0]?.steps[0]?.fixing).toBe('The command lists the wrong drive.')
+  expect(historyOf(w).at(-1)).toMatchObject({ text: 'Being fixed: step 1 of "Check the stick": The command lists the wrong drive.' })
+
+  const prompts = w.seen.prompts.length
+  await w.click({ type: 'run', checklist: 'c1', step: 1, fingerprint: stepsOn(w)[0]?.steps[0]?.fingerprint })
+  expect(w.seen.prompts.length).toBe(prompts)
+  expect(stepsOn(w)[0]?.steps[0]?.isRunning).toBe(false)
+
+  const alerts = w.seen.alerts.length
+  const fixed = await tool($, w, 'steps', { id: 'c1', step: 1, fixed: 'It lists drive E now.' })
+  await w.clock.settle()
+
+  expect(fixed.result).toBe('Recorded: step 1 of "Check the stick" is fixed. The user is alerted that it waits for them again.')
+  expect(w.seen.alerts.slice(alerts)).toEqual([{ title: 'Your steps', text: 'alpha: Check the stick is fixed: It lists drive E now.' }])
+  expect(w.lastView()?.held).toEqual([])
+  expect(w.lastView()?.needs.filter(one => one.kind === 'steps')).toHaveLength(1)
+  expect(stepsOn(w)[0]?.steps[0]).toMatchObject({ fixing: null, note: 'Fixed: It lists drive E now.' })
+  expect(historyOf(w).at(-1)).toMatchObject({ text: 'Fixed: step 1 of "Check the stick": It lists drive E now.' })
+})
 
 test('a run reported with keepAsks keeps the answer box: Done waits for the typed answer', async ($, on) => {
   const { w, reported } = await reportedRun($, on, { keepAsks: true })
@@ -3469,7 +3572,7 @@ test('a Run click asks the session to type the stored command, once', async ($, 
       '--- command ---',
       'Get-ChildItem E:\\',
       '--- end ---',
-      'Tab title: "Check the stick: step 2". Then read the tab and report with the steps tool: id c1, step 2, and ran (its last lines) or notRun (why not).',
+      'Tab title: "Check the stick: step 2". Then read the tab and report with the steps tool: id c1, step 2, and ran (its last lines) with worked true when they show that it did what the step says, or notRun (why not).',
     ].join('\n'),
   )
   expect(stepsOn(w)[0]?.steps[1]?.isRunning).toBe(true)
@@ -3561,6 +3664,16 @@ test('a run nobody reported on is given up after ten minutes, and the page says 
   expect(w.warnings()).toEqual([
     'No report came back for the command of "Check the stick", step 2: the orchestrator did not get to it. Run it again, or run it yourself and press Done.',
   ])
+  // The list is back in "Needs you", and the user is told once.
+  expect(w.lastView()?.needs.filter(one => one.kind === 'steps')).toHaveLength(1)
+  expect(w.seen.alerts.filter(one => one.text.includes('was not reported'))).toEqual([
+    {
+      title: 'Your steps',
+      text: 'alpha: "Check the stick", step 2: the run was not reported. Look at the Terminal panel, or click Run again.',
+    },
+  ])
+  await w.clock.advance(11 * 60_000)
+  expect(w.seen.alerts.filter(one => one.text.includes('was not reported'))).toHaveLength(1)
   // The message of the given-up run arrives after all: it must type nothing.
   expect((await tool($, w, 'steps', { id: 'c1', step: 2, starting: true })).deny).toBe(
     'Do not type it: no run is asked for on step 2 of checklist c1 any more.',
@@ -3583,6 +3696,7 @@ test('a run that started and never reported is given up ten minutes after it sta
   expect(w.warnings()).toEqual([
     'No report came back for the command of "Check the stick", step 2. Look at the Terminal panel; run it again if it did not run.',
   ])
+  expect(w.seen.alerts.filter(one => one.text.includes('was not reported'))).toHaveLength(1)
 })
 
 // A Run click on step 2 that the session started and never reported on,
@@ -4043,6 +4157,9 @@ test('a pull request that became ready and its card turning to your turn raise o
   expect(w.seen.alerts.map(one => one.title)).toEqual(['Ready to merge'])
 })
 
+const IDLE_SESSIONS = {
+  sessions: [{ project: 'alpha', title: 'alpha: phase 1', state: 'idle', lastActivityAt: 999_000 }],
+}
 const APP_SESSIONS = {
   sessions: [
     { project: 'alpha', title: 'alpha: phase 1', state: 'running', lastActivityAt: 999_000 },
@@ -4643,7 +4760,7 @@ test('Request restart tells the session once and lists the working projects', as
     [
       'Dashboard: the user asks to restart the Claude app from the dashboard page.',
       'Working now: alpha.',
-      'Ask each working session to commit and push what is whole, write down where it is, stop its background work and answer "saved". Mark each with the restart tool: project and saved, or stopped when it is not running. The page reads "Safe to restart now" when every one is marked.',
+      'Ask each working session to commit and push what is whole, write down where it is, stop its background work and answer "saved". Mark each with the restart tool: project and saved, or stopped when it is not running. Then hand in the app\'s sessions with the sessions tool. The page reads "Safe to restart now" only when every working project is marked and a session list handed in after the last mark, at most 5 minutes old, shows none of them working.',
     ].join('\n'),
   )
   expect(w.lastView()?.restart).toMatchObject({
@@ -4653,16 +4770,104 @@ test('Request restart tells the session once and lists the working projects', as
   })
 })
 
-test('the page reads safe when every project is marked, and the user is alerted', async ($, on) => {
+test('the page reads safe when every project is marked and a session list after that shows none working, and the user is alerted once', async ($, on) => {
   const w = await started($, on, { store: { active: ['session-1'], ...WORKING } })
   await w.click({ type: 'restart', want: 'ask' })
 
   const answered = await tool($, w, 'restart', { project: 'alpha', saved: 'Phase 1 pushed.' })
   await w.clock.settle()
 
-  expect(answered.result).toBe('Recorded: alpha has saved. All have answered: the page says it is safe to restart.')
+  expect(answered.result).toBe(
+    "Recorded: alpha has saved. All have answered. Now hand in the app's sessions with the sessions tool: the page reads safe only with a session list handed in after the last answer, at most 5 minutes old, that shows none of them working.",
+  )
+  expect(w.lastView()?.restart).toMatchObject({
+    title: 'Cannot tell yet whether sessions work: waiting for a fresh session list. Do not restart yet.',
+    isSafe: false,
+  })
+  expect(w.seen.alerts.filter(one => one.title === 'Safe to restart now')).toEqual([])
+
+  await w.clock.advance(1000)
+  await tool($, w, 'sessions', IDLE_SESSIONS)
+  await w.clock.settle()
   expect(w.lastView()?.restart).toMatchObject({ title: 'Safe to restart now', isSafe: true })
-  expect(w.seen.alerts.at(-1)).toMatchObject({ title: 'Safe to restart now' })
+  // A second list that says the same raises no second alert.
+  await tool($, w, 'sessions', IDLE_SESSIONS)
+  await w.clock.settle()
+  expect(w.seen.alerts.filter(one => one.title === 'Safe to restart now')).toHaveLength(1)
+})
+
+test('a session that starts again by itself after it saved keeps the page from reading safe', async ($, on) => {
+  // Such as the app's Auto-fix waking it on a failed check: nobody here
+  // asked it to, and only the session list shows it.
+  const w = await started($, on, { store: { active: ['session-1'], ...WORKING } })
+  await w.click({ type: 'restart', want: 'ask' })
+  await tool($, w, 'restart', { project: 'alpha', saved: 'Phase 1 pushed.' })
+  await w.clock.advance(1000)
+
+  await tool($, w, 'sessions', APP_SESSIONS)
+  await w.clock.settle()
+
+  expect(w.lastView()?.restart).toMatchObject({
+    title: 'Do not restart: 1 session started work after the request.',
+    isSafe: false,
+    lines: [{ project: 'alpha', state: 'asked', text: 'started again after it saved' }],
+  })
+  expect(w.seen.alerts.filter(one => one.title === 'Safe to restart now')).toEqual([])
+
+  // A later list that shows it idle does not end it: idle is not saved.
+  await w.clock.advance(1000)
+  await tool($, w, 'sessions', IDLE_SESSIONS)
+  await w.clock.settle()
+  expect(w.lastView()?.restart).toMatchObject({
+    title: 'Do not restart: 1 session started work after the request.',
+    isSafe: false,
+    lines: [{ project: 'alpha', state: 'asked', text: 'started again after it saved' }],
+  })
+  expect(w.held.restart).toMatchObject({ projects: { alpha: { state: 'asked', text: 'started again after it saved' } } })
+
+  // Marked again once it has saved anew, and a list after that: safe.
+  await w.clock.advance(1000)
+  await tool($, w, 'restart', { project: 'alpha', saved: 'Fix pushed.' })
+  await w.clock.advance(1000)
+  await tool($, w, 'sessions', IDLE_SESSIONS)
+  await w.clock.settle()
+  expect(w.lastView()?.restart).toMatchObject({ title: 'Safe to restart now', isSafe: true })
+})
+
+test('once the app is back, a session list raises no "safe" alert', async ($, on) => {
+  const restart = {
+    askedAt: 900_000,
+    toldAt: 900_000,
+    sessionId: 'session-1',
+    restartedAt: 950_000,
+    projects: { alpha: { state: 'saved', text: 'Phase 1 pushed.', at: 910_000 } },
+  }
+  const w = await started($, on, { store: { active: ['session-1'], restart } })
+
+  await tool($, w, 'sessions', IDLE_SESSIONS)
+  await w.clock.settle()
+
+  expect(w.seen.alerts.filter(one => one.title === 'Safe to restart now')).toEqual([])
+  expect(w.lastView()?.restart).toMatchObject({ isOver: true, isSafe: false })
+})
+
+test('fixing and fixed are refused beside a run report', async ($, on) => {
+  const w = await runStarted($, on)
+
+  const both = await tool($, w, 'steps', { id: 'c1', step: 1, ran: ['x'], fixing: 'Broken.' })
+
+  expect(both.deny).toBe('fixing and fixed go in a call of their own, not with starting, ran or notRun. Nothing was recorded.')
+  expect(stepsOn(w)[0]?.steps[0]).toMatchObject({ result: null, fixing: null })
+})
+
+test('Request restart also asks a project that only the session list shows working', async ($, on) => {
+  const w = await started($, on)
+  await tool($, w, 'sessions', APP_SESSIONS)
+
+  await w.click({ type: 'restart', want: 'ask' })
+
+  expect(lastPrompt(w).split('\n')[1]).toBe('Working now: alpha.')
+  expect(w.held.restart).toMatchObject({ projects: { alpha: { state: 'asked' } } })
 })
 
 test('without a restart request the restart tool has nothing to mark or close', async ($, on) => {
@@ -5904,6 +6109,9 @@ test('a restart request the engine only holds does not read safe; it does once a
   await w.clock.settle()
 
   expect((w.held.restart as { toldAt?: number }).toldAt).toBe(1_000_000 + HAND_WAIT)
+  // Taken in, it waits for a session list that shows nobody working.
+  expect(w.lastView()?.restart).toMatchObject({ isSafe: false })
+  await tool($, w, 'sessions', IDLE_SESSIONS)
   expect(w.lastView()?.restart).toMatchObject({ isSafe: true })
 })
 
