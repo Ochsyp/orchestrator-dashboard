@@ -1,7 +1,7 @@
 # Security
 
-One maintainer runs this repository. The mod runs inside the Claude desktop app, on the Windows
-or Linux PC of whoever installs it, and serves its page to that PC alone.
+One maintainer runs this repository. The mod runs inside the Claude desktop app of whoever
+installs it.
 
 <!-- standard:begin reporting -->
 ## Reporting a vulnerability
@@ -53,7 +53,7 @@ people use, do not run it.
 
 - The helper's ports on `127.0.0.1` are 47821 for the installed mod and 47822 for a development
   copy.
-- The mod talks to GitHub only through `gh`, for pull requests, checks, merges and releases.
+- The mod talks to GitHub only through `gh`.
 - Alerts go out through the app's push notifications, so their text (a project's name and its
   question, for example) leaves the PC for the user's phone.
 - It makes no other connections.
@@ -99,12 +99,9 @@ If a secret is ever committed, rotate it first, then remove it from the history.
 
 Since 2026-12-01 GitHub runs this repository's jobs:
 
-- The `ci`, `secret-scan` and `release` workflows run as described above, `release` for each
-  release from 1.0.2 on.
-- The `test` stage of `ci` (`ci/test`) runs the helper's tests, the bats tests in `tests/` and
-  `ci/migration-check`.
-- The mod's own tests need the Claude app, so they run only on the maintainer's PC
-  ([CONTRIBUTING.md](https://github.com/Ochsyp/orchestrator-dashboard/blob/main/CONTRIBUTING.md#checks)).
+- The `ci`, `secret-scan` and `release` workflows run as described above.
+- What the `test` stage of `ci` runs, and which tests run only on a PC with the Claude app, is in
+  [CONTRIBUTING.md](https://github.com/Ochsyp/orchestrator-dashboard/blob/main/CONTRIBUTING.md#checks).
 - The `hooks-windows` job runs the hook and privacy-scan tests on Windows.
 - Two findings of the secret scan in the history, a made-up test token, are accepted in
   `.gitleaksignore`.
