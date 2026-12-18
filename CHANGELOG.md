@@ -8,6 +8,8 @@ All notable changes to this project are listed here. The format follows
 
 ### Changed
 
+- Repository standard 2.2.2: the copies and blocks of this release.
+- The README has a short layout, one line per folder.
 - README, CONTRIBUTING and SECURITY say each thing once. They now agree on `ci/migration-check`:
   the `test` stage always runs it, and it checks only while a release waits.
 
