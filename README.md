@@ -235,6 +235,20 @@ A session seen at work after the request must save again.
 | "The dashboard is off in this session. Type /dashboard to switch it on." | Type `/dashboard` in that session. |
 | Alerts do not reach your phone | Click **Send a test alert**. The foot of the page says how it went. |
 
+## Layout
+
+| Folder | What it holds |
+|---|---|
+| `.claude-plugin/` | the mod's manifest, `plugin.json` |
+| `hooks/` | the mod: its hooks, the command, the tools and the board, with their tests |
+| `server/` | the page's helper, the page and the usage counter, with their tests |
+| `types/` | the types the hooks share |
+| `ci/` | the CI test stage, the local test run, the Migration check and the release hooks |
+| `tests/` | the bats tests of `ci/` |
+| `docs/` | the writing rules |
+| `.github/` | the workflows, the config and the standard's copies |
+| `.githooks/` | the commit and push hooks |
+
 ## Where the details are
 
 - [CHANGELOG.md](CHANGELOG.md): what each release changed, and what to do after installing it.
