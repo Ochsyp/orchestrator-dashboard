@@ -23,7 +23,6 @@ const repo = (part: Partial<RepoData> = {}): RepoData => ({
   worktrees: [],
   releases: [],
   visibility: 'PRIVATE',
-  hasMorePrs: false,
   mergeMethod: 'MERGE',
   ...part,
 })
@@ -614,17 +613,18 @@ test('since yesterday lists the last 24 hours across repos, newest first', () =>
   expect(board.since).toEqual(['beta: released v2', 'alpha: merged #5 Title'])
 })
 
-test('unclaimed phase branches and oversized histories are reported', () => {
+test('unclaimed phase branches are reported, and older pull requests that are not read', () => {
   const board = build({
     repos: {
-      alpha: repo({ branches: ['phase/9-x'], hasMorePrs: true }),
-      beta: repo(),
+      alpha: repo({ branches: ['phase/9-x'], older: 'failed' }),
+      beta: repo({ older: 'reading' }),
     },
   })
 
   expect(board.drift).toEqual(['alpha: phase/9-x'])
   expect(board.warnings).toEqual([
-    'alpha: more than 100 pull requests, older merged steps may show as planned',
+    'alpha: GitHub did not answer for the older pull requests, so a step merged long ago may show as planned. It is asked again every minute.',
+    'beta: the older pull requests are still being read; until then a step merged long ago may show as planned.',
   ])
 })
 

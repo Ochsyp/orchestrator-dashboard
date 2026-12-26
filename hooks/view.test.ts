@@ -1772,7 +1772,7 @@ test('sections appear only when they have something to say', () => {
       since: ['alpha: merged #5 Title'],
       notes: [{ text: 'check the server log', at: NOW - 60 * 60 * 1000 }],
       drift: ['alpha: phase/9-x'],
-      warnings: ['alpha: more than 100 pull requests, older merged steps may show as planned'],
+      warnings: ['alpha: GitHub did not answer for the older pull requests'],
     }),
     NOW,
   ).sections
@@ -1784,7 +1784,7 @@ test('sections appear only when they have something to say', () => {
     { title: 'Plan check', items: ['alpha: phase/9-x'], tone: 'warn' },
     {
       title: 'Warnings',
-      items: ['alpha: more than 100 pull requests, older merged steps may show as planned'],
+      items: ['alpha: GitHub did not answer for the older pull requests'],
       tone: 'warn',
     },
   ])

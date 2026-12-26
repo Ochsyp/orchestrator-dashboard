@@ -31,26 +31,39 @@ const COMMIT_CHECKS = 'statusCheckRollup { state } checkSuites(first: 20) { node
 const PR_FIELDS = `number title state headRefName mergedAt createdAt isDraft mergeable
         headRefOid isCrossRepository author { login }`
 
-// The checks are asked of the open pull requests only. Asked of all of them
-// they were most of the answer, nothing used them, and the query took most
-// of the ten seconds GitHub gives it.
-const REPO_FIELDS = `
-    visibility
-    viewerDefaultMergeMethod
-    pullRequests(first: 100, orderBy: {field: CREATED_AT, direction: DESC}) {
-      pageInfo { hasNextPage }
-      nodes {
-        ${PR_FIELDS}
-      }
-    }
-    openPulls: pullRequests(first: 50, states: OPEN, orderBy: {field: CREATED_AT, direction: DESC}) {
+// What is asked of a merged one, for a repository can have very many.
+export const MERGED_FIELDS = 'number title state headRefName mergedAt createdAt updatedAt'
+
+// A list's page, after the one that ended at `after`.
+const from = (after: string | null): string => (after === null ? '' : `, after: ${JSON.stringify(after)}`)
+
+const openList = (after: string | null): string => `openPulls: pullRequests(first: 50, states: OPEN, orderBy: {field: CREATED_AT, direction: DESC}${from(after)}) {
+      pageInfo { hasNextPage endCursor }
       nodes {
         ${PR_FIELDS}
         baseRefName
         commits(last: 1) { nodes { commit { ${COMMIT_CHECKS} } } }
       }
+    }`
+
+const branchList = (after: string | null): string =>
+  `refs(refPrefix: "refs/heads/", first: 100${from(after)}) { pageInfo { hasNextPage endCursor } nodes { name } }`
+
+// The checks are asked of the open pull requests only. Asked of all of them
+// they were most of the answer, nothing used them, and the query took most
+// of the ten seconds GitHub gives it. The merged ones come by their last
+// change, so a merge is on the first page however old the pull request is;
+// pulls.ts reads what lies behind that page once and keeps it. Those closed
+// without a merge count for nothing and are not asked for.
+const REPO_FIELDS = `
+    visibility
+    viewerDefaultMergeMethod
+    mergedPulls: pullRequests(first: 100, states: MERGED, orderBy: {field: UPDATED_AT, direction: DESC}) {
+      pageInfo { hasNextPage }
+      nodes { ${MERGED_FIELDS} }
     }
-    refs(refPrefix: "refs/heads/", first: 100) { nodes { name } }
+    ${openList(null)}
+    ${branchList(null)}
     workflows: object(expression: "HEAD:.github/workflows") { ... on Tree { entries { name type } } }
     defaultBranchRef { name target { ... on Commit { statusCheckRollup { state } } } }
     releases(first: 20, orderBy: {field: CREATED_AT, direction: DESC}) {
@@ -67,18 +80,24 @@ export const buildQuery = (owner: string, repos: string[]): string => {
   return `query {\n${blocks.join('\n')}\n}`
 }
 
-const failed = (): RepoData => ({
+// The page of merged pull requests the minute's query read, by the last
+// change of its first and its last one.
+export type MergedPage = { newest: string; oldest: string }
+// A repo as one query reads it. `page` is there only when it has more merged
+// pull requests than that page, which pulls.ts then adds.
+export type FreshRepo = RepoData & { page?: MergedPage }
+
+const failed = (): FreshRepo => ({
   error: true,
   prs: [],
   branches: [],
   worktrees: [],
   releases: [],
   visibility: 'UNKNOWN',
-  hasMorePrs: false,
   mergeMethod: 'MERGE',
 })
 
-export const failedRepos = (repos: string[]): Record<string, RepoData> =>
+export const failedRepos = (repos: string[]): Record<string, FreshRepo> =>
   Object.fromEntries(repos.map(repo => [repo, failed()]))
 
 type Loose = Record<string, unknown>
@@ -128,6 +147,11 @@ const prOf = (node: Loose): Pr => ({
   isCrossRepository: node.isCrossRepository === true,
   author: (isObject(node.author) ? text(node.author.login) : '') || 'unknown',
 })
+
+// A merged one, as GitHub or the store gives it.
+export const mergedOf = (node: Loose): Pr => ({ ...prOf(node), state: 'MERGED' })
+
+export const newestFirst = (a: Pr, b: Pr): number => b.number - a.number
 
 // Whether anything runs checks in a repository: a workflow on the default
 // branch, or checks on its latest commit, which another CI or an app may
@@ -187,36 +211,42 @@ const releaseOf = (node: Loose): Release => ({
   isLatest: node.isLatest === true,
 })
 
-const repoOf = (block: unknown): RepoData => {
-  if (!isObject(block)) return failed()
+const isList = (value: unknown): boolean => isObject(value) && Array.isArray(value.nodes)
 
-  const pulls = block.pullRequests
-  const page = isObject(pulls) ? pulls.pageInfo : null
-  // An open one is read whole from the list that carries the checks, so its
-  // commit and its checks belong together. One missing there has no checks,
-  // and so is not ready. Whether the repository has anything that runs checks
-  // goes with them: without checks a pull request may be ready only where
+const hasMore = (list: unknown): boolean =>
+  isObject(list) && isObject(list.pageInfo) && list.pageInfo.hasNextPage === true
+
+const repoOf = (block: unknown): FreshRepo => {
+  // A list GitHub left out is not an empty one: the read failed, and what
+  // was known before stays.
+  if (!isObject(block) || ![block.mergedPulls, block.openPulls, block.refs].every(isList)) return failed()
+
+  const mergedNodes = nodesOf(block.mergedPulls)
+  // GitHub lists them by their last change.
+  const merged = mergedNodes.map(mergedOf).sort(newestFirst)
+  // Whether the repository has anything that runs checks goes with an open
+  // one's checks: without checks a pull request may be ready only where
   // nothing would run them.
-  const withChecks = new Map(nodesOf(block.openPulls).map(node => [node.number, node]))
   const repo = hasChecksOf(block)
-  const openOf = (node: Loose): Pr | undefined => {
-    const found = node.state === 'OPEN' ? withChecks.get(node.number) : undefined
-    if (found === undefined) return undefined
-
+  const openOf = (node: Loose): Pr => {
     // What was read is the default branch's. Into another base, a no is
     // not known: that branch may have workflows of its own.
     const hasChecks =
-      repo.hasChecks === false && text(found.baseRefName) !== repo.branch ? undefined : repo.hasChecks
+      repo.hasChecks === false && text(node.baseRefName) !== repo.branch ? undefined : repo.hasChecks
 
-    return hasChecks === undefined ? prOf(found) : { ...prOf(found), hasChecks }
+    return hasChecks === undefined ? prOf(node) : { ...prOf(node), hasChecks }
   }
+  // One in both lists was merged between them.
+  const open = nodesOf(block.openPulls)
+    .filter(node => node.state === 'OPEN' && !merged.some(one => one.number === node.number))
+    .map(openOf)
   const releases = nodesOf(block.releases)
     .filter(node => node.isDraft !== true)
     .map(releaseOf)
 
   return {
     error: false,
-    prs: nodesOf(pulls).map(node => openOf(node) ?? prOf(node)),
+    prs: [...open, ...merged],
     branches: nodesOf(block.refs)
       .map(node => text(node.name))
       .filter(name => name !== '' && name !== 'main'),
@@ -234,8 +264,10 @@ const repoOf = (block: unknown): RepoData => {
           !releases.some(release => release.tagName === draft.tagName),
       ),
     visibility: text(block.visibility) || 'UNKNOWN',
-    hasMorePrs: isObject(page) && page.hasNextPage === true,
     mergeMethod: methodOf(block.viewerDefaultMergeMethod),
+    ...(hasMore(block.mergedPulls)
+      ? { page: { newest: text(mergedNodes[0]?.updatedAt), oldest: text(mergedNodes.at(-1)?.updatedAt) } }
+      : {}),
   }
 }
 
@@ -292,8 +324,8 @@ const draftKeyOf = (repo: string, tag: string): string => `${repo}\n${tag}`
 const withTargets = async (
   run: Run,
   owner: string,
-  repos: Record<string, RepoData>,
-): Promise<Record<string, RepoData>> => {
+  repos: Record<string, FreshRepo>,
+): Promise<Record<string, FreshRepo>> => {
   const wanted: { repo: string; tag: string; oid: string }[] = []
   for (const [repo, data] of Object.entries(repos)) {
     const tagless = (data.drafts ?? []).filter(draft => draft.hasTag === false)
@@ -652,16 +684,105 @@ export const parseStart = (stdout: string): boolean | null => {
 
 // Never throws: GitHub's answer is outside our control, and a bad one must
 // count as a missed read, not stop the dashboard.
-export const parseRepos = (answer: unknown, repos: string[]): Record<string, RepoData> => {
+export const parseRepos = (answer: unknown, repos: string[]): Record<string, FreshRepo> => {
   const data = isObject(answer) && isObject(answer.data) ? answer.data : null
   if (data === null) return failedRepos(repos)
 
   return Object.fromEntries(repos.map((repo, index) => [repo, repoOf(data[`r${index}`])]))
 }
 
-export const fetchAll = async (run: Run, plan: Plan): Promise<Record<string, RepoData>> => {
+// One list of one repo from where its last page ended: `list` is the query's
+// text for it, `name` the name it has there.
+export type Wanted = { repo: string; name: string; list: string; after: string | null }
+// A page and the cursor of the next one, null at the end of the list.
+export type Page = { nodes: Loose[]; next: string | null }
+
+// Reads a page of each wanted list (p0, p1, ...) in one call. Never throws:
+// null stands for a page that could not be read, and for one that names no
+// way on or leads back to where it began.
+export const readPages = async (run: Run, owner: string, wanted: Wanted[]): Promise<(Page | null)[]> => {
+  const blocks = wanted.map(
+    (one, index) =>
+      `  p${index}: repository(owner: ${JSON.stringify(owner)}, name: ${JSON.stringify(one.repo)}) { ${one.list} }`,
+  )
+  let data: Loose = {}
+  try {
+    const ran = await run(['gh', 'api', 'graphql', '-f', `query=query {\n${blocks.join('\n')}\n}`], {
+      timeoutMs: GH_TIMEOUT_MS,
+    })
+    const answer: unknown = JSON.parse(ran.stdout)
+    if (isObject(answer) && isObject(answer.data)) data = answer.data
+  } catch {
+    // No page was read.
+  }
+
+  return wanted.map((one, index) => {
+    const block = data[`p${index}`]
+    const list = isObject(block) ? block[one.name] : null
+    if (!isObject(list) || !isList(list) || !isObject(list.pageInfo)) return null
+    if (list.pageInfo.hasNextPage !== true) return { nodes: nodesOf(list), next: null }
+    const next = text(list.pageInfo.endCursor)
+
+    return next === '' || next === one.after ? null : { nodes: nodesOf(list), next }
+  })
+}
+
+// The lists every read needs whole: what is open, and the branches.
+const WHOLE_LISTS = { openPulls: openList, refs: branchList } as const
+
+// Reads those of the lists that are longer than a page to their end. A repo
+// where that fails counts as not read, so nothing is taken for gone that was
+// only on a later page.
+const withWholeLists = async (
+  run: Run,
+  owner: string,
+  repos: string[],
+  answer: unknown,
+): Promise<unknown> => {
+  if (!isObject(answer) || !isObject(answer.data)) return answer
+
+  const data: Loose = { ...answer.data }
+  type Open = { alias: string; repo: string; name: keyof typeof WHOLE_LISTS; after: string | null }
+  let open = repos.flatMap((repo, index): Open[] => {
+    const alias = `r${index}`
+    const block = data[alias]
+    if (!isObject(block)) return []
+
+    return (Object.keys(WHOLE_LISTS) as Open['name'][]).flatMap(name => {
+      const list = block[name]
+      if (!hasMore(list) || !isObject(list) || !isObject(list.pageInfo)) return []
+
+      return [{ alias, repo, name, after: text(list.pageInfo.endCursor) }]
+    })
+  })
+  while (open.length > 0) {
+    const pages = await readPages(
+      run,
+      owner,
+      open.map(one => ({ repo: one.repo, name: one.name, list: WHOLE_LISTS[one.name](one.after), after: one.after })),
+    )
+    open = open.flatMap((one, index): Open[] => {
+      const page = pages[index] ?? null
+      const block = data[one.alias]
+      if (page === null || !isObject(block)) {
+        data[one.alias] = null
+
+        return []
+      }
+      data[one.alias] = { ...block, [one.name]: { nodes: [...nodesOf(block[one.name]), ...page.nodes] } }
+
+      return page.next === null ? [] : [{ ...one, after: page.next }]
+    })
+    // The other list of a repo that failed is not needed any more.
+    open = open.filter(one => data[one.alias] !== null)
+  }
+
+  return { ...answer, data }
+}
+
+export const fetchAll = async (run: Run, plan: Plan): Promise<Record<string, FreshRepo>> => {
   const repos = plan.projects.map(project => project.repo)
-  let parsed: Record<string, RepoData>
+  let parsed: Record<string, FreshRepo>
   try {
     const ran = await run(
       ['gh', 'api', 'graphql', '-f', `query=${buildQuery(plan.owner, repos)}`],
@@ -669,7 +790,7 @@ export const fetchAll = async (run: Run, plan: Plan): Promise<Record<string, Rep
     )
     // The exit code is not checked on purpose: when one repo cannot be found
     // gh exits 1 but still prints the others. Whatever lacks data fails below.
-    parsed = parseRepos(JSON.parse(ran.stdout), repos)
+    parsed = parseRepos(await withWholeLists(run, plan.owner, repos, JSON.parse(ran.stdout)), repos)
   } catch {
     return failedRepos(repos)
   }
