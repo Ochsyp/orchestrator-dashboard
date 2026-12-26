@@ -232,6 +232,7 @@ A session seen at work after the request must save again.
 | `/dashboard status` says "The dashboard has no data yet." | The page is off, or the mod has not read `plan.json` in `.claude/orchestrator` yet, or there is none. Type `/dashboard`, and check that the managing session has written its plan. |
 | "The dashboard cannot use plan.json: …" | Fix `plan.json` as the message says. Until then the page keeps the last board it could build. |
 | A card says "GitHub did not answer" | Check that `gh auth status` shows you logged in, and that the PC is online. The next refresh tries again. |
+| "GitHub did not answer for the older pull requests …" | The project has more than a hundred merged pull requests, and the oldest could not be read. The page keeps what it knew and asks again every minute. |
 | "The dashboard is off in this session. Type /dashboard to switch it on." | Type `/dashboard` in that session. |
 | Alerts do not reach your phone | Click **Send a test alert**. The foot of the page says how it went. |
 

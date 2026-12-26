@@ -11,32 +11,31 @@ const TOKEN = '0123456789abcdef0123456789abcdef'
 const plan = (steps: unknown = [{ name: 'Phase 1: hooks', branch: 'phase/1-' }]) =>
   JSON.stringify({ owner: 'o', clones: 'C:/clones', projects: [{ repo: 'alpha', steps }] })
 
+const onePull = (pr: Record<string, unknown>) => ({
+  number: 1,
+  title: 'Phase 1',
+  state: 'OPEN',
+  headRefName: 'phase/1-hooks',
+  mergedAt: null,
+  createdAt: '2026-11-12T07:00:00Z',
+  isDraft: false,
+  mergeable: 'MERGEABLE',
+  headRefOid: 'abc123',
+  isCrossRepository: false,
+  author: { login: 'alex' },
+  commits: { nodes: [{ commit: { statusCheckRollup: { state: 'SUCCESS' } } }] },
+  ...pr,
+})
+
+// The one pull request stands in the list its state puts it in.
 const githubAnswer = (pr: Record<string, unknown> = {}) =>
   JSON.stringify({
     data: {
       r0: {
         visibility: 'PRIVATE',
         viewerDefaultMergeMethod: 'SQUASH',
-        pullRequests: {
-          pageInfo: { hasNextPage: false },
-          nodes: [
-            {
-              number: 1,
-              title: 'Phase 1',
-              state: 'OPEN',
-              headRefName: 'phase/1-hooks',
-              mergedAt: null,
-              createdAt: '2026-11-12T07:00:00Z',
-              isDraft: false,
-              mergeable: 'MERGEABLE',
-              headRefOid: 'abc123',
-              isCrossRepository: false,
-              author: { login: 'alex' },
-              commits: { nodes: [{ commit: { statusCheckRollup: { state: 'SUCCESS' } } }] },
-              ...pr,
-            },
-          ],
-        },
+        mergedPulls: { nodes: pr.state === 'MERGED' ? [onePull(pr)] : [] },
+        openPulls: { nodes: (pr.state ?? 'OPEN') === 'OPEN' ? [onePull(pr)] : [] },
         refs: { nodes: [] },
         releases: { nodes: [] },
       },
@@ -86,6 +85,8 @@ const world = (
     store?: Record<string, unknown>
     plans?: string[]
     ghStdout?: string
+    // What GitHub answers to each query, in place of `ghStdout`.
+    ghAnswers?: (query: string) => string
     ghDelayMs?: number
     merge?: { exitCode: number; stderr?: string; delayMs?: number }
     // How gh answers when it is asked to publish a drafted release; with
@@ -441,7 +442,7 @@ const world = (
     if (delay !== undefined) await clock.sleep(delay)
 
     return {
-      value: { exitCode: 0, stdout: knobs.ghStdout ?? githubAnswer(), stderr: '' } as never,
+      value: { exitCode: 0, stdout: options.ghAnswers?.(String(e.argv.at(-1))) ?? knobs.ghStdout ?? githubAnswer(), stderr: '' } as never,
     }
   })
   on('process.spawn', async function* (_, e) {
@@ -3383,9 +3384,9 @@ test('Done on a step takes its run away: a late report is refused', async ($, on
 
 // GitHub's answer with a second open pull request of the project.
 const twoOpen = () => {
-  const two = JSON.parse(githubAnswer()) as { data: { r0: { pullRequests: { nodes: Record<string, unknown>[] } } } }
-  const first = two.data.r0.pullRequests.nodes[0]
-  two.data.r0.pullRequests.nodes.push({ ...first, number: 2, title: 'Fix', headRefName: 'fix/x', headRefOid: 'def456' })
+  const two = JSON.parse(githubAnswer()) as { data: { r0: { openPulls: { nodes: Record<string, unknown>[] } } } }
+  const first = two.data.r0.openPulls.nodes[0]
+  two.data.r0.openPulls.nodes.push({ ...first, number: 2, title: 'Fix', headRefName: 'fix/x', headRefOid: 'def456' })
 
   return JSON.stringify(two)
 }
@@ -3437,10 +3438,10 @@ test('a merge that fails for a second pull request says so beside that one, not 
 })
 
 test('at most four open pull requests of a project are looked into, three per refresh', async ($, on) => {
-  const many = JSON.parse(githubAnswer()) as { data: { r0: { pullRequests: { nodes: Record<string, unknown>[] } } } }
-  const first = many.data.r0.pullRequests.nodes[0]
+  const many = JSON.parse(githubAnswer()) as { data: { r0: { openPulls: { nodes: Record<string, unknown>[] } } } }
+  const first = many.data.r0.openPulls.nodes[0]
   for (const number of [2, 3, 4, 5, 6]) {
-    many.data.r0.pullRequests.nodes.push({ ...first, number, title: `Fix ${number}`, headRefName: `fix/${number}`, headRefOid: `oid00${number}` })
+    many.data.r0.openPulls.nodes.push({ ...first, number, title: `Fix ${number}`, headRefName: `fix/${number}`, headRefOid: `oid00${number}` })
   }
   const w = await started($, on, { ...ACTIVE, ghStdout: JSON.stringify(many) })
 
@@ -3457,10 +3458,10 @@ test('at most four open pull requests of a project are looked into, three per re
 
 // GitHub's answer with this many open pull requests, numbered from 1.
 const manyOpen = (count: number, part: Record<string, unknown> = {}) => {
-  const many = JSON.parse(githubAnswer(part)) as { data: { r0: { pullRequests: { nodes: Record<string, unknown>[] } } } }
-  const first = many.data.r0.pullRequests.nodes[0]
+  const many = JSON.parse(githubAnswer(part)) as { data: { r0: { openPulls: { nodes: Record<string, unknown>[] } } } }
+  const first = many.data.r0.openPulls.nodes[0]
   for (let number = 2; number <= count; number += 1) {
-    many.data.r0.pullRequests.nodes.push({ ...first, number, title: `Fix ${number}`, headRefName: `fix/${number}`, headRefOid: `oid00${number}` })
+    many.data.r0.openPulls.nodes.push({ ...first, number, title: `Fix ${number}`, headRefName: `fix/${number}`, headRefOid: `oid00${number}` })
   }
 
   return JSON.stringify(many)
@@ -6538,7 +6539,7 @@ const uncheckedAnswer = (workflows: unknown) => {
     data: {
       r0: {
         ...repo,
-        openPulls: { nodes: repo.pullRequests.nodes.map((pr: object) => ({ ...pr, baseRefName: 'main' })) },
+        openPulls: { nodes: repo.openPulls.nodes.map((pr: object) => ({ ...pr, baseRefName: 'main' })) },
         defaultBranchRef: { name: 'main', target: { statusCheckRollup: null } },
         workflows,
       },
@@ -6594,4 +6595,98 @@ test('a pull request that adds the first workflow is not ready while it has no c
   expect(w.card()?.ready[0]).toEqual({ state: 'missing', text: 'Checks: none ran' })
   expect(w.card()?.merge?.label).toBe('Merge anyway')
   expect(w.held.alerted).toBe(undefined)
+})
+
+// GitHub for a project with this many merged pull requests, the first of
+// them on the branch of the plan's step. `fails` makes the older pages fail.
+const longHistory = (count: number) => {
+  const pull = (number: number) => ({
+    number,
+    title: `Title ${number}`,
+    state: 'MERGED',
+    headRefName: number === 1 ? 'phase/1-hooks' : `fix/${number}`,
+    mergedAt: '2026-11-12T07:00:00Z',
+    createdAt: '2026-11-12T06:00:00Z',
+    // One each second.
+    updatedAt: new Date(1_800_000_000_000 + number * 1000).toISOString().replace('.000Z', 'Z'),
+  })
+  const page = (numbers: number[], next: number | null) => ({
+    pageInfo: { hasNextPage: next !== null, endCursor: next === null ? null : String(next) },
+    nodes: numbers.map(pull),
+  })
+  const hub = { fails: false, older: 0 }
+  const answer = (query: string): string => {
+    if (query.includes('r0: ')) {
+      const newest = Array.from({ length: Math.min(count, 100) }, (_, index) => count - index)
+
+      return JSON.stringify({
+        data: { r0: { mergedPulls: page(newest, count > 100 ? 1 : null), openPulls: { nodes: [] }, refs: { nodes: [] }, releases: { nodes: [] } } },
+      })
+    }
+    hub.older += 1
+    if (hub.fails) return 'no answer'
+    const start = Number(/after: "(\d+)"/.exec(query)?.[1] ?? 0)
+    const numbers = Array.from({ length: Math.min(count - start, 100) }, (_, index) => start + index + 1)
+
+    return JSON.stringify({ data: { p0: { mergedPulls: page(numbers, start + 100 < count ? start + 100 : null) } } })
+  }
+
+  return Object.assign(hub, { answer })
+}
+
+const stepState = (w: World) => w.card()?.detail.track[0]?.state
+
+test('a step merged 250 pull requests ago is done, is stored, and is done after a restart that asks once', async ($, on) => {
+  const hub = longHistory(250)
+  const w = await started($, on, { ...ACTIVE, ghAnswers: hub.answer })
+
+  expect(stepState(w)).toBe('done')
+  expect(w.warnings()).toEqual([])
+  expect(hub.older).toBe(3)
+  expect(Object.keys(w.held.pullHistories as object)).toEqual(['o/alpha'])
+
+  // The app starts again with what is stored; GitHub refuses the older pages.
+  hub.fails = true
+  await startSession($)
+  await w.clock.settle()
+  expect(stepState(w)).toBe('done')
+  expect(w.warnings()).toEqual([])
+  expect(hub.older).toBe(3)
+})
+
+test('older pages GitHub does not answer are said on the page, until they are read', async ($, on) => {
+  const hub = longHistory(250)
+  hub.fails = true
+  const w = await started($, on, { ...ACTIVE, ghAnswers: hub.answer })
+
+  expect(stepState(w)).toBe('planned')
+  expect(w.warnings()).toEqual([
+    'alpha: GitHub did not answer for the older pull requests, so a step merged long ago may show as planned. It is asked again every minute.',
+  ])
+
+  hub.fails = false
+  await w.clock.advance(60_000)
+  expect(stepState(w)).toBe('done')
+  expect(w.warnings()).toEqual([])
+})
+
+test('the history is written when it changes, not every minute', async ($, on) => {
+  const hub = longHistory(150)
+  const w = await started($, on, { ...ACTIVE, ghAnswers: hub.answer })
+  expect(w.held.pullHistories).toBeDefined()
+
+  delete w.held.pullHistories
+  await w.clock.advance(180_000)
+  expect(w.held.pullHistories).toBeUndefined()
+  expect(stepState(w)).toBe('done')
+})
+
+test('the age of what GitHub said counts from its answer, not from the end of the older pages', async ($, on) => {
+  const hub = longHistory(250)
+  // A minute per call: the answer itself, then three older pages.
+  const w = await started($, on, { ...ACTIVE, ghAnswers: hub.answer, ghDelayMs: 60_000 })
+  await w.clock.advance(240_000)
+
+  expect(stepState(w)).toBe('done')
+  expect(w.lastView()?.footer.text).toContain('GitHub checked 3 min ago')
 })

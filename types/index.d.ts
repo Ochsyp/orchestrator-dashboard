@@ -44,6 +44,14 @@ export type Pr = {
   // not ready.
   hasChecks?: boolean
 }
+// What is kept of a merged pull request that the minute's query no longer lists.
+export type MergedPull = {
+  number: number
+  title: string
+  headRefName: string
+  mergedAt: string
+  createdAt: string
+}
 export type MergeMethod = 'MERGE' | 'SQUASH' | 'REBASE'
 export type Release = { tagName: string; publishedAt: string | null; isLatest: boolean }
 // A release that is drafted and not published yet, with the checks of the
@@ -65,6 +73,8 @@ export type RepoData = {
   // GitHub has told nothing about this repo since the dashboard started, so
   // what is here is empty and not known; absent once it has.
   neverRead?: true
+  // The open ones and every merged one, each newest first. One closed without
+  // a merge is not in it.
   prs: Pr[]
   branches: string[]
   worktrees: string[]
@@ -72,7 +82,9 @@ export type RepoData = {
   // Absent on data read before the dashboard knew drafts.
   drafts?: Draft[]
   visibility: string
-  hasMorePrs: boolean
+  // Set while older merged pull requests are missing in `prs`: they are still
+  // being read, or GitHub did not answer for them. Absent when all are there.
+  older?: 'reading' | 'failed'
   // How the user last merged in this repo; the merge button uses the same.
   mergeMethod: MergeMethod
 }

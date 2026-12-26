@@ -29,7 +29,6 @@ const repos = (one: Partial<Pr> = {}, error = false): Record<string, RepoData> =
     worktrees: [],
     releases: [],
     visibility: 'PRIVATE',
-    hasMorePrs: false,
     mergeMethod: 'SQUASH',
   },
 })

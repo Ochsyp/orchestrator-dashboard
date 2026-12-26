@@ -30,7 +30,8 @@ const PLAN: Plan = {
 const block = (part: Record<string, unknown> = {}) => ({
   visibility: 'PRIVATE',
   viewerDefaultMergeMethod: 'SQUASH',
-  pullRequests: {
+  mergedPulls: { pageInfo: { hasNextPage: false }, nodes: [] },
+  openPulls: {
     pageInfo: { hasNextPage: false },
     nodes: [
       {
@@ -95,7 +96,6 @@ test('an answer becomes pull requests, branches without main, and published rele
     // Without a tag yet, so it is marked: its commit is the draft's target.
     drafts: [{ tagName: 'v2-draft', checks: null, hasTag: false }],
     visibility: 'PRIVATE',
-    hasMorePrs: false,
     mergeMethod: 'SQUASH',
   })
 })
@@ -181,7 +181,7 @@ test('conflicts, an unknown state and a missing merge method are read plainly', 
     data: {
       r0: block({
         viewerDefaultMergeMethod: method,
-        pullRequests: {
+        openPulls: {
           pageInfo: { hasNextPage: false },
           nodes: [{ number: 3, state: 'OPEN', headRefName: 'phase/2-x', mergeable }],
         },
@@ -242,7 +242,8 @@ test('a draft that could not be published by its tag is not kept', () => {
       data: {
         r0: {
           visibility: 'PRIVATE',
-          pullRequests: { pageInfo: { hasNextPage: false }, nodes: [] },
+          mergedPulls: { nodes: [] },
+          openPulls: { nodes: [] },
           refs: { nodes: [] },
           releases: {
             nodes: [
@@ -276,7 +277,7 @@ test('a pull request from a fork, or without an author, is read as such', () => 
   const answer = {
     data: {
       r0: block({
-        pullRequests: {
+        openPulls: {
           pageInfo: { hasNextPage: false },
           nodes: [{ number: 3, state: 'OPEN', headRefName: 'x', isCrossRepository: true, author: null }],
         },
@@ -294,7 +295,7 @@ test('a pull request without commits or checks has no checks', () => {
   const withCommits = (commits: unknown) => ({
     data: {
       r0: block({
-        pullRequests: {
+        openPulls: {
           pageInfo: { hasNextPage: false },
           nodes: [{ number: 3, state: 'OPEN', headRefName: 'phase/2-x', commits }],
         },
@@ -317,7 +318,7 @@ test('checks count as finished only when every GitHub Actions suite of the commi
       {
         data: {
           r0: block({
-            pullRequests: {
+            openPulls: {
               pageInfo: { hasNextPage: false },
               nodes: [
                 {
@@ -402,11 +403,12 @@ test('a drafted release whose run has not ended does not read as passed', () => 
   expect(parsed.a?.drafts).toEqual([{ tagName: 'v1.3.0', checks: 'PENDING' }])
 })
 
-test('more than one page of pull requests is flagged', () => {
-  const many = block()
-  many.pullRequests.pageInfo.hasNextPage = true
-
-  expect(parseRepos({ data: { r0: many } }, ['a']).a?.hasMorePrs).toBe(true)
+test('a list GitHub left out makes the read of that repo a failed one, not an empty list', () => {
+  for (const list of ['mergedPulls', 'openPulls', 'refs']) {
+    for (const value of [null, undefined, {}, { nodes: null }]) {
+      expect(parseRepos({ data: { r0: block({ [list]: value }) } }, ['a']).a?.error).toBe(true)
+    }
+  }
 })
 
 test('a repo GitHub did not return is marked failed, the others are kept', () => {
@@ -427,7 +429,6 @@ test('an answer of any wrong shape marks every repo failed and never throws', ()
     worktrees: [],
     releases: [],
     visibility: 'UNKNOWN',
-    hasMorePrs: false,
     mergeMethod: 'MERGE',
   })
 })
@@ -890,8 +891,9 @@ test('a pull request whose replaced run was followed by one that passed is green
   const answer = {
     data: {
       r0: {
-        pullRequests: { nodes: [node] },
+        mergedPulls: { nodes: [] },
         openPulls: { nodes: [{ ...node, commits: { nodes: [{ commit }] } }] },
+        refs: { nodes: [] },
       },
     },
   }
@@ -908,65 +910,54 @@ test('a start answer that cannot be read is no answer', () => {
   expect(parseStart('{"data":{"repository":{"object":{"statusCheckRollup":{"contexts":{"nodes":7}}}}}}')).toBeNull()
 })
 
-test('checks are asked of the open pull requests only, and taken from there by number', () => {
+test('checks are asked of the open pull requests only', () => {
   const query = buildQuery('o', ['a'])
   const lists = query.slice(0, query.indexOf('refs(refPrefix'))
-  const [all = '', open = ''] = lists.split('openPulls:')
+  const [merged = '', open = ''] = lists.split('openPulls:')
 
-  expect(all).toContain('pullRequests(first: 100')
-  expect(all).not.toContain('statusCheckRollup')
+  // By their last change, so a merge is always among the first, however old
+  // the pull request is.
+  expect(merged).toContain('mergedPulls: pullRequests(first: 100, states: MERGED, orderBy: {field: UPDATED_AT, direction: DESC})')
+  expect(merged).not.toContain('statusCheckRollup')
   expect(open).toContain('states: OPEN')
   expect(open).toContain('statusCheckRollup')
+})
 
-  const node = (number: number, part: Record<string, unknown> = {}) => ({
-    number,
-    title: `t${number}`,
-    state: 'OPEN',
-    headRefName: 'b',
-    headRefOid: 'new',
-    ...part,
-  })
-  const commits = {
-    nodes: [
-      {
-        commit: {
-          statusCheckRollup: { state: 'SUCCESS' },
-          checkSuites: { nodes: [{ status: 'COMPLETED', app: { slug: 'github-actions' } }] },
-        },
-      },
-    ],
-  }
+test('the open pull requests come first, then the merged ones, each the newest first', () => {
+  const node = (number: number, state: string) => ({ number, title: `t${number}`, state, headRefName: 'b' })
   const answer = {
     data: {
-      r0: {
-        pullRequests: { nodes: [node(3), node(2), node(1, { state: 'MERGED' })] },
-        openPulls: { nodes: [node(3, { commits })] },
-      },
+      r0: block({
+        // An old one that was merged last stands first in GitHub's list.
+        mergedPulls: { nodes: [node(1, 'MERGED'), node(4, 'MERGED')] },
+        openPulls: { nodes: [node(5, 'OPEN'), node(2, 'OPEN')] },
+      }),
     },
   }
-  const prs = parseRepos(answer, ['a']).a?.prs ?? []
 
-  expect(prs.map(one => [one.number, one.state, one.checks])).toEqual([
-    [3, 'OPEN', 'SUCCESS'],
-    // Open, but past the list that carries the checks: none known, so it is not ready.
-    [2, 'OPEN', null],
-    [1, 'MERGED', null],
+  expect(parseRepos(answer, ['a']).a?.prs.map(one => [one.number, one.state])).toEqual([
+    [5, 'OPEN'],
+    [2, 'OPEN'],
+    [4, 'MERGED'],
+    [1, 'MERGED'],
   ])
 })
 
-test('a pull request that is not open in the full list never turns open by the list of open ones', () => {
+test('a pull request in both lists reads as merged', () => {
   const commits = { nodes: [{ commit: { statusCheckRollup: { state: 'SUCCESS' } } }] }
   const node = { number: 3, title: 't', headRefName: 'b', headRefOid: 'new' }
   const answer = {
     data: {
-      r0: {
-        pullRequests: { nodes: [{ ...node, state: 'MERGED', mergedAt: '2026-11-12T07:00:00Z' }] },
+      r0: block({
+        mergedPulls: { nodes: [{ ...node, state: 'MERGED', mergedAt: '2026-11-12T07:00:00Z' }] },
         openPulls: { nodes: [{ ...node, state: 'OPEN', commits }] },
-      },
+      }),
     },
   }
+  const prs = parseRepos(answer, ['a']).a?.prs ?? []
 
-  expect(parseRepos(answer, ['a']).a?.prs[0]).toMatchObject({ state: 'MERGED', checks: null })
+  expect(prs.length).toBe(1)
+  expect(prs[0]).toMatchObject({ state: 'MERGED', checks: null })
 })
 
 test('the query asks whether the default branch holds a workflow, in a way that cannot fail the read', () => {
@@ -992,8 +983,9 @@ test('an open pull request carries whether its repository has anything that runs
       {
         data: {
           r0: {
-            pullRequests: { nodes: [node, { ...node, number: 2 }] },
+            mergedPulls: { nodes: [{ ...node, number: 2, state: 'MERGED' }] },
             openPulls: { nodes: [{ ...node, commits, baseRefName }] },
+            refs: { nodes: [] },
             defaultBranchRef,
             ...(workflows === undefined ? {} : { workflows }),
           },
@@ -1022,7 +1014,7 @@ test('an open pull request carries whether its repository has anything that runs
   expect(isUnknown(read(null, branch(), 'release'))).toBe(true)
   expect(isUnknown(read(null, branch(), null))).toBe(true)
   expect(read(tree(['ci.yml', 'blob']), branch(), 'release')[0]?.hasChecks).toBe(true)
-  // Past the list that carries the checks nothing is known of them.
+  // A merged one does not carry it: nothing asks.
   expect(isUnknown(read(null), 1)).toBe(true)
 })
 
@@ -1038,4 +1030,63 @@ test('a pull request touches workflows when it changes a file in .github/workflo
   expect(parseTouchesWorkflows(files(['src/a.py'], 101))).toBe(true)
   expect(parseTouchesWorkflows('not json')).toBeNull()
   expect(parseTouchesWorkflows('{"files":7}')).toBeNull()
+})
+
+test('more than one page of open pull requests or branches is read to the end, in one call per page', async () => {
+  const open = (number: number) => ({ number, title: `t${number}`, state: 'OPEN', headRefName: `b${number}` })
+  const queries: string[] = []
+  const run: Run = async argv => {
+    const query = String(argv.at(-1))
+    queries.push(query)
+    const data = query.includes('r0: ')
+      ? {
+          r0: block({
+            openPulls: { pageInfo: { hasNextPage: true, endCursor: 'open-1' }, nodes: [open(9)] },
+            refs: { pageInfo: { hasNextPage: true, endCursor: 'refs-1' }, nodes: [{ name: 'fix/a' }] },
+            releases: { nodes: [] },
+          }),
+          r1: block({ releases: { nodes: [] } }),
+        }
+      : query.includes('"open-1"')
+        ? {
+            p0: { openPulls: { pageInfo: { hasNextPage: true, endCursor: 'open-2' }, nodes: [open(8)] } },
+            p1: { refs: { pageInfo: { hasNextPage: false }, nodes: [{ name: 'fix/z' }] } },
+          }
+        : { p0: { openPulls: { pageInfo: { hasNextPage: false }, nodes: [open(7)] } } }
+
+    return { exitCode: 0, stdout: JSON.stringify({ data }) }
+  }
+
+  const repos = await fetchAll(run, PLAN)
+
+  expect(queries.length).toBe(3)
+  expect(queries[1]).toContain('after: "refs-1"')
+  expect(queries[2]).toContain('after: "open-2"')
+  expect(repos.a?.prs.map(one => one.number)).toEqual([9, 8, 7])
+  expect(repos.a?.branches).toEqual(['fix/a', 'fix/z'])
+  expect(repos.b?.error).toBe(false)
+})
+
+test('a later page of open pull requests or branches that cannot be read makes that read a failed one', async () => {
+  const more = { pageInfo: { hasNextPage: true, endCursor: 'c1' }, nodes: [] }
+  // No answer, no block, a list left out, and a page that leads back to itself.
+  const pages = ['no json', '{"data":{"p0":null}}', '{"data":{"p0":{"refs":null}}}', JSON.stringify({ data: { p0: { refs: more } } })]
+  for (const page of pages) {
+    let calls = 0
+    const run: Run = async argv => {
+      calls += 1
+
+      return {
+        exitCode: 0,
+        stdout: String(argv.at(-1)).includes('r0: ')
+          ? JSON.stringify({ data: { r0: block({ refs: more }), r1: block() } })
+          : page,
+      }
+    }
+    const repos = await fetchAll(run, PLAN)
+
+    expect(repos.a?.error).toBe(true)
+    expect(repos.b?.error).toBe(false)
+    expect(calls < 6).toBe(true)
+  }
 })

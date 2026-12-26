@@ -70,6 +70,8 @@ import {
   parsePlan,
   shownDraft,
 } from './model'
+import { readOlder, restoreHistories } from './pulls'
+import type { Histories } from './pulls'
 import { entryFor, prKey, readyOf, saysReadyToMerge } from './ready'
 import { restoreSessions, takeSessions } from './sessions'
 import { OWN_DIR, addLine, historyName, historyNames, newestLines, parsePlanText, projectDir } from './files'
@@ -245,6 +247,9 @@ type Live = {
   planError: string | null
   board: Dashboard | null
   repos: Record<string, RepoData>
+  // Every merged pull request of the repos with more than GitHub's page of
+  // them, by "owner/repo" (see pulls.ts).
+  histories: Histories
   worktrees: Record<string, string[]>
   overrides: Record<string, Override>
   notes: Note[]
@@ -396,6 +401,7 @@ const idle = (): Live => ({
   planError: null,
   board: null,
   repos: {},
+  histories: {},
   worktrees: {},
   overrides: {},
   notes: [],
@@ -1522,12 +1528,19 @@ const refresh = async ($: EngineInterface, mine: Live, isUrgent = false): Promis
       }
     }
 
-    const fetched = await fetchAll(run, parsed)
+    const answered = await fetchAll(run, parsed)
+    // The age of what GitHub said counts from here, not from the end of the
+    // older pages: Merge and Publish go by it.
+    const answeredAt = await $.clock.now()
+    const { repos: fetched, held } = await readOlder(run, parsed.owner, answered, mine.histories, mine.repos)
     if (live !== mine || mine.refreshId !== myId) return
+    // Written only when a merge or a page came in, not every minute.
+    if (JSON.stringify(held) !== JSON.stringify(mine.histories)) quietly($.store.set('pullHistories', held))
+    mine.histories = held
     mine.repos = mergeRepos(mine.repos, fetched, mine.worktrees)
     mine.readFrom = startedAt
     if (Object.values(fetched).some(repo => !repo.error)) {
-      mine.githubAt = await $.clock.now()
+      mine.githubAt = answeredAt
     }
     await lookUpChangelogs($, mine)
     if (live !== mine) return
@@ -3642,6 +3655,8 @@ const start = async ($: EngineInterface, isAppStart = false): Promise<void> => {
   mine.unsent = isAppStart ? waited : []
   mine.untold = isAppStart ? [] : waited
   mine.prFacts = restoreFacts(await $.store.get('prFacts'))
+  if (live !== mine) return
+  mine.histories = restoreHistories(await $.store.get('pullHistories'))
   if (live !== mine) return
   const offered = restoreIdeas(await $.store.get('ideas'), await $.store.get('ideaCounter'))
   if (live !== mine) return

@@ -20,7 +20,6 @@ const repo = (part: Partial<RepoData> = {}): RepoData => ({
   worktrees: [],
   releases: [],
   visibility: 'PRIVATE',
-  hasMorePrs: false,
   mergeMethod: 'MERGE',
   ...part,
 })

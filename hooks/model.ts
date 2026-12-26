@@ -84,7 +84,6 @@ const MISSING: RepoData = {
   worktrees: [],
   releases: [],
   visibility: 'UNKNOWN',
-  hasMorePrs: false,
   mergeMethod: 'MERGE',
 }
 
@@ -537,9 +536,11 @@ export const buildDashboard = (input: {
     })
 
     if (data.error) failed.push(project.repo)
-    if (data.hasMorePrs) {
+    if (data.older !== undefined) {
       warnings.push(
-        `${project.repo}: more than 100 pull requests, older merged steps may show as planned`,
+        data.older === 'failed'
+          ? `${project.repo}: GitHub did not answer for the older pull requests, so a step merged long ago may show as planned. It is asked again every minute.`
+          : `${project.repo}: the older pull requests are still being read; until then a step merged long ago may show as planned.`,
       )
     }
     since.push(...sinceItems(project.repo, data, input.now - SINCE_WINDOW_MS))

@@ -12,6 +12,22 @@ All notable changes to this project are listed here. The format follows
 - The README has a short layout, one line per folder.
 - README, CONTRIBUTING and SECURITY say each thing once. They now agree on `ci/migration-check`:
   the `test` stage always runs it, and it checks only while a release waits.
+- The minute's question to GitHub asks for the open and the merged pull requests, and no longer
+  for those closed without a merge. Nothing used them, and the answer is a little faster.
+
+### Fixed
+
+- A step whose pull request was merged reads as done, however many pull requests came after it.
+  - Before, the dashboard saw the newest hundred of each repository. It showed an older step as
+    planned, with a warning.
+  - It now reads the older merged ones once and keeps them in its own store. After that, the
+    minute's question is one call, as before.
+  - Where GitHub does not answer for the older ones, the page says so, keeps what it knew and asks
+    again.
+- An open pull request shows with its checks, however many newer ones there are.
+- A step on a branch beyond the first hundred reads as in progress, no longer as planned.
+- A list that GitHub leaves out of its answer counts as a failed read. Before, it read as an empty
+  one, so merged steps could turn back to planned for a minute.
 
 ## [1.2.2] - 2026-12-17
 
