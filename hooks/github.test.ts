@@ -1083,7 +1083,7 @@ test('a later page of open pull requests or branches that cannot be read makes t
           : page,
       }
     }
-    const repos = await fetchAll(run, { ...PLAN, projects: PLAN.projects })
+    const repos = await fetchAll(run, PLAN)
 
     expect(repos.a?.error).toBe(true)
     expect(repos.b?.error).toBe(false)

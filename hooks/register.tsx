@@ -1529,6 +1529,9 @@ const refresh = async ($: EngineInterface, mine: Live, isUrgent = false): Promis
     }
 
     const answered = await fetchAll(run, parsed)
+    // The age of what GitHub said counts from here, not from the end of the
+    // older pages: Merge and Publish go by it.
+    const answeredAt = await $.clock.now()
     const { repos: fetched, held } = await readOlder(run, parsed.owner, answered, mine.histories, mine.repos)
     if (live !== mine || mine.refreshId !== myId) return
     // Written only when a merge or a page came in, not every minute.
@@ -1537,7 +1540,7 @@ const refresh = async ($: EngineInterface, mine: Live, isUrgent = false): Promis
     mine.repos = mergeRepos(mine.repos, fetched, mine.worktrees)
     mine.readFrom = startedAt
     if (Object.values(fetched).some(repo => !repo.error)) {
-      mine.githubAt = await $.clock.now()
+      mine.githubAt = answeredAt
     }
     await lookUpChangelogs($, mine)
     if (live !== mine) return

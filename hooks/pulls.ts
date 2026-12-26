@@ -54,7 +54,10 @@ const withPage = (held: PullHistory | undefined, page: MergedPage, prs: Pr[]): P
   // The same newest change means that nothing changed since, also where a
   // whole page changed in one second.
   const isJoined =
-    held !== undefined && held.newest !== '' && (page.oldest < held.newest || page.newest === held.newest)
+    held !== undefined &&
+    held.newest !== '' &&
+    page.oldest !== '' &&
+    (page.oldest < held.newest || page.newest === held.newest)
 
   return isJoined
     ? { ...held, pulls, newest: page.newest }
@@ -131,7 +134,10 @@ export const readOlder = async (
       if (data.error || one === undefined) return [repo, data]
 
       const pulls = one.isWhole ? one.pulls : union(mergedIn(last[repo]?.prs ?? []), one.pulls)
-      const prs = [...data.prs.filter(pr => pr.state !== 'MERGED'), ...pulls.map(mergedOf).sort(newestFirst)]
+      const numbers = new Set(pulls.map(pull => pull.number))
+      // An open one can have been merged since the first call.
+      const open = data.prs.filter(pr => pr.state !== 'MERGED' && !numbers.has(pr.number))
+      const prs = [...open, ...pulls.map(mergedOf).sort(newestFirst)]
 
       return [
         repo,

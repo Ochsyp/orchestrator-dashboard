@@ -6680,3 +6680,13 @@ test('the history is written when it changes, not every minute', async ($, on) =
   expect(w.held.pullHistories).toBeUndefined()
   expect(stepState(w)).toBe('done')
 })
+
+test('the age of what GitHub said counts from its answer, not from the end of the older pages', async ($, on) => {
+  const hub = longHistory(250)
+  // A minute per call: the answer itself, then three older pages.
+  const w = await started($, on, { ...ACTIVE, ghAnswers: hub.answer, ghDelayMs: 60_000 })
+  await w.clock.advance(240_000)
+
+  expect(stepState(w)).toBe('done')
+  expect(w.lastView()?.footer.text).toContain('GitHub checked 3 min ago')
+})

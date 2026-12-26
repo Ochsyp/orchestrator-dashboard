@@ -698,8 +698,8 @@ export type Wanted = { repo: string; name: string; list: string; after: string |
 export type Page = { nodes: Loose[]; next: string | null }
 
 // Reads a page of each wanted list (p0, p1, ...) in one call. Never throws:
-// null stands for a page that could not be read, and for one that names no
-// way on or leads back to where it began.
+// null stands for a page that could not be read, also in a part of its
+// entries, and for one that names no way on or leads back to where it began.
 export const readPages = async (run: Run, owner: string, wanted: Wanted[]): Promise<(Page | null)[]> => {
   const blocks = wanted.map(
     (one, index) =>
@@ -719,7 +719,8 @@ export const readPages = async (run: Run, owner: string, wanted: Wanted[]): Prom
   return wanted.map((one, index) => {
     const block = data[`p${index}`]
     const list = isObject(block) ? block[one.name] : null
-    if (!isObject(list) || !isList(list) || !isObject(list.pageInfo)) return null
+    if (!isObject(list) || !Array.isArray(list.nodes) || !isObject(list.pageInfo)) return null
+    if (!list.nodes.every(isObject)) return null
     if (list.pageInfo.hasNextPage !== true) return { nodes: nodesOf(list), next: null }
     const next = text(list.pageInfo.endCursor)
 

@@ -38,6 +38,8 @@ const github = (pulls: Pull[]) => {
     queries: [] as string[],
     // Whether a call for this query fails.
     fails: (_: string): boolean => false,
+    // What GitHub's answer to a query is turned into before it is read.
+    changes: (answer: string, _: string): string => answer,
   }
   const listOf = (query: string, name: string): unknown => {
     const part = query.slice(query.indexOf(`${name}: pullRequests(`))
@@ -66,7 +68,7 @@ const github = (pulls: Pull[]) => {
       ? { r0: { mergedPulls: listOf(query, 'mergedPulls'), openPulls: listOf(query, 'openPulls'), refs: { nodes: [] }, releases: { nodes: [] } } }
       : { p0: { mergedPulls: listOf(query, 'mergedPulls') } }
 
-    return { exitCode: 0, stdout: JSON.stringify({ data }) }
+    return { exitCode: 0, stdout: state.changes(JSON.stringify({ data }), query) }
   }
 
   return Object.assign(state, { run })
@@ -264,6 +266,44 @@ test('pull requests that all changed in the same second do not start the reading
   hub.queries.length = 0
   await read(hub, got)
   expect(hub.queries.length).toBe(1)
+})
+
+test('an older page with an entry that cannot be read counts as not read, and is asked again', async () => {
+  const hub = github(merged(250))
+  hub.changes = (answer, query) => (isOlder(query) ? answer.replace(/\{"number":1,[^}]*\}/, 'null') : answer)
+  const missed = await read(hub)
+  expect(missed.repos.a?.older).toBe('failed')
+
+  hub.changes = answer => answer
+  const next = await read(hub, missed)
+  expect(numbers(next)).toEqual(countDown(250))
+  expect(next.repos.a?.older).toBeUndefined()
+})
+
+test('a pull request merged between the first call and the older pages is listed once, as merged', async () => {
+  const pulls = merged(250)
+  const old = pulls[2] as Pull
+  old.state = 'OPEN'
+  const hub = github(pulls)
+  hub.changes = answer => {
+    old.state = 'MERGED'
+
+    return answer
+  }
+  const got = await read(hub)
+
+  expect(got.repos.a?.prs.filter(one => one.number === 3).map(one => one.state)).toEqual(['MERGED'])
+})
+
+test('a page that does not say how far back it reaches is not taken for joined', async () => {
+  const hub = github(merged(250))
+  const got = await read(hub)
+  hub.pulls = merged(480)
+  // The last entry of the minute's page, without its last change.
+  hub.changes = (answer, query) => (isOlder(query) ? answer : answer.replace(/("number":381,.*?)"updatedAt":"[^"]*"/, '$1"updatedAt":null'))
+  const next = await read(hub, got)
+
+  expect(numbers(next)).toEqual(countDown(480))
 })
 
 test('a first read that fails keeps what is stored', async () => {
